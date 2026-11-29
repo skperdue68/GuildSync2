@@ -396,12 +396,35 @@ func guildSyncChatEntries(value interface{}) []interface{} {
 			continue
 		}
 
-		entries = append(entries, map[string]interface{}{
+		normalized := map[string]interface{}{
 			"sender":    sender,
 			"timestamp": timestamp,
 			"text":      text,
 			"channel":   guildSyncChatChannel(entry["channel"]),
-		})
+		}
+		if strings.EqualFold(strings.TrimSpace(luaChatString(entry["kind"])), "recorder_session") {
+			action := strings.ToLower(strings.TrimSpace(luaChatString(entry["action"])))
+			eventID := strings.TrimSpace(luaChatString(entry["eventId"]))
+			sessionID := strings.TrimSpace(luaChatString(entry["sessionId"]))
+			if (action != "login" && action != "logout") || eventID == "" || sessionID == "" || len([]rune(eventID)) > 128 || len([]rune(sessionID)) > 128 {
+				continue
+			}
+			invalid := false
+			for _, char := range eventID + sessionID {
+				if char < 32 || char == 127 {
+					invalid = true
+					break
+				}
+			}
+			if invalid {
+				continue
+			}
+			normalized["kind"] = "recorder_session"
+			normalized["action"] = action
+			normalized["eventId"] = eventID
+			normalized["sessionId"] = sessionID
+		}
+		entries = append(entries, normalized)
 	}
 
 	return entries

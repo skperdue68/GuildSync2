@@ -11,7 +11,7 @@ import { normalizeRaffleDate } from './raffle-date.js';
 import { initializeDiscordOnboardingSchema } from './discord-onboarding-schema.js';
 import { initializeTraderSalesSubscriptions } from './trader-sales-subscriptions.js';
 import { initializeVoiceMuteSchema } from './voice-mute-schema.js';
-import { ensureGuildChatSchema } from './guild-chat-ingest.js';
+import { ensureGuildChatSchema, normalizeRecorderSession } from './guild-chat-ingest.js';
 import { ARCHIVE_CELLS_SCHEMA } from './raffle-archive-cells.js';
 import { RAFFLE_RESULTS_SCHEMA, RAFFLE_FORMULAS_SCHEMA } from './raffle-results.js';
 import mysql from 'mysql2/promise';
@@ -4774,7 +4774,11 @@ export function parseGuildSyncChatSavedVarsLua(rawLuaText = '') {
 
           if (!sender || !text.trim() || !Number.isFinite(timestamp) || timestamp <= 0) continue;
 
+          const isRecording = String(message.kind || '').trim().toLowerCase() === 'recorder_session';
+          const recording = normalizeRecorderSession(message);
+          if (isRecording && !recording) continue;
           entries.push({
+            ...(recording || {}),
             sender,
             text,
             timestamp: Math.floor(timestamp),

@@ -26,7 +26,7 @@ function memoryDB() {
       if (sql.includes('SELECT id FROM guildsync_guild_chat_messages')) {
         const [hash, from, to] = params;
         const matches = rows
-          .filter((row) => row.hash === hash && row.timestamp >= from && row.timestamp <= to)
+          .filter((row) => row.hash === hash && (params.length === 1 || row.timestamp >= from && row.timestamp <= to))
           .map((row) => ({ id: row.id }));
         return [matches];
       }
@@ -413,4 +413,29 @@ test('a dropped reminder file parses its delivery results', async () => {
   assert.deepEqual(data.acks.map((ack) => ack.status), ['sent', 'failed']);
   assert.equal(data.acks[0].sentAt, 1795650771);
   assert.equal(data.acks[1].detail, 'Mailbox full');
+});
+
+test('recorder session events deduplicate by stable identity without collapsing fast character switches', async () => {
+ const db=memoryDB();const session=(sessionId,eventId,action,timestamp)=>({sender:'@Recorder',timestamp,text:'ignored supplied text',channel:'guild',kind:'recorder_session',sessionId,eventId,action});
+ const events=[session('s1','s1-login','login',1000),session('s1','s1-logout','logout',1005),session('s2','s2-login','login',1006),session('s2','s2-logout','logout',1010)];
+ const first=await ingestGuildChatMessages(db,{guildId:'761817',entries:events});
+ assert.equal(first.chat_messages_inserted,4);
+ assert.deepEqual(db.rows.map(row=>row.text),['logged in (chat recording started)','logged out (chat recording stopped)','logged in (chat recording started)','logged out (chat recording stopped)']);
+ assert.ok(db.rows.every(row=>row.source==='GuildSyncChatSession'&&row.channel==='guild'));
+ const repeat=await ingestGuildChatMessages(db,{guildId:'761817',entries:events.map(e=>({...e,timestamp:e.timestamp+500}))});
+ assert.equal(repeat.chat_messages_duplicates,4,'the same saved event remains deduplicated after delayed replay');
+ assert.equal(db.rows.length,4);
+});
+test('invalid recorder metadata is rejected and ordinary matching chat text remains a separate line', async()=>{
+ const db=memoryDB();const base={sender:'@Recorder',timestamp:1000,text:'logged in (chat recording started)',channel:'guild',kind:'recorder_session',sessionId:'s',eventId:'s-login',action:'login'};
+ const result=await ingestGuildChatMessages(db,{guildId:'761817',entries:[base,{...base,kind:undefined},{...base,eventId:''},{...base,action:'invalid'},{...base,sessionId:'x'.repeat(129)}]});
+ assert.equal(result.chat_messages_inserted,2);assert.equal(result.chat_messages_skipped,3);assert.notEqual(db.rows[0].hash,db.rows[1].hash);
+});
+
+
+test('manual SavedVariables upload retains recorder identities just like the desktop collector',async()=>{
+ const {parseGuildSyncChatSavedVarsLua}=await import('./guildsync-database-actions.js');
+ const parsed=parseGuildSyncChatSavedVarsLua(`GuildSyncChat = { ["Default"] = { ["@Recorder"] = { ["$AccountWide"] = { ["NA Megaserver"] = { ["messages"] = { [1] = { ["sender"] = "@Recorder", ["timestamp"] = 1000, ["text"] = "logged in (chat recording started)", ["channel"] = "guild", ["kind"] = "recorder_session", ["action"] = "login", ["eventId"] = "s-login", ["sessionId"] = "s" } } } } } } }`);
+ assert.equal(parsed.entries.length,1);assert.equal(parsed.entries[0].kind,'recorder_session');assert.equal(parsed.entries[0].eventId,'s-login');assert.equal(parsed.entries[0].sessionId,'s');
+ const db=memoryDB();assert.equal((await ingestGuildChatMessages(db,{guildId:'761817',entries:parsed.entries})).chat_messages_inserted,1);assert.equal(db.rows[0].source,'GuildSyncChatSession');
 });

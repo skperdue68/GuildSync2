@@ -108,6 +108,14 @@
     <figcaption><span class="shot-id">SHOT-DESKTOP-03</span> The User Settings dialog with the SavedVariables folder field and the per-file watcher switches.</figcaption>
   </figure>
 
+  <section id="chat-recording">
+    <h2>Who was recording guild chat?</h2>
+    <p>GuildSyncChat adds a <strong>RECORDER</strong> line to the chat archive when the local recording account logs in or logs out, including character switches. For example, <strong>@Evainefaye — logged out (chat recording stopped)</strong> explains why that account stopped contributing chat.</p>
+    <p>These lines describe accounts running GuildSyncChat, not every guild member’s online status. Zoning cancels its temporary logout line, and <code>/reloadui</code> keeps the same recording session without a false logout/login pair. Multiple recording accounts can overlap, so one recorder logging out does not mean all recording stopped.</p>
+    <p>The add-on stores events in SavedVariables. They appear in the archive after ESO saves the file and GuildSync uploads it; the event’s original time is used, not the upload time. On a normal logout, the stop entry is included in that save and can be uploaded without waiting for the next login. If ESO crashes or exits without saving, a final logout may be missing; GuildSync does not invent one.</p>
+    <p>Update GuildSyncChat and the desktop client together. The web SavedVariables uploader also understands recording-session events. Session lines are searchable and stay in the normal chronological chat flow.</p>
+  </section>
+
   <section id="hotkeys">
     <h2>Voice mute shortcut</h2>
     <p>Where an administrator has enabled voice mute and chosen the roles it applies to, the desktop client can hold <kbd>Ctrl</kbd>+<kbd>M</kbd> to mute lower-ranked members in your current Discord voice channel. Releasing the keys, or leaving the channel, ends the mute. Moderator mutes are never undone.</p>

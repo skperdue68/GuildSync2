@@ -8,7 +8,8 @@ local SAVED_VARS_VERSION = 1
 
 local MAX_GUILD_SLOTS = 5
 
--- Older messages are dropped so SavedVariables stays bounded.
+-- Older messages are dropped so SavedVariables stays bounded. One temporary
+-- stop row may exceed this cap until zoning cancels it or logout saves it.
 local MAX_SAVED_MESSAGES = 1000
 
 -- Guild chat arrives with the channel of the slot it was sent to, so the
@@ -35,6 +36,11 @@ local CHANNEL_GUILD = "guild"
 local CHANNEL_OFFICER = "officer"
 
 local gscSavedVars = nil
+-- These references belong only to this Lua runtime. A new character must keep
+-- the preceding runtime's saved stop row, even when it logs in immediately.
+local pendingLogout = nil
+local activeSessionId = nil
+local reloadingUI = false
 
 local function GSC_Print(message)
   CHAT_ROUTER:AddSystemMessage("|c88CCFF[GuildSyncChat]|r " .. tostring(message))
@@ -126,9 +132,92 @@ end
 local function GSC_TrimSavedMessages()
   local messages = gscSavedVars.messages
 
-  while #messages > MAX_SAVED_MESSAGES do
+  local limit = MAX_SAVED_MESSAGES + (pendingLogout and 1 or 0)
+  while #messages > limit do
     table.remove(messages, 1)
   end
+end
+
+local function GSC_RemovePendingLogout()
+  if pendingLogout then
+    for index = #gscSavedVars.messages, 1, -1 do
+      if gscSavedVars.messages[index] == pendingLogout then
+        table.remove(gscSavedVars.messages, index)
+        break
+      end
+    end
+    pendingLogout = nil
+  end
+end
+
+local function GSC_NewSessionId(sender)
+  local state = gscSavedVars.recorderSession
+  -- Two small persisted counters avoid precision loss and keep state bounded.
+  state.counter = state.counter + 1
+  if state.counter > 1000000000 then
+    state.counter = 1
+    state.generation = (state.generation + 1) % 1000000000
+  end
+  local hash = 0
+  local scope = sender .. ":" .. tostring(GetWorldName())
+  for index = 1, #scope do
+    hash = (hash * 31 + string.byte(scope, index)) % 2147483647
+  end
+  return string.format("gsc:%d:%d:%d:%d", hash, GetTimeStamp(), state.generation, state.counter)
+end
+
+local function GSC_AddSessionMessage(action)
+  local sender = GetDisplayName()
+  if type(sender) ~= "string" or sender == "" or not GSC_FindTargetGuild() then
+    return nil
+  end
+  local message = {
+    sender = sender,
+    timestamp = GetTimeStamp(),
+    text = action == "login" and "logged in (chat recording started)" or "logged out (chat recording stopped)",
+    channel = CHANNEL_GUILD,
+    kind = "recorder_session",
+    action = action,
+    sessionId = activeSessionId,
+    eventId = activeSessionId .. ":" .. action,
+  }
+  gscSavedVars.messages[#gscSavedVars.messages + 1] = message
+  -- A provisional stop must not evict real history: zoning may cancel it.
+  -- Real chat trims against its own cap plus this single provisional row.
+  if action ~= "logout" then GSC_TrimSavedMessages() end
+  return message
+end
+
+local function GSC_OnPlayerActivated()
+  GSC_RemovePendingLogout()
+  if activeSessionId then return end
+
+  local state = gscSavedVars.recorderSession
+  if type(state.reloadSessionId) == "string" and #state.reloadSessionId > 0 and #state.reloadSessionId <= 100 then
+    activeSessionId = state.reloadSessionId
+    state.reloadSessionId = nil
+    return
+  end
+  state.reloadSessionId = nil
+  local sender = GetDisplayName()
+  if type(sender) ~= "string" or sender == "" or not GSC_FindTargetGuild() then return end
+  activeSessionId = GSC_NewSessionId(sender)
+  GSC_AddSessionMessage("login")
+end
+
+local function GSC_OnPlayerDeactivated()
+  if reloadingUI or not activeSessionId or pendingLogout then return end
+  -- ESO saves this table on logout. Stage the actual archive row now, not on
+  -- the next login. A subsequent activation in THIS runtime means zoning and
+  -- cancels it; a fresh runtime leaves the saved row intact.
+  pendingLogout = GSC_AddSessionMessage("logout")
+end
+
+local function GSC_OnReloadUI()
+  reloadingUI = true
+  GSC_RemovePendingLogout()
+  gscSavedVars.recorderSession.reloadSessionId = activeSessionId
+  -- A prehook must not consume ReloadUI; ESO still needs to save and reload.
 end
 
 local function GSC_OnChatMessage(eventCode, channelType, fromName, text, isCustomerService, fromDisplayName)
@@ -189,6 +278,16 @@ local function GSC_EnsureSavedVars()
   end
 
   gscSavedVars.debugChat = gscSavedVars.debugChat == true
+  if type(gscSavedVars.recorderSession) ~= "table" then
+    gscSavedVars.recorderSession = {}
+  end
+  local state = gscSavedVars.recorderSession
+  for _, key in ipairs({"counter", "generation"}) do
+    local value = state[key]
+    if type(value) ~= "number" or value ~= value or value < 0 or value > 1000000000 or value % 1 ~= 0 then
+      state[key] = 0
+    end
+  end
 end
 
 local function GSC_Status()
@@ -269,6 +368,9 @@ local function OnAddonLoaded(eventCode, addonName)
   GSC_EnsureSavedVars()
 
   EVENT_MANAGER:RegisterForEvent(ADDON_NAME, EVENT_CHAT_MESSAGE_CHANNEL, GSC_OnChatMessage)
+  EVENT_MANAGER:RegisterForEvent(ADDON_NAME, EVENT_PLAYER_ACTIVATED, GSC_OnPlayerActivated)
+  EVENT_MANAGER:RegisterForEvent(ADDON_NAME, EVENT_PLAYER_DEACTIVATED, GSC_OnPlayerDeactivated)
+  ZO_PreHook("ReloadUI", GSC_OnReloadUI)
 
   SLASH_COMMANDS["/gsc"] = GSC_HandleCommand
 

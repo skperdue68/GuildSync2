@@ -115,6 +115,15 @@ class FakeElement {
 
   insertBefore(node, reference) {
     if (!node) return;
+    // Real DOM textContent creates a text node. Preserve it when tags are
+    // prepended, rather than letting this lightweight fixture discard the text.
+    if (this._text && this.children.length === 0) {
+      const text = new FakeElement('#text', this.page);
+      text._text = this._text;
+      text.parentNode = this;
+      this.children.push(text);
+      this._text = '';
+    }
     if (node.parentNode) node.remove();
     node.parentNode = this;
     const index = reference ? this.children.indexOf(reference) : -1;
@@ -540,7 +549,7 @@ async function bootPage({follow = false} = {}) {
 
   // The appended line runs in the page's own scope, so the test can look at the
   // state and helpers the script closed over.
-  vm.runInContext(`${client}\n;globalThis.__page = {state, elements, refreshCurrent};`, context, {
+  vm.runInContext(`${client}\n;globalThis.__page = {state, elements, refreshCurrent, buildRow};`, context, {
     filename: 'mafia/app.js'
   });
 
@@ -856,4 +865,10 @@ test('a pushed row inside an active date range is placed, one outside is ignored
     !page.positionIds.includes(outside.id),
     'and is filtered out before the page even asks where it would go'
   );
+});
+
+
+test('recording transitions render in the normal chat flow with an explicit recorder label',async()=>{
+ const page=await bootPage();const row=page.api.buildRow({id:'recorder-test',channel:'guild',sender:'@Recorder',message_text:'logged out (chat recording stopped)',message_timestamp:NOW_SECONDS,data_source:'GuildSyncChatSession'});
+ assert.equal(row.classList.contains('chat-row-recorder'),true);assert.equal(row.dataset.channel,'guild');assert.equal(row.querySelector('.recorder-tag').textContent,'RECORDER');assert.ok(row.textContent.includes('@Recorder'));assert.ok(row.textContent.includes('logged out (chat recording stopped)'));
 });

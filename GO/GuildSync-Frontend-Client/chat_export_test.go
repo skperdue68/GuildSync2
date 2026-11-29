@@ -305,3 +305,18 @@ func TestReplaceAllLuaBracketSubtablesClearsEveryAccount(t *testing.T) {
 		t.Fatal("add-on settings were removed")
 	}
 }
+
+func TestGuildSyncChatRecorderMetadataSurvivesCollection(t *testing.T) {
+	rows := guildSyncChatEntries([]interface{}{
+		map[string]interface{}{"sender": "@Recorder", "timestamp": float64(1000), "text": "logged in (chat recording started)", "channel": "guild", "kind": "recorder_session", "action": "login", "eventId": "session-login", "sessionId": "session"},
+	})
+	if len(rows) != 1 {
+		t.Fatalf("expected one recorder event, got %d", len(rows))
+	}
+	entry, _ := getLuaMap(rows[0])
+	for key, want := range map[string]string{"kind": "recorder_session", "action": "login", "eventId": "session-login", "sessionId": "session"} {
+		if entry[key] != want {
+			t.Errorf("%s: got %v, want %s", key, entry[key], want)
+		}
+	}
+}
