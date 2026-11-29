@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { requestArchive } from './apps-script-archive.js';
+import { requestArchive as realRequestArchive } from './apps-script-archive.js';
+const requestArchive = (action, payload) => realRequestArchive(action, payload, {cleanup:async()=>{}});
 
 test('web app client validates identity and never accepts source as archive', async t => {
   const original = globalThis.fetch;
@@ -84,4 +85,14 @@ test('deployed Apps Script authenticates, reconciles copies and sharing, and ver
   assert.equal(permissions.copy.find(p => p.type === 'anyone').role, 'reader');
   copy.trashed = true; fails(() => call({ ...request, action: 'verify', archiveId: 'copy' }), /Archive verification failed/);
   assert.equal(locked, false);
+});
+
+
+test('archive cleanup completes before reset can be authorized and failures remain retryable',async t=>{
+ const fetchBefore=globalThis.fetch, oldUrl=process.env.GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL,oldSecret=process.env.GUILDSYNC_GOOGLE_ARCHIVE_SECRET;
+ t.after(()=>{globalThis.fetch=fetchBefore;if(oldUrl===undefined)delete process.env.GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL;else process.env.GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL=oldUrl;if(oldSecret===undefined)delete process.env.GUILDSYNC_GOOGLE_ARCHIVE_SECRET;else process.env.GUILDSYNC_GOOGLE_ARCHIVE_SECRET=oldSecret;});
+ process.env.GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL='https://script.google.com/macros/s/test/exec';process.env.GUILDSYNC_GOOGLE_ARCHIVE_SECRET='secret';
+ globalThis.fetch=async()=>({ok:true,json:async()=>({ok:true,sourceId:'source',key:'key',archiveId:'archive'})});
+ let calls=0;assert.equal(await realRequestArchive('verify',{sourceId:'source',key:'key',archiveId:'archive'},{cleanup:async(id,source)=>{calls++;assert.equal(id,'archive');assert.equal(source,'source');}}),'archive');assert.equal(calls,1);
+ await assert.rejects(realRequestArchive('verify',{sourceId:'source',key:'key',archiveId:'archive'},{cleanup:async()=>{throw Error('Cleanup must retry');}}),/Cleanup must retry/);
 });

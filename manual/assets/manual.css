@@ -190,7 +190,7 @@ figure.shot figcaption .shot-id {
 .receipt-guide .callout p { margin-bottom: 0; }
 .receipt-guide .contents { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 22px 0; font-size: 12px; }
 .receipt-guide .step { border-top: 1px solid var(--line); padding: 28px 0; scroll-margin-top: 110px; }
-#receipts, .receipt-guide #receipt-questions { scroll-margin-top: 110px; }
+#receipts, .receipt-guide #receipt-questions, .receipt-guide #receipt-prepare { scroll-margin-top: 110px; }
 .receipt-guide .stephead { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
 .receipt-guide .stepnum { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; background: #1d3763; border: 1px solid #476799; border-radius: 10px; color: #c9dfff; font-weight: 750; }
 .receipt-guide .stephead h3 { margin: 1px 0; font-size: 23px; line-height: 1.4; }

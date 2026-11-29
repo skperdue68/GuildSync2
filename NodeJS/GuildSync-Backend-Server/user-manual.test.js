@@ -91,7 +91,7 @@ test('the manifest only names pages that exist', () => {
 test('raffle receipt instructions live in Banking with links from other help pages', () => {
   const banking = read('banking.html');
   assert.match(banking, /id="receipts"/);
-  for (const label of ['Check Out 3 Deposit Mail', 'Mail Waiting for ESO Closure', 'Mail Ready to Send', 'Sending deposit mail']) {
+  for (const label of ['Check Out &lt;x&gt; Deposit Mail', 'Mail Waiting for ESO Closure', 'Mail Ready to Send', 'Sending deposit mail']) {
     assert.ok(banking.includes(label), `Banking is missing receipt state: ${label}`);
   }
   for (const page of ['faq.html', 'troubleshooting.html', 'desktop-client.html', 'commands.html']) {
@@ -111,4 +111,21 @@ test('manual screenshot assets and Banking anchor links resolve', () => {
       assert.ok(read(file || page).includes(`id="${id}"`), `${page}: missing anchor ${file || page}#${id}`);
     }
   }
+});
+
+
+test('receipt guide has three steps and documents the current unwritten checkout duration', () => {
+  const banking = read('banking.html');
+  const steps = [...banking.matchAll(/class="stepnum"[^>]*>([0-9]+)<\/span>/g)].map(match => match[1]);
+  assert.deepEqual(steps, ['1', '2', '3']);
+  assert.ok(banking.includes('If you had ESO open when you checked out the entries'));
+  const clients = ['GO/GuildSync-Frontend-Client/frontend', 'NodeJS/GuildSync-Backend-Server/web'];
+  for (const client of clients) {
+    const source = readFileSync(path.join(repo, client, 'src/main.js'), 'utf8');
+    const minutes = source.match(/checkout_minutes:\s*([0-9]+)/)?.[1];
+    assert.ok(minutes, `${client}: checkout duration not found`);
+    assert.ok(banking.includes(`${minutes} minutes (1 hour) from checkout`), `${client}: receipt help duration has drifted`);
+  }
+  assert.ok(banking.includes('Once the queue has been written to ESO, this timeout no longer returns those entries'));
+  assert.ok(banking.includes('It does not wait for a receipt to be checked out or sent.'));
 });

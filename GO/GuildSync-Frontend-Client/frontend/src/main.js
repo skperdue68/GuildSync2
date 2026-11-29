@@ -1,3 +1,4 @@
+import {manualBrowserURL} from './manual-browser.js';
 import {wireGuildToolsLauncher, decorateProfileMenu, resetGuildToolsLauncher} from './guild-tools.js';
 const profileOpenSections = new Set();
 import {createGuildChatPanel} from './guild-chat-panel.js';
@@ -9766,7 +9767,7 @@ function renderProfileFileWatcherSection(status = guildSyncFileWatcherStatus) {
 }
 
 // The manual ships inside the desktop app's own assets, so it opens in an in-app
-// window rather than the system browser, which has no route to it.
+// window. The browser action uses the backend-hosted copy of the current page.
 function openUserManual() {
   if (document.querySelector('#userManualOverlay')) {
     return;
@@ -9778,12 +9779,35 @@ function openUserManual() {
     <div class="roster-history-dialog user-manual-dialog" role="dialog" aria-modal="true" aria-labelledby="userManualTitle">
       <div class="roster-history-header">
         <div><h3 id="userManualTitle">GuildSync User Manual</h3><p>Every page lists its sections, so you can jump straight to the thing you need.</p></div>
-        <button class="roster-history-close modal-close-button user-manual-close" type="button" aria-label="Close the user manual">&times;</button>
+        <div class="user-manual-actions">
+          <button class="bank-export-button user-manual-external" type="button">Open in browser ↗</button>
+          <button class="roster-history-close modal-close-button user-manual-close" type="button" aria-label="Close the user manual">&times;</button>
+        </div>
       </div>
+      <p class="user-manual-browser-status" role="status" hidden></p>
       <iframe class="user-manual-frame" src="/manual/index.html" title="GuildSync user manual"></iframe>
     </div>`;
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) overlay.remove();
+  });
+  overlay.querySelector('.user-manual-external').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const status = overlay.querySelector('.user-manual-browser-status');
+    status.hidden = true;
+    button.disabled = true;
+    try {
+      let currentPage = null;
+      try {
+        const location = overlay.querySelector('.user-manual-frame').contentWindow.location;
+        currentPage = {pathname: location.pathname, hash: location.hash};
+      } catch { /* A frame that is still loading opens the help index instead. */ }
+      await BrowserOpenURL(manualBrowserURL(currentPage, guildSyncSession.socket_url));
+    } catch (error) {
+      status.textContent = `Could not open the manual in your browser: ${formatError(error)}`;
+      status.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
   });
   overlay.querySelector('.user-manual-close').addEventListener('click', () => overlay.remove());
   document.body.append(overlay);

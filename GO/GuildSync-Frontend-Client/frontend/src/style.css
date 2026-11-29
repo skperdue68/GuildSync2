@@ -7973,3 +7973,10 @@ body {
   border-radius: 10px;
   background: #0b1424;
 }
+
+.user-manual-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.user-manual-browser-status { padding: 0 16px; color: #ffb7bd; }
+@media (max-width: 640px) {
+  .user-manual-dialog > .roster-history-header { flex-wrap: wrap; }
+  .user-manual-actions { margin-left: auto; }
+}

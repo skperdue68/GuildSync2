@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = readFileSync(new URL('./guildsync-database-actions.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('./guildsync-database-actions.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
 function fn(name) {
   const start = source.search(new RegExp(`^(?:export )?(?:async )?function ${name}\\(`, 'm'));
