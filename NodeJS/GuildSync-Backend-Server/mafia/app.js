@@ -304,8 +304,17 @@ function buildRow(message) {
   const channel = String(message.channel || '').toLowerCase() === 'officer' ? 'officer' : 'guild';
   row.dataset.channel = channel;
   row.classList.toggle('chat-row-officer', channel === 'officer');
+  const recording = message.data_source === 'GuildSyncChatSession';
+  row.classList.toggle('chat-row-recorder', recording);
 
   const messageCell = cell('cell-message', message.message_text || '');
+
+  if (recording) {
+    const tag = document.createElement('span');
+    tag.className = 'recorder-tag';
+    tag.textContent = 'RECORDER';
+    messageCell.prepend(tag);
+  }
 
   if (channel === 'officer') {
     const tag = document.createElement('span');

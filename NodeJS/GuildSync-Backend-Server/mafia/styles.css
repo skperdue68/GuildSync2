@@ -909,3 +909,7 @@ input:focus-visible {
   .guild-chat-embedded .footer-right { margin-left: 0; justify-content: flex-start; flex-wrap: wrap; }
   .guild-chat-embedded .last-update { white-space: normal; font-size: 9px; }
 }
+
+/* Recording-account transitions are context for coverage, not guild messages. */
+.chat-row-recorder { background: rgba(99, 157, 224, 0.08); }
+.recorder-tag { display: inline-block; margin-right: 8px; padding: 1px 6px; border: 1px solid #5684ad; border-radius: 4px; color: #c3dffc; background: #142d48; font-size: 10px; font-weight: 700; line-height: 1.4; letter-spacing: .4px; vertical-align: middle; }

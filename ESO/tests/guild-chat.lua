@@ -6,6 +6,10 @@ end
 local handlers, messages = {}, {}
 EVENT_ADD_ON_LOADED = 1
 EVENT_CHAT_MESSAGE_CHANNEL = 5
+EVENT_PLAYER_ACTIVATED = 6
+EVENT_PLAYER_DEACTIVATED = 7
+GetDisplayName = function() return '@Recorder' end
+ZO_PreHook = function() end
 CHAT_CHANNEL_GUILD_1 = 10
 CHAT_CHANNEL_GUILD_2 = 11
 CHAT_CHANNEL_GUILD_3 = 12

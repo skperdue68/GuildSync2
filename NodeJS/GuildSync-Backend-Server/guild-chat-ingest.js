@@ -64,7 +64,21 @@ export function guildChatGuildKey(payload = {}, env = process.env) {
   return (guildName || 'guild').slice(0, 64);
 }
 
-export function guildChatMessageHash({ guild, channel = 'guild', sender, text }) {
+// Recorder events have stable identities. Their text is server-generated so
+// malformed metadata cannot masquerade as a successful session transition.
+export function normalizeRecorderSession(entry = {}) {
+  if (String(entry.kind || '').trim().toLowerCase() !== 'recorder_session') return null;
+  const action = String(entry.action || '').trim().toLowerCase();
+  const eventId = String(entry.eventId || '').trim(), sessionId = String(entry.sessionId || '').trim();
+  if (!['login','logout'].includes(action) || !eventId || !sessionId ||
+      Array.from(eventId).length > 128 || Array.from(sessionId).length > 128 ||
+      /[\u0000-\u001f\u007f]/.test(eventId + sessionId)) return null;
+  return {kind:'recorder_session',action,eventId,sessionId,
+    text:action === 'login' ? 'logged in (chat recording started)' : 'logged out (chat recording stopped)'};
+}
+
+export function guildChatMessageHash({ guild, channel = 'guild', sender, text, recording }) {
+  if (recording) return crypto.createHash('sha256').update(JSON.stringify(['recorder_session',guild,normalizeGuildChatSender(sender),recording.sessionId,recording.action,recording.eventId])).digest('hex');
   return crypto
     .createHash('sha256')
     .update(
@@ -133,7 +147,10 @@ export async function ingestGuildChatMessages(db, payload = {}) {
 
     for (const entry of entries) {
       const sender = normalizeGuildChatSender(entry?.sender);
-      const text = normalizeGuildChatText(entry?.text);
+      const isRecording = String(entry?.kind || '').trim().toLowerCase() === 'recorder_session';
+      const recording = normalizeRecorderSession(entry);
+      if (isRecording && (!recording || !sender.startsWith('@'))) { result.chat_messages_skipped += 1; continue; }
+      const text = recording ? recording.text : normalizeGuildChatText(entry?.text);
       const timestamp = Number(entry?.timestamp ?? entry?.time);
 
       if (!sender || !text || !Number.isFinite(timestamp) || timestamp <= 0) {
@@ -142,16 +159,16 @@ export async function ingestGuildChatMessages(db, payload = {}) {
       }
 
       const messageTimestamp = Math.floor(timestamp);
-      const channel = normalizeGuildChatChannel(entry?.channel);
-      const messageHash = guildChatMessageHash({ guild, channel, sender, text });
+      const channel = recording ? 'guild' : normalizeGuildChatChannel(entry?.channel);
+      const messageHash = guildChatMessageHash({ guild, channel, sender, text, recording });
 
       const [existingRows] = await connection.execute(
         `SELECT id FROM guildsync_guild_chat_messages
          WHERE message_hash = ?
-           AND message_timestamp BETWEEN ? AND ?
+           ${recording ? '' : 'AND message_timestamp BETWEEN ? AND ?'}
          LIMIT 1
          FOR UPDATE`,
-        [messageHash, messageTimestamp - DEDUPE_WINDOW_SECONDS, messageTimestamp + DEDUPE_WINDOW_SECONDS]
+        recording ? [messageHash] : [messageHash, messageTimestamp - DEDUPE_WINDOW_SECONDS, messageTimestamp + DEDUPE_WINDOW_SECONDS]
       );
 
       if (Array.isArray(existingRows) && existingRows.length > 0) {
@@ -172,7 +189,7 @@ export async function ingestGuildChatMessages(db, payload = {}) {
           uploaded_by
         )
         VALUES (?, ?, ?, ?, ?, ?, FROM_UNIXTIME(?), ?, ?)`,
-        [messageHash, guild, channel, sender, text, messageTimestamp, messageTimestamp, dataSource, uploadedBy]
+        [messageHash, guild, channel, sender, text, messageTimestamp, messageTimestamp, recording ? 'GuildSyncChatSession' : dataSource, uploadedBy]
       );
 
       result.chat_messages_inserted += 1;
