@@ -57,29 +57,31 @@
       <li><strong>macOS:</strong> the menu-bar icon opens the same menu; reopening from the Dock also restores the window.</li>
       <li><strong>Linux:</strong> the icon appears when a StatusNotifier panel host is registered. Without one, GuildSync runs as a normal window and closing quits.</li>
     </ul>
-    <p><strong>Minimize to tray</strong> is on by default where a tray exists, so closing the window hides it instead of quitting. The switch sits in your profile menu directly under <strong>Start GuildSync at login</strong>, and only appears when the session actually has a tray. Turn it off and closing the window quits GuildSync.</p>
+    <p><strong>Minimize to tray</strong> is on by default where a tray exists, so closing the window hides it instead of quitting. The switch sits in your profile menu below <strong>Start GuildSync minimized</strong>, and only appears when the session actually has a tray. Turn it off and closing the window quits GuildSync.</p>
   </section>
 
   <figure class="shot" id="SHOT-DESKTOP-02" data-shot="SHOT-DESKTOP-02">
     <div class="shot-slot"><span class="shot-id">SHOT-DESKTOP-02</span><span>Screenshot slot</span></div>
-    <figcaption><span class="shot-id">SHOT-DESKTOP-02</span> The open tray menu on Windows showing Show, Hide and Quit GuildSync.</figcaption>
+    <figcaption><span class="shot-id">SHOT-DESKTOP-02</span> The tray menu includes the pending raffle receipt count alongside Show, Hide and Quit GuildSync.</figcaption>
   </figure>
+
+  <p>The tray shows the number of pending raffle receipts you can process: receipts available for checkout, checked-out receipts waiting to be written, and your written receipts waiting for ESO to send them. Windows and Linux display a numbered icon (up to 99+); macOS shows a number beside the icon. The tooltip and tray menu show the exact count. It clears when you log out, switch accounts, or lose access.</p>
 
   <section id="start-at-login">
     <h2>Start GuildSync at login</h2>
-    <p>In the profile menu, switch <strong>Start GuildSync at login</strong> on. GuildSync registers a login item for your account:</p>
+    <p><strong>Start GuildSync at login</strong> is on by default for a new installation. Your saved choice is kept when you update. Change it in the profile menu. GuildSync registers a login item for your account:</p>
     <ul>
       <li><strong>Windows:</strong> a per-user entry in <code>Run</code>.</li>
       <li><strong>macOS:</strong> a LaunchAgent for the application bundle.</li>
       <li><strong>Linux:</strong> an XDG autostart entry.</li>
     </ul>
-    <p>At login GuildSync starts <strong>hidden in the tray</strong> instead of opening a window over your desktop. Click the tray icon when you want the window. If your desktop has no tray host, the window opens normally, because a hidden app with no tray would be unreachable.</p>
+    <p><strong>Start GuildSync minimized</strong> is also on by default. It starts GuildSync hidden in the tray on both manual launches and login launches. Click the tray icon when you want the window, or turn this switch off to open the window at startup. If your desktop has no tray host, the window opens normally, because a hidden app with no tray would be unreachable.</p>
     <div class="callout">The login item stores the location of the app. When GuildSync is updated or moved, it repairs that entry the next time it starts, so login keeps working. Turning the switch off removes the entry.</div>
   </section>
 
   <figure class="shot" id="SHOT-DESKTOP-01" data-shot="SHOT-DESKTOP-01">
     <div class="shot-slot"><span class="shot-id">SHOT-DESKTOP-01</span><span>Screenshot slot</span></div>
-    <figcaption><span class="shot-id">SHOT-DESKTOP-01</span> The profile menu: name, role, client version, the Start GuildSync at login and Minimize to tray rows, and the Help and User Settings menu rows.</figcaption>
+    <figcaption><span class="shot-id">SHOT-DESKTOP-01</span> The profile menu: name, role, client version, the Start GuildSync at login, Start GuildSync minimized and Minimize to tray rows, and the Help and User Settings menu rows.</figcaption>
   </figure>
 
   <section id="profile-menu">
@@ -93,7 +95,7 @@
         <tr><td><strong>Switch Account</strong></td><td>Administrators can act as another account to check what that person sees, then return.</td></tr>
       </tbody>
     </table>
-    <p>Above the sections sit the two desktop switches, <strong>Start GuildSync at login</strong> and <strong>Minimize to tray</strong>, each shown only where the host supports it. At the bottom are <strong>Help</strong>, <strong>User Settings</strong> and <strong>Log out</strong>. Hovering your avatar shows who is signed in on the server and which client each person is using.</p>
+    <p>Above the sections sit the desktop switches, <strong>Start GuildSync at login</strong>, <strong>Start GuildSync minimized</strong> and <strong>Minimize to tray</strong>, each shown only where the host supports it. At the bottom are <strong>Help</strong>, <strong>User Settings</strong> and <strong>Log out</strong>. Hovering your avatar shows who is signed in on the server and which client each person is using.</p>
   </section>
 
   <section id="files">

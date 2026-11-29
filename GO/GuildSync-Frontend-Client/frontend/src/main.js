@@ -1,3 +1,4 @@
+import {pendingReceiptCount} from './receipt-tray.js';
 import {wireGuildToolsLauncher, decorateProfileMenu, resetGuildToolsLauncher} from './guild-tools.js';
 const profileOpenSections = new Set();
 import {createGuildChatPanel} from './guild-chat-panel.js';
@@ -8016,7 +8017,14 @@ function updateBonusSettingsView() {
   restoreScroll();
 }
 
+function syncReceiptTrayIndicator() {
+  const allowed = isAuthenticatedSession() && canEditGuildSyncData() && !userSwitchTransition && !guildSyncSession.user?.user_switch?.active;
+  const count = pendingReceiptCount({allowed, unsent: getUnsentDepositMailCount(), queued: allowed ? getPendingDepositMailWriteCount() : 0, written: allowed ? getWrittenDepositMailWaitingCount() : 0});
+  if (typeof AppBridge?.SetPendingReceiptCount === 'function') void AppBridge.SetPendingReceiptCount(count).catch(() => {});
+}
+
 function updateBankingDataView() {
+  syncReceiptTrayIndicator();
   const tabBar = document.querySelector('.guildsync-tabs');
   if (tabBar) {
     const tabs = renderGuildSyncTabs();
@@ -8053,6 +8061,7 @@ async function handleBankingDataUpdated(payload = {}) {
 }
 
 async function refreshBankingDataFromBackend(options = {}) {
+  const generation = sessionGeneration;
   const silent = Boolean(options.silent);
   const background = Boolean(options.background);
 
@@ -8072,6 +8081,7 @@ async function refreshBankingDataFromBackend(options = {}) {
 
   try {
     const response = await emitSocketWithAck('guildsync:request-banking-data', {}, 30000);
+    if (generation !== sessionGeneration || !isAuthenticatedSession()) return;
 
     if (!response?.ok) {
       throw new Error(response?.message || 'Unable to retrieve banking data.');
@@ -9652,6 +9662,7 @@ function handleCurrentAccountProfile(user) {
 }
 
 function renderDiscordArea() {
+  syncReceiptTrayIndicator();
   resetGuildToolsLauncher();
   const area = document.querySelector('#discordArea');
   if (!area) {
@@ -9817,6 +9828,10 @@ function renderOpenProfileMenuContents() {
         <span class="profile-label">Start GuildSync at login</span>
         <input id="profileStartAtLogin" type="checkbox" aria-label="Start GuildSync when you log in to this computer" />
       </label>
+      <label id="profileStartMinimizedRow" class="profile-row profile-start-at-login-row" hidden>
+        <span class="profile-label">Start GuildSync minimized</span>
+        <input id="profileStartMinimized" type="checkbox" aria-label="Start GuildSync minimized to the tray" />
+      </label>
       <label id="profileMinimizeToTrayRow" class="profile-row profile-start-at-login-row" hidden>
         <span class="profile-label">Minimize to tray</span>
         <input id="profileMinimizeToTray" type="checkbox" aria-label="Keep GuildSync in the tray when the window is closed" />
@@ -9889,6 +9904,14 @@ function renderOpenProfileMenuContents() {
   menu.querySelector('#profileMinimizeToTray')?.addEventListener('change', (event) => {
     void saveMinimizeToTrayPreference(event.target.checked);
   });
+  menu.querySelector('#profileStartMinimized')?.addEventListener('change', async (event) => {
+    const input = event.target;
+    const enabled = input.checked;
+    input.disabled = true;
+    try { await AppBridge.SetStartMinimized(enabled); }
+    catch (error) { input.checked = !enabled; addSystemMessage('start-minimized-error', formatError(error), {ttlMs: TRANSIENT_MESSAGE_TTL_MS}); }
+    finally { input.disabled = false; }
+  });
   void refreshStartAtLoginPreference();
 }
 
@@ -9924,6 +9947,9 @@ async function refreshStartAtLoginPreference() {
     // closing the window has to keep quitting.
     if (prefs?.trayAvailable && trayRow && trayInput) {
       trayInput.checked = Boolean(prefs.closeToTray);
+      const minimizedRow = document.querySelector('#profileStartMinimizedRow');
+      const minimizedInput = document.querySelector('#profileStartMinimized');
+      if (minimizedRow && minimizedInput) { minimizedRow.hidden = false; minimizedInput.checked = Boolean(prefs.startMinimized); }
       trayRow.hidden = false;
     }
   } catch (error) {
@@ -9987,6 +10013,7 @@ async function changeGuildSyncUser(discord_user_id) {
  if(userSwitchBusy)return;
  userSwitchBusy=true;
  userSwitchTransition=true;
+ if(typeof AppBridge?.SetPendingReceiptCount === 'function')void AppBridge.SetPendingReceiptCount(0).catch(()=>{});
  try {
   await voiceHotkey.connection(false,{waitForRelease:true});
   stopDepositMailAvailabilityPolling();
@@ -10004,6 +10031,7 @@ function applyUserSwitchProfile(user) {
  if(user.user_switch?.epoch===previous?.user_switch?.epoch && user.user_switch?.revision!=null && Number(user.user_switch.revision)<Number(previous?.user_switch?.revision||0))return;
  if(previous?.discord_user_id===user.discord_user_id && previous?.role===user.role && Boolean(previous?.user_switch?.active)===Boolean(user.user_switch?.active)){handleCurrentAccountProfile(user);return;}
  sessionGeneration++;
+ if(typeof AppBridge?.SetPendingReceiptCount === 'function')void AppBridge.SetPendingReceiptCount(0).catch(()=>{});
  stopESOStatusPolling(); stopDepositMailAvailabilityPolling(); stopRosterRefreshPolling();
  window.clearTimeout(depositMailPendingWriteAutoTimer); depositMailPendingWriteAutoTimer=null;
  disconnectSocket(false);
@@ -10452,6 +10480,7 @@ async function logoutGuildSync() {
   voiceHotkey.stop();discordReminderControls.resetAccess();
   try {
     guildSyncSession = await LogoutGuildSync();
+    syncReceiptTrayIndicator();
 
     addSystemMessage('auth', guildSyncSession.status_message || 'Logged out.', {
       ttlMs: TRANSIENT_MESSAGE_TTL_MS
@@ -10486,6 +10515,7 @@ function stopUnsupportedDesktop() {
   rosterNotesDialogNotes = []; rosterHistoryEvents = []; rosterHistoryApplications = [];
   adminConfigurationPanel.clear();
   guildSyncSession = {logged_in:false,allowed:false,token:''};
+  syncReceiptTrayIndicator();
   systemMessages.clear();
   try { void Promise.resolve(StopGuildSyncFileWatcher()).catch(() => {}); } catch {}
 }
