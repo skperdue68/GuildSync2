@@ -11,18 +11,21 @@ import (
 )
 
 type App struct {
-	ctx              context.Context
-	desktop          *application.App
-	window           *application.WebviewWindow
-	systemTray       *application.SystemTray
-	emitDesktopEvent func(string, any)
-	appIcon          []byte
-	trayIcon         []byte
-	mu               sync.Mutex
-	quiting          bool
-	startHidden      bool
-	oauth            *oauthRuntimeState
-	voice            *voiceRuntime
+	ctx                 context.Context
+	desktop             *application.App
+	window              *application.WebviewWindow
+	systemTray          *application.SystemTray
+	receiptTrayItem     *application.MenuItem
+	pendingReceiptCount int
+	emitDesktopEvent    func(string, any)
+	appIcon             []byte
+	trayIcon            []byte
+	mu                  sync.Mutex
+	quiting             bool
+	startHidden         bool
+	startupHandled      bool
+	oauth               *oauthRuntimeState
+	voice               *voiceRuntime
 
 	fileWatcherMu        sync.Mutex
 	fileWatcherCancel    context.CancelFunc
@@ -54,6 +57,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 	// A login item whose recorded path still points at a previous install is
 	// repaired now, so the profile menu's switch keeps matching reality.
+	_ = initializeDesktopStartupPreferences()
 	_ = ensureStartAtLoginCurrent()
 
 	// Splash screen behavior.
@@ -91,19 +95,16 @@ func (a *App) ShowMainWindow() bool {
 		a.window.Center()
 	}
 
-	// Starting from a login item hides to the tray once, without recording that
-	// as the saved state: the next manual launch still opens the window.
-	if a.startHidden {
-		a.startHidden = false
+	// Apply the startup preference only when a tray host provides a way back.
+	// A saved explicit false also overrides the historical login hidden flag.
+	prefsMu.Lock()
+	startMinimized := readDesktopPreferences().StartMinimized
+	prefsMu.Unlock()
+	if a.consumeStartMinimized(startMinimized) {
 		if a.supportsTray() {
 			a.window.Hide()
 			return false
 		}
-	}
-
-	if a.supportsTray() && state.HiddenToTray {
-		a.window.Hide()
-		return false
 	}
 
 	a.window.Show()
@@ -283,4 +284,17 @@ func getConfigPath() (string, error) {
 	}
 
 	return filepath.Join(configDir, "GuildSync", "window-state.json"), nil
+}
+
+// Authentication refreshes also call ShowMainWindow; consume the startup
+// preference once so reopening never hides the window again.
+func (a *App) consumeStartMinimized(enabled bool) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.startupHandled {
+		return false
+	}
+	a.startupHandled = true
+	a.startHidden = false
+	return enabled
 }

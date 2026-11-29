@@ -42,6 +42,8 @@ func (a *App) configureNativeTray() bool {
 	}
 	tray.OnDoubleClick(a.ShowFromTray)
 	menu := a.desktop.NewMenu()
+	a.receiptTrayItem = menu.Add("Pending raffle receipts: 0").SetEnabled(false)
+	menu.AddSeparator()
 	menu.Add("Show").OnClick(func(*application.Context) { a.ShowFromTray() })
 	menu.Add("Hide").OnClick(func(*application.Context) { a.HideToTray() })
 	menu.AddSeparator()
@@ -50,6 +52,7 @@ func (a *App) configureNativeTray() bool {
 	// Do not AttachWindow: that would reposition the normal window by the icon
 	// and hide it on focus loss, as if it were a transient tray popover.
 	a.systemTray = tray
+	a.updateReceiptTrayLocked()
 	return true
 }
 
@@ -57,6 +60,8 @@ func (a *App) stopTray() {
 	a.mu.Lock()
 	tray := a.systemTray
 	a.systemTray = nil
+	a.receiptTrayItem = nil
+	a.pendingReceiptCount = 0
 	a.mu.Unlock()
 	if tray != nil {
 		tray.Destroy()

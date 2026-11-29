@@ -12,6 +12,7 @@ import (
 // exposes. It is stored next to the window state so a reinstall keeps it.
 type DesktopPreferences struct {
 	CloseToTray           bool   `json:"closeToTray"`
+	StartMinimized        bool   `json:"startMinimized"`
 	StartAtLogin          bool   `json:"startAtLogin"`
 	TrayAvailable         bool   `json:"trayAvailable"`
 	StartAtLoginSupported bool   `json:"startAtLoginSupported"`
@@ -30,7 +31,7 @@ func desktopPreferencesPath() (string, error) {
 
 func defaultDesktopPreferences() DesktopPreferences {
 	// Hiding to the tray is the historical behaviour, so it stays the default.
-	return DesktopPreferences{CloseToTray: true}
+	return DesktopPreferences{CloseToTray: true, StartAtLogin: true, StartMinimized: true}
 }
 
 func readDesktopPreferences() DesktopPreferences {
@@ -113,4 +114,57 @@ func (a *App) closeToTrayEnabled() bool {
 	prefsMu.Lock()
 	defer prefsMu.Unlock()
 	return readDesktopPreferences().CloseToTray
+}
+
+// initializeStartupPreferences migrates old installations without changing an
+// explicitly saved login choice or enabling login for an existing disabled item.
+// The callback keeps migration tests independent of the host login registry.
+func initializeStartupPreferences(data []byte, active bool, enable func() error) (DesktopPreferences, error) {
+	settings := defaultDesktopPreferences()
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return settings, err
+		}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(data, &fields)
+		if _, saved := fields["startAtLogin"]; !saved {
+			settings.StartAtLogin = active
+		}
+	}
+	if settings.StartAtLogin && !active {
+		if err := enable(); err != nil {
+			return settings, err
+		}
+	}
+	return settings, nil
+}
+
+func initializeDesktopStartupPreferences() error {
+	if !startAtLoginSupported() {
+		return nil
+	}
+	prefsMu.Lock()
+	defer prefsMu.Unlock()
+	path, err := desktopPreferencesPath()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	settings, err := initializeStartupPreferences(data, startAtLoginActive(), func() error { return setStartAtLogin(true) })
+	if err != nil {
+		return err
+	}
+	return writeDesktopPreferences(settings)
+}
+
+func (a *App) SetStartMinimized(enabled bool) (DesktopPreferences, error) {
+	prefsMu.Lock()
+	settings := readDesktopPreferences()
+	settings.StartMinimized = enabled
+	err := writeDesktopPreferences(settings)
+	prefsMu.Unlock()
+	return a.preferences(), err
 }

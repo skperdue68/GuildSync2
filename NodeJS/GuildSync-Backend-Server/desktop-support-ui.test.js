@@ -1,3 +1,4 @@
+import {pendingReceiptCount} from '../../GO/GuildSync-Frontend-Client/frontend/src/receipt-tray.js';
 import {canUseUserSwitch} from './web/src/user-switch-controls.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,6 +36,7 @@ test('blocking stops timers, native watcher, reconnection and clears cached memb
  const a=source.indexOf('function stopUnsupportedDesktop()'),b=source.indexOf('function showUnsupportedDesktopScreen()',a);
  const calls=[];
  const context=vm.createContext({
+  pendingReceiptCount,publishReceiptTrayCount:count=>{calls.push(['tray',count]);return Promise.resolve();}, userSwitchTransition:false,isAuthenticatedSession:()=>false, canEditGuildSyncData:()=>false,getUnsentDepositMailCount:()=>0,
   socket:{io:{reconnection:value=>calls.push(['reconnect',value])}},showUnsupportedDesktopScreen:()=>calls.push('screen'),
   stopVersionCheckTimer:()=>calls.push('version'),stopESOStatusPolling:()=>calls.push('eso'),stopDepositMailAvailabilityPolling:()=>calls.push('mail'),
   window:{clearTimeout(){}},depositMailPendingWriteAutoTimer:1,rosterHistorySearchTimer:2,discordHistorySearchTimer:3,bankingHistorySearchTimer:4,
@@ -42,7 +44,9 @@ test('blocking stops timers, native watcher, reconnection and clears cached memb
   adminConfigurationPanel:{clear(){}},systemMessages:new Map([['old','data']]),guildSyncSession:{token:'old'},
   discordMembers:[{secret:1}],rosterMembers:[{secret:1}],bankingEntries:[{secret:1}],memberLinks:[{secret:1}]
  });
- vm.runInContext(source.slice(a,b),context);context.stopUnsupportedDesktop();
+ const syncHook=source.match(/function syncReceiptTrayIndicator\([^]*?(?=\n(?:async )?function |$)/)[0];
+ vm.runInContext(syncHook+'\n'+source.slice(a,b),context);context.stopUnsupportedDesktop();
+ assert.deepEqual(calls.find(value=>Array.isArray(value)&&value[0]==='tray'),['tray',0]);
  assert.equal(calls[0],'screen');assert.ok(calls.includes('watcher'));assert.ok(calls.includes('disconnect'));
  assert.deepEqual(calls.find(value=>Array.isArray(value)),['reconnect',false]);
  for(const name of ['discordMembers','rosterMembers','bankingEntries','memberLinks','bankingHistoryRecords','rosterHistoryEvents'])assert.equal(context[name].length,0);
