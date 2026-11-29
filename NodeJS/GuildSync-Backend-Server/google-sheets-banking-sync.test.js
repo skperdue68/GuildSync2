@@ -320,3 +320,12 @@ test('input duplicate is not acknowledged before the pending batch succeeds',asy
  const f=fixture(t);const fetch=globalThis.fetch;globalThis.fetch=async(url,init)=>String(url).endsWith(':batchUpdate')?{ok:false,status:503,json:async()=>({error:{message:'outage'}})}:fetch(url,init);
  const completed=[];await assert.rejects(f.run([ticket(),ticket()],{onCompleted:async ids=>completed.push(...ids)}),/503/);assert.deepEqual(completed,[]);
 });
+
+test('delayed export resolves current database identity inside the spreadsheet coordinator', async t => {
+ const f=fixture(t);let locked=false;const completed=[];
+ configureSheetsCoordinator(async operation=>{locked=true;try{return await operation({});}finally{locked=false;}});
+ sheets.configureSheetsEntryResolver(async entries=>{assert.equal(locked,true);return entries.map(entry=>({...entry,type:'moved'}));});
+ t.after(()=>sheets.configureSheetsEntryResolver(async entries=>entries));
+ const result=await f.run([ticket()],{onCompleted:async ids=>completed.push(...ids)});
+ assert.equal(result.synced,0);assert.deepEqual(f.writes,[]);assert.deepEqual(completed,['123']);
+});

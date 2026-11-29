@@ -1,4 +1,5 @@
-export async function requestArchive(action, { sourceId, key, name, archiveId, biweeklyTab, fiftyFiftyTab, eligibleMonthlyDates, drawDates, allowCreate, details = false }) {
+import {clearArchiveMoveReviews} from './sheets-archive-review.js';
+export async function requestArchive(action, { sourceId, key, name, archiveId, biweeklyTab, fiftyFiftyTab, eligibleMonthlyDates, drawDates, allowCreate, details = false }, {cleanup = clearArchiveMoveReviews} = {}) {
   const url = String(process.env.GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL || '').trim();
   const secret = String(process.env.GUILDSYNC_GOOGLE_ARCHIVE_SECRET || '');
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) || !secret) {
@@ -34,5 +35,6 @@ export async function requestArchive(action, { sourceId, key, name, archiveId, b
     }));
     throw new Error('Archive response has an invalid name; check the backend diagnostic log.');
   }
+  await cleanup(result.archiveId, sourceId);
   return details ? result : result.archiveId;
 }

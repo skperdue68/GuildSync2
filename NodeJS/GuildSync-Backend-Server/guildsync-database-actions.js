@@ -1,3 +1,4 @@
+import {initializeSheetsMoveQueue, enqueueSheetsMove} from './sheets-move-queue.js';
 import {afterEsoIdentityUnlock,esoAccountKey,getEsoIdentitySourceDB,initializeEsoAccountIdentity,resolveEsoAccountName, withEsoIdentityLock, getEsoAccountRenameHistory, searchEsoAccountNames} from './eso-account-identity.js';
 import {initializeRosterNoteAccess} from './roster-note-access.js';
 import {biweeklySalesEndAtOrAfter, monthlySalesEndAtOrAfter, previousMonthlySalesEnd, shiftRaffleSalesEnd, normalizeScheduledSalesEnd} from './raffle-schedule.js';
@@ -20,7 +21,7 @@ import { bankingSource } from './banking-source.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { DEFAULT_BONUS_TIERS, parseBonusTiers, calculateRaffleBonus, nextRaffleBonus, selectRaffleBonusSettings, selectPurchasePolicy, remainingBonusLadder, bonusLadderHours } from './raffle-bonus.js';
 import { formatBonusDeadline, formatBonusLabel, formatBonusSchedule, formatBonusTickets } from './bonus-format.js';
-import { syncBankingEntriesToGoogleSheets, googleSheetsBankingConfig } from './google-sheets-banking-sync.js';
+import { syncBankingEntriesToGoogleSheets, googleSheetsBankingConfig, coordinateBankingMove } from './google-sheets-banking-sync.js';
 
 
 const DEFAULT_DEPOSIT_MAIL_SUBJECT_TEMPLATE = 'Raffle ticket deposit received';
@@ -404,6 +405,7 @@ async function createAndInitializePool() {
 async function initializeSchema(db) {
   await initializeRosterNoteAccess(db);
   await initializeSheetsExportQueue(db);
+  await initializeSheetsMoveQueue(db);
   await initializeCommunityStatisticsSchema(db);
   await initializeUserSettingsSchema(db);
   await initializeDiscordOnboardingSchema(db);
@@ -4264,6 +4266,10 @@ async function addManualBiweeklyTicketEntryUnlocked(applicationDB, payload = {})
 
 
 export async function moveBankingEntry(applicationDB, payload = {}) {
+  return coordinateBankingMove(() => moveBankingEntryUnlocked(applicationDB,payload));
+}
+
+async function moveBankingEntryUnlocked(applicationDB, payload = {}) {
   const originalEventId = String(payload.event_id || payload.eventId || '').trim();
   const targetTypeInput = String(payload.target_type || payload.targetType || '').trim().toLowerCase();
   const targetType = targetTypeInput === 'monthly' || targetTypeInput === '50/50' || targetTypeInput === '5050'
@@ -4421,6 +4427,12 @@ export async function moveBankingEntry(applicationDB, payload = {}) {
         targetFailedReason
       ]
     );
+
+    // Persist reconciliation in the same transaction: a successful Move must
+    // never lose its spreadsheet work if Google or the process is unavailable.
+    await enqueueSheetsMove(connection, {
+      originalEventId, movedEventId, uploadedBy: movedBy
+    }, {spreadsheetId: googleSheetsBankingConfig().spreadsheetId});
 
     await setSetting(connection, 'banking_refresh', new Date().toISOString());
     await connection.commit();

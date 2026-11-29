@@ -45,7 +45,7 @@ for (const [type, donationRows, donationColumns] of [['biweekly', [61, 70], [15,
   });
 }
 
-async function fixture(t, { appendFailure = false, copyFailure = false, uncertainClear = false, sourceAsCopy = false, replacedArchiveIds = [], cellSaveFailure = false, snapshotFailure = false, skipMonthly = false, loadCatchupEntries = async () => [] } = {}) {
+async function fixture(t, { appendFailure = false, copyFailure = false, uncertainClear = false, sourceAsCopy = false, replacedArchiveIds = [], cellSaveFailure = false, snapshotFailure = false, skipMonthly = false, loadCatchupEntries = async () => [], reconcileMoves = async () => {} } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'guildsync-rollover-test-'));
   const env = {
     GUILDSYNC_GOOGLE_SHEETS_ENABLED: 'true', GUILDSYNC_GOOGLE_SHEETS_ROLLOVER_ENABLED: 'true',
@@ -96,6 +96,7 @@ async function fixture(t, { appendFailure = false, copyFailure = false, uncertai
       body = copy;
       if(snapshotFailure) delete body.results;
     }
+    else if (url.includes('/archive-copy?fields=sheets(properties,conditionalFormats)')) body = {sheets:[]};
     else if (url.endsWith(':batchUpdate')) {
       assert.equal(url, 'https://sheets.googleapis.com/v4/spreadsheets/original-source:batchUpdate');
       const requests = JSON.parse(init.body).requests;
@@ -116,7 +117,7 @@ async function fixture(t, { appendFailure = false, copyFailure = false, uncertai
     else throw new Error('Unexpected URL: ' + url);
     return { ok: true, json: async () => structuredClone(body) };
   };
-  const start = () => startSheetsRollover(db, () => [{ type: 'biweekly', salesEnd: 5000, drawTime: 6000 }, { type: 'monthly', salesEnd: 3000, drawTime: 4000 }], { now: () => 1000, schedule: false, loadCatchupEntries,
+  const start = () => startSheetsRollover(db, () => [{ type: 'biweekly', salesEnd: 5000, drawTime: 6000 }, { type: 'monthly', salesEnd: 3000, drawTime: 4000 }], { now: () => 1000, schedule: false, loadCatchupEntries, reconcileMoves,
     selectPeriods: (date, at) => ({raffles:['biweekly','monthly'].map(type=>({type,start:0,end:date ? Date.parse(type==='biweekly'?'2026-09-26T23:00:00Z':'2026-10-24T23:00:00Z')/1000 : at+1}))})
   });
   t.after(async () => {
@@ -284,7 +285,7 @@ test('runtime verifies archive before clearing both tabs in original spreadsheet
   assert.deepEqual(f.mutations, ['archive', 'verify', 'clear', 'export']);
   assert.equal(f.state().pending, null);
   assert.equal(f.released(), 1);
-  assert.ok(f.calls.filter(url => url.includes('sheets.googleapis.com')).every(url => url.includes('/original-source')));
+  assert.ok(f.calls.filter(url => url.includes('sheets.googleapis.com')).every(url => url.includes('/original-source') || url.endsWith('/archive-copy?fields=sheets(properties,conditionalFormats)')));
 });
 
 test('archive copy failure blocks both clear and queued export and releases database lock', async t => {
@@ -367,4 +368,12 @@ test('zero-delay automatic rollover still holds exports until the draw', async t
   await assert.rejects(f.start().run(() => assert.fail('must hold exports')), /hold/);
   assert.equal(f.state().pending.readyAt, 2000);
   assert.deepEqual(f.mutations, []);
+});
+
+
+test('banking database moves serialize under the sheet lock without forcing Google or rollover',async t=>{
+ const f=await fixture(t);let called=0;await f.start().run(()=>{called++;},{bankingMove:true,processRollover:false});assert.equal(called,1);assert.deepEqual(f.mutations,[]);assert.equal(f.released(),1);
+});
+test('pending spreadsheet moves reconcile before the archive copy and block capture on failure',async t=>{
+ let called=0;const f=await fixture(t,{reconcileMoves:async()=>{called++;throw Error('Move reconciliation pending');}});await assert.rejects(f.start().archive(),/Move reconciliation pending/);assert.equal(called,1);assert.deepEqual(f.mutations,[]);
 });
