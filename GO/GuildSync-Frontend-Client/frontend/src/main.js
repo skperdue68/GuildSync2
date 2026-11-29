@@ -1,4 +1,4 @@
-import {pendingReceiptCount} from './receipt-tray.js';
+import {pendingReceiptCount, createReceiptTrayPublisher} from './receipt-tray.js';
 import {wireGuildToolsLauncher, decorateProfileMenu, resetGuildToolsLauncher} from './guild-tools.js';
 const profileOpenSections = new Set();
 import {createGuildChatPanel} from './guild-chat-panel.js';
@@ -70,6 +70,7 @@ import {
 } from '../bindings/GuildSync/app.js';
 
 import * as AppBridge from '../bindings/GuildSync/app.js';
+const publishReceiptTrayCount = createReceiptTrayPublisher(count => typeof AppBridge?.SetPendingReceiptCount === 'function' ? AppBridge.SetPendingReceiptCount(count) : Promise.resolve());
 import {Browser, Events} from '@wailsio/runtime';
 import {createEventsOn} from './desktop-events.mjs';
 import {uploadGuildChatAndMaybeClear} from './chat-upload.js';
@@ -8020,7 +8021,7 @@ function updateBonusSettingsView() {
 function syncReceiptTrayIndicator() {
   const allowed = isAuthenticatedSession() && canEditGuildSyncData() && !userSwitchTransition && !guildSyncSession.user?.user_switch?.active;
   const count = pendingReceiptCount({allowed, unsent: getUnsentDepositMailCount(), queued: allowed ? getPendingDepositMailWriteCount() : 0, written: allowed ? getWrittenDepositMailWaitingCount() : 0});
-  if (typeof AppBridge?.SetPendingReceiptCount === 'function') void AppBridge.SetPendingReceiptCount(count).catch(() => {});
+  void publishReceiptTrayCount(count);
 }
 
 function updateBankingDataView() {
@@ -10013,7 +10014,7 @@ async function changeGuildSyncUser(discord_user_id) {
  if(userSwitchBusy)return;
  userSwitchBusy=true;
  userSwitchTransition=true;
- if(typeof AppBridge?.SetPendingReceiptCount === 'function')void AppBridge.SetPendingReceiptCount(0).catch(()=>{});
+ void publishReceiptTrayCount(0);
  try {
   await voiceHotkey.connection(false,{waitForRelease:true});
   stopDepositMailAvailabilityPolling();
@@ -10031,7 +10032,7 @@ function applyUserSwitchProfile(user) {
  if(user.user_switch?.epoch===previous?.user_switch?.epoch && user.user_switch?.revision!=null && Number(user.user_switch.revision)<Number(previous?.user_switch?.revision||0))return;
  if(previous?.discord_user_id===user.discord_user_id && previous?.role===user.role && Boolean(previous?.user_switch?.active)===Boolean(user.user_switch?.active)){handleCurrentAccountProfile(user);return;}
  sessionGeneration++;
- if(typeof AppBridge?.SetPendingReceiptCount === 'function')void AppBridge.SetPendingReceiptCount(0).catch(()=>{});
+ void publishReceiptTrayCount(0);
  stopESOStatusPolling(); stopDepositMailAvailabilityPolling(); stopRosterRefreshPolling();
  window.clearTimeout(depositMailPendingWriteAutoTimer); depositMailPendingWriteAutoTimer=null;
  disconnectSocket(false);
