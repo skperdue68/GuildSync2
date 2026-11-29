@@ -13,7 +13,7 @@ const MARKER = 'guildsync_last_rollover';
 
 export { resetRequests, drawDateRequest } from './raffle-sheet-layout.js';
 
-export function startSheetsRollover(db, getWindows, { now, schedule = true, loadCatchupEntries, selectPeriods } = {}) {
+export function startSheetsRollover(db, getWindows, { now, schedule = true, loadCatchupEntries, selectPeriods, reconcileMoves = async () => {} } = {}) {
   const settings = config();
   if (!settings.spreadsheetId) return;
   const rolloverEnabled = () => /^true$/i.test(process.env.GUILDSYNC_GOOGLE_SHEETS_ROLLOVER_ENABLED || 'false');
@@ -48,6 +48,7 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
       // Recover deposits uploaded during the hold before freezing the source copy.
       // Use persisted source periods: wall-clock windows already advanced at cutoff.
       if (!loadCatchupEntries) throw new Error('Prearchive catchup loader is unavailable; archive remains paused.');
+      await reconcileMoves();
       const entries = await loadCatchupEntries(Math.floor(now ? now() : Date.now() / 1000), windows);
       await replayBankingEntries(entries, { windows }, exportLog, {
         onCompleted: ids => createSheetsExportStore(connection).completed(ids, settings.spreadsheetId)
@@ -93,7 +94,7 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
 
   // One local queue plus a MariaDB advisory lock coordinates all backend instances.
   let tail = Promise.resolve();
-  const run = (operation, { processRollover = true, archiveNow = false, requestedBy, ordinaryWrite = false } = {}) => {
+  const run = (operation, { processRollover = true, archiveNow = false, requestedBy, ordinaryWrite = false, bankingMove = false } = {}) => {
     const job = tail.then(async () => {
       if(ordinaryWrite && !config().enabled)return {enabled:false,synced:0};
       const conn = await db.getConnection();
@@ -103,6 +104,9 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
         if (Number(rows[0]?.acquired) !== 1) throw new Error('Could not acquire spreadsheet export lock.');
         locked = true; connection = conn; context = null;
         const savedState = await io.loadState();
+        // Serialize the database move with archive capture without making a
+        // committed move depend on Google being online or a hold expiring.
+        if (bankingMove) return operation(savedState || {});
         const enabled = rolloverEnabled();
         const advance = (enabled && processRollover) || archiveNow || (processRollover && savedState?.pending?.manual);
         const due = savedState?.pending || savedState?.windows?.some(window => window.salesEnd <= Math.floor(now ? now() : Date.now() / 1000));

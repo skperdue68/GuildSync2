@@ -1,3 +1,5 @@
+import {startSheetsMoveRecovery,reconcileSheetsMovesBeforeArchive} from './sheets-move-queue.js';
+import {configureSheetsEntryResolver} from './google-sheets-banking-sync.js';
 import {initializeDiscordReminders,createDiscordReminders,registerDiscordReminderSocket,hasOfficerRole} from './discord-reminders.js';
 import {initializeMembershipDMs,createMembershipDMService,registerMembershipDMSocket,registerMembershipDMPreferenceSocket,membershipDMManaged,reconcileOffRosterMemberMarks} from './membership-dms.js';
 import {dmConfig} from './membership-dm-config.js';
@@ -145,6 +147,7 @@ let loginDB;
 let applicationDB;
 let sheetsRuntime;
 let sheetsExportRecovery;
+let sheetsMoveRecovery;
 let depositMailSweep;
 let configurationService;
 let voiceIdentityService;
@@ -162,9 +165,19 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   configurationService = createConfigurationService(applicationDB,{applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
   await configurationService.initialize();
   sheetsRuntime = startSheetsRollover(applicationDB, getSheetsRaffleWindows, {
+    reconcileMoves:()=>reconcileSheetsMovesBeforeArchive(applicationDB,{loadEntries:()=>getBankingDataJSON(applicationDB)}),
     selectPeriods: getRaffleRefreshSelection,
     loadCatchupEntries: async (now, windows) => selectSheetsCatchupEntries(await getBankingDataJSON(applicationDB), now, windows)
   });
+  configureSheetsEntryResolver(async entries => {
+    const current = new Map((await getBankingDataJSON(applicationDB)).map(entry => [String(entry.eventId),entry]));
+    return entries.map(entry => {
+      const latest = current.get(String(entry.eventId));
+      if (!latest) throw Error('Spreadsheet export record no longer exists: ' + entry.eventId);
+      return latest;
+    });
+  });
+  sheetsMoveRecovery=startSheetsMoveRecovery(applicationDB,{loadEntries:()=>getBankingDataJSON(applicationDB)});
   sheetsExportRecovery=startSheetsExportRecovery(applicationDB,{
     loadEntries:()=>getBankingDataJSON(applicationDB),
     selectBootstrapEntries:async(entries,time)=>{
@@ -2453,6 +2466,10 @@ function registerGuildSyncConnection(socket) {
         ...payload,
         movedBy
       });
+
+      // The move itself is durable already. A Google failure stays queued and
+      // must not turn a committed move into a client-visible failed transaction.
+      void sheetsMoveRecovery.tick().catch(error => Log('Spreadsheet move remains queued: ' + error.message));
 
       await broadcastBankingDataUpdate();
 

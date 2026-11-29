@@ -22,10 +22,11 @@
   </nav>
 </header>
 
-<main class="manual-page">
+<main class="manual-page banking-page">
   <p class="manual-crumb"><a href="index.html">Manual</a> / Banking</p>
   <h1>Banking and tickets</h1>
   <p class="lede">Guild bank deposits are the record of everything: they buy raffle tickets, produce receipts, and feed the trading records.</p>
+  <p class="receipt-shortcut"><a href="#receipts">Looking for raffle receipts? Open the illustrated sending guide →</a></p>
 
   <section id="deposits">
     <h2>Bank Deposits / Raffle Tickets</h2>
@@ -52,21 +53,42 @@
     <figcaption><span class="shot-id">SHOT-BANK-01</span> The Bank Deposits tab with search and filters, a deposit that bought raffle tickets, and the ticket and bonus columns.</figcaption>
   </figure>
 
-  <section id="receipts">
-    <h2>Receipt mail</h2>
-    <p>GuildSync writes raffle receipts into ESO mail through the add-on. When a batch is ready, the tab shows a <strong>Write receipt mail</strong> button with how many mails are waiting and when the batch is available.</p>
-    <ol>
-      <li>Close ESO completely. Mail cannot be written while the game is running.</li>
-      <li>Click <strong>Write receipt mail</strong> in GuildSync and let it finish.</li>
-      <li>Reopen ESO. The add-on sends the queued mail.</li>
-    </ol>
-    <p>A receipt shows the tickets bought and, when the purchase earned a bonus, the bonus percentage, the buy-before deadline and the total. If an earlier period would have paid more, the receipt ends with a nudge naming the better percentage and how many extra tickets an earlier purchase would have earned.</p>
-  </section>
+<section id="receipts" class="receipt-guide">
+<div class="hero"><div class="eyebrow">Banking &amp; raffle tickets</div><h2>Sending raffle receipt emails</h2><p class="lead">Help guild members receive an in-game confirmation of their raffle purchase. Check out the pending receipts in GuildSync, let it prepare the mail while ESO is closed, then log in to send them automatically.</p><p>You’ll need the <strong>GuildSync desktop app</strong>, an approved <strong>User or Admin</strong> account, and <strong>GuildSyncBanking enabled</strong> in ESO.</p><div class="tags"><span class="tag">GuildSync desktop</span><span class="tag">GuildSyncBanking add-on</span><span class="tag">For receipt volunteers</span></div></div>
+<nav class="quickstart" aria-label="Quick overview"><a href="#receipt-find"><span class="quicknum">01</span><span><b>Find pending receipts</b><small>Look for the gold Banking notification.</small></span></a><a href="#receipt-checkout"><span class="quicknum">02</span><span><b>Check out &amp; wait for Ready</b><small>Close ESO if it was open at checkout.</small></span></a><a href="#receipt-send"><span class="quicknum">03</span><span><b>Log back in to send</b><small>GuildSyncBanking handles delivery.</small></span></a></nav>
+<aside class="callout"><b>Important: close the entire ESO game client.</b><p>You can check out receipts while ESO is running, but GuildSync must wait until the game closes before it can write the queue to your SavedVariables file. Returning to character selection or logging out of a character is not enough. The ESO launcher can stay open. Keep GuildSync running.</p></aside>
+<nav class="contents" aria-label="On this page"><span>On this page</span><a href="#receipt-find">Find pending receipts</a><a href="#receipt-checkout">Check out</a><a href="#receipt-prepare">Prepare the queue</a><a href="#receipt-send">Send in ESO</a><a href="#receipt-questions">Questions &amp; troubleshooting</a></nav>
+<section id="receipt-find" class="step"><div class="stephead"><span class="stepnum" aria-hidden="true">1</span><h3>Look for the gold raffle notification</h3></div><p>When receipts are waiting to be sent, the <strong>Bank Deposits / Raffle Tickets</strong> tab flashes gold and displays the number of outstanding entries. Select that tab to see the checkout button.</p><p>The example below shows <strong>3 pending receipt entries</strong>. This number counts entries waiting for receipts, not the number of raffle tickets purchased.</p>
+<figure class="shot" id="SHOT-BANK-02" data-shot="SHOT-BANK-02"><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: gold raffle notification"><img src="assets/shots/SHOT-BANK-02.png" alt="GuildSync with the Bank Deposits / Raffle Tickets tab highlighted gold and a badge showing 3." width="1919" height="277"></button><figcaption><span class="shot-id">SHOT-BANK-02</span> The gold tab and badge draw your attention to receipts that still need a volunteer.</figcaption></figure><p class="hint">Select any screenshot to enlarge it. In the image viewer, use “Actual size” to read the original text.</p></section>
+<section id="receipt-checkout" class="step"><div class="stephead"><span class="stepnum" aria-hidden="true">2</span><h3>Check out the receipts and wait for Ready</h3></div><p>Select <strong>Check Out &lt;x&gt; Deposit Mail</strong> to reserve the pending entries for yourself. <strong>&lt;x&gt;</strong> is the number of receipt entries currently available; it varies with the pending batch. Checkout helps coordinate volunteers so that the same purchaser does not receive duplicate receipts.</p><p>You can check out a batch whether ESO is open or closed. The status beside the button tells you which state GuildSync has detected.</p>
+<figure class="shot" id="SHOT-BANK-03" data-shot="SHOT-BANK-03"><div class="figure-label"><span>Checkout while the game is open</span><span class="status running">ESO Running</span></div><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: checkout with ESO running"><img src="assets/shots/SHOT-BANK-03.png" alt="Banking tab showing Check Out 3 Deposit Mail, with ESO Running in yellow." width="1904" height="327"></button><figcaption><span class="shot-id">SHOT-BANK-03</span> Checkout is available while you play. Preparing the SavedVariables queue will wait until you close ESO.</figcaption></figure>
+<figure class="shot" id="SHOT-BANK-04" data-shot="SHOT-BANK-04"><div class="figure-label"><span>Checkout before starting the game</span><span class="status closed">ESO Not Running</span></div><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: checkout with ESO closed"><img src="assets/shots/SHOT-BANK-04.png" alt="Check Out 3 Deposit Mail with ESO Not Running shown in green." width="1903" height="130"></button><figcaption><span class="shot-id">SHOT-BANK-04</span> If ESO is already closed, GuildSync can prepare the queue after you check out the entries.</figcaption></figure>
+<aside class="note"><h4>A convenient time to do this</h4><p>Check out receipts before starting ESO, or when you have a moment to exit the game and reopen it. You only need one checkout for the available batch.</p></aside>
+<div id="receipt-prepare" class="receipt-preparation"><h4>Wait until the mail is ready</h4><p>After checkout, the button changes to show the batch’s progress. <strong>If you had ESO open when you checked out the entries, close ESO completely and wait for Mail Ready to Send.</strong> If ESO was already closed, leave GuildSync open and wait for the same Ready status before starting the game. Allow a little time for the detected status to update.</p>
+<div class="state-block"><h4 class="state-title">If ESO is still running</h4><p><strong>Mail Waiting for ESO Closure</strong> means your entries are checked out, but GuildSync is waiting to write the mail queue safely.</p><figure class="shot" id="SHOT-BANK-05" data-shot="SHOT-BANK-05"><div class="figure-label"><span>Checked out · waiting for the game to close</span><span class="status running">ESO Running</span></div><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: mail waiting for ESO closure"><img src="assets/shots/SHOT-BANK-05.png" alt="3 Mail Waiting for ESO Closure, with ESO Running in yellow." width="1908" height="90"></button><figcaption><span class="shot-id">SHOT-BANK-05</span> Close the full ESO game client. The launcher does not need to close.</figcaption></figure></div>
+<div class="state-block"><h4 class="state-title">Once the queue has been written</h4><p><strong>Mail Ready to Send</strong> means the queue is ready for GuildSyncBanking to read the next time you log in to ESO.</p><figure class="shot" id="SHOT-BANK-06" data-shot="SHOT-BANK-06"><div class="figure-label"><span>Queue prepared · ready for your next login</span><span class="status closed">ESO Not Running</span></div><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: mail ready to send"><img src="assets/shots/SHOT-BANK-06.png" alt="3 Mail Ready to Send, with ESO Not Running in green." width="1865" height="97"></button><figcaption><span class="shot-id">SHOT-BANK-06</span> Wait for this state before reopening ESO.</figcaption></figure></div>
+<aside class="note"><h4>Checkouts do not last forever</h4><p>The current GuildSync client reserves the batch for <strong>60 minutes (1 hour) from checkout</strong>. If it has not been written to ESO by then, the reservation expires and the entries become available for another volunteer. If yours expires, check out the available entries again when you are ready. <strong>Once the queue has been written to ESO, this timeout no longer returns those entries to the pool.</strong></p></aside></div></section>
+<section id="receipt-send" class="step"><div class="stephead"><span class="stepnum" aria-hidden="true">3</span><h3>Log in to ESO and let the add-on send</h3></div><p>Once GuildSync shows <strong>Mail Ready to Send</strong>, launch ESO and log in with <strong>GuildSyncBanking enabled</strong>. The add-on reads the prepared queue and sends the raffle receipts automatically. You do not need to compose or address the emails yourself.</p><p>Look for <strong>Sending deposit mail</strong> and <strong>Processed deposit mail</strong> messages in chat. The example below shows the batch progressing from <strong>1 of 3</strong> to <strong>2 of 3</strong>.</p>
+<figure class="shot" id="SHOT-BANK-07" data-shot="SHOT-BANK-07"><div class="figure-label"><span>In-game delivery progress</span><span class="status neutral">GuildSyncBanking</span></div><button type="button" class="screenshot-open" aria-label="Enlarge screenshot: GuildSyncBanking sending raffle receipts in ESO chat"><img src="assets/shots/SHOT-BANK-07.png" alt="ESO chat showing GuildSyncBanking sending Alphabet Mafia Raffle Ticket Receipt mail and processing the first and second receipts in a batch of three." width="544" height="199"></button><figcaption><span class="shot-id">SHOT-BANK-07</span> The add-on reports each receipt as it processes the queue.</figcaption></figure>
+<aside class="note success"><h4>Receipts are a courtesy; the raffle entries are already recorded.</h4><p>Ticket purchases are already recorded in GuildSync and available through <strong>/tickets</strong> before a receipt is sent. <a href="#spreadsheets">Automated spreadsheet updates</a> are separate from receipt delivery. Volunteering to send receipts gives members a helpful confirmation of their purchase.</p></aside></section>
+<section id="receipt-questions" class="troubleshooting"><h3>Questions &amp; troubleshooting</h3>
+<details open><summary>What should macOS and Linux volunteers check?</summary><p>Please confirm that GuildSync correctly shows whether ESO is running. Allow a short delay after opening or closing the game. Recent versions also show your ESO status at the bottom right of GuildSync. If the status stays wrong, report your operating system, GuildSync version, and whether ESO was open or fully closed. That will help us improve detection.</p></details>
+<details><summary>I logged out of my character. Why is GuildSync still waiting?</summary><p>The main ESO client is still running at character selection or the login screen. Exit the game completely. The launcher may remain open. Keep GuildSync open and wait for “Mail Ready to Send.”</p></details>
+<details><summary>I reopened ESO, but no receipts appeared to send.</summary><p>Check that GuildSync reached “Mail Ready to Send” before you reopened the game and that GuildSyncBanking is enabled. If it was still waiting for ESO to close, exit the game again, leave GuildSync open, and wait for the queue to be prepared. If the batch still does not send, report the status shown in GuildSync and any GuildSyncBanking messages in chat.</p></details>
+<details><summary>Do I have to send receipts every time I use GuildSync?</summary><p>No. Sending receipts is an optional way to help the guild. The raffle entries are processed even if you do not volunteer to send the emails.</p></details>
+</section>
 
-  <figure class="shot" id="SHOT-BANK-02" data-shot="SHOT-BANK-02">
-    <div class="shot-slot"><span class="shot-id">SHOT-BANK-02</span><span>Screenshot slot</span></div>
-    <figcaption><span class="shot-id">SHOT-BANK-02</span> The receipt mail area of the Banking tab with the availability line, pending mail count and the write button.</figcaption>
-  </figure>
+<h3>What the receipt contains</h3><p>A receipt shows the tickets bought and, when the purchase earned a bonus, the bonus percentage, the buy-before deadline and the total. If an earlier period would have paid more, the receipt ends with a nudge naming the better percentage and how many extra tickets an earlier purchase would have earned.</p>
+</section>
+
+  <section id="moving-entries">
+    <h2>Moving an entry between raffle types or Other</h2>
+    <p>The <strong>Move</strong> action preserves the original entry as a moved record and creates a replacement in the destination type. Moving to Other gives the replacement zero tickets; moving to a raffle type uses the ticket quantity selected for the move.</p>
+    <p><strong>Automatic spreadsheet update:</strong> with spreadsheet export enabled, a move removes the original transaction from its old working-sheet section and adds the replacement to the correct raffle section. Moving to Other removes the raffle purchase without adding another raffle row. GuildSync closes the gap by shifting the following purchase input values and their notes upward within the managed section. It does not delete or shift spreadsheet rows: formulas, formatting and result cells stay in place. Formula cells and unidentified manual input are left untouched. This does not wait for receipt delivery.</p>
+    <p>If the destination raffle period is not currently displayed, the replacement stays queued until the matching period is loaded. A full destination or failed Google update is retained for automatic retry. Existing archived workbooks are not edited automatically; this workflow reconciles the configured working raffle sheets.</p>
+    <p><strong>Amber review highlight:</strong> the sheet always keeps its own ticket formulas and the real deposited gold. If its calculated ticket total differs from GuildSync’s count, the guild member name and gold paid cells are highlighted in amber for officer review. GuildSync does not replace the formula or change the gold amount to force a match. The highlight follows the transaction and clears automatically when the values agree. GuildSync removes only its own temporary review rules from verified archive copies; the archive keeps its normal formatting without those review highlights.</p>
+    <p><strong>Receipts:</strong> a replacement in Bi-Weekly or 50/50 is queued as new unsent mail, including a move note and reference to the original entry. It must go through the <a href="#receipts">normal receipt checkout and sending process</a>. It is a new receipt, not an edit or recall of a previously sent email, and it is not given a separate corrected-receipt subject. Moving to Other does not queue a new receipt.</p>
+  </section>
 
   <section id="duplicates">
     <h2>Duplicates and corrections</h2>
@@ -75,7 +97,7 @@
 
   <section id="spreadsheets">
     <h2>What happens to the raffle spreadsheets</h2>
-    <p>GuildSync fills the working raffle spreadsheet as purchases arrive, but only when the purchase belongs to the raffle that sheet is showing. Purchases for another period wait in the database until that period is loaded; they are never lost.</p>
+    <p>With automated spreadsheet export enabled, GuildSync adds a raffle ticket purchase to the working sheet as soon as the purchase has been detected, uploaded and processed for the raffle that sheet is showing. <strong>It does not wait for a receipt to be checked out or sent.</strong> Purchases for another period wait in the database until that period is loaded; they are not lost. A failed spreadsheet export is retried automatically.</p>
     <p>Archiving copies the workbook into the archive folder, saves the supported result fields, then resets and reloads both working tabs. Borders stay; the managed fills and formatting are cleared. Public announcements and archive notifications are separate optional features.</p>
   </section>
 
@@ -95,7 +117,7 @@
       <thead><tr><th>Action</th><th>Needs</th></tr></thead>
       <tbody>
         <tr><td>Read deposits and tickets</td><td>Viewer</td></tr>
-        <tr><td>Write receipt mail, edit deposits</td><td>User</td></tr>
+        <tr><td>Check out receipt mail, edit deposits</td><td>User</td></tr>
         <tr><td>Raffle bonus settings and configuration</td><td>Admin (other roles see them read-only)</td></tr>
       </tbody>
     </table>
@@ -103,5 +125,7 @@
 </main>
 
 <footer class="manual-foot">GuildSync user manual · served by GuildSync at <code>/manual/</code></footer>
+<dialog id="image-viewer" aria-labelledby="viewer-title"><div class="viewerbar"><p id="viewer-title">Screenshot</p><div class="vieweractions"><button type="button" id="image-size" aria-pressed="false">Actual size</button><button type="button" id="close-viewer" autofocus>Close ✕</button></div></div><div class="image-scroll"><img id="viewer-image" alt=""></div></dialog>
+<script src="assets/screenshots.js" defer></script>
 </body>
 </html>

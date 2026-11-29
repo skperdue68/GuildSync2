@@ -1,6 +1,6 @@
 /* GuildSync user manual.
    Shared by every page. The manual ships inside both clients and is served at
-   /manual/, so it stays dependency-free: no fonts, scripts or CDN links. */
+   /manual/, so it stays dependency-free: no external fonts, scripts or CDN links. */
 
 :root {
   --bg: #0b1424;
@@ -167,4 +167,72 @@ figure.shot figcaption .shot-id {
   .manual-top { position: static; }
   body { background: #fff; color: #000; }
   figure.shot .shot-slot { display: none; }
+}
+
+/* Illustrated receipt guide. Banking is the canonical home in both clients. */
+.banking-page { max-width: 1160px; }
+.receipt-shortcut { padding: 12px 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); }
+.receipt-guide { margin: 38px 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.receipt-guide .hero { padding: 10px 0 24px; max-width: 850px; }
+.receipt-guide .eyebrow { color: #f8cb55; text-transform: uppercase; letter-spacing: 1.5px; font-size: 12px; font-weight: 750; }
+.receipt-guide .hero h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.2; margin: 12px 0 18px; }
+.receipt-guide .lead { color: var(--muted); font-size: 17px; }
+.receipt-guide .tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.receipt-guide .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: #c9d8f1; }
+.receipt-guide .quickstart { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #3a527b; background: var(--panel-2); border-radius: 12px; overflow: hidden; }
+.receipt-guide .quickstart a { display: flex; gap: 12px; padding: 19px; color: var(--text); }
+.receipt-guide .quickstart a + a { border-left: 1px solid #3a527b; }
+.receipt-guide .quickstart b, .receipt-guide .quickstart small { display: block; }
+.receipt-guide .quickstart small { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 5px; }
+.receipt-guide .quicknum { color: #f8cb55; font-size: 21px; font-weight: 750; }
+.receipt-guide .callout { border-color: #726035; border-left-color: #f8cb55; background: #30281960; padding: 18px 20px; }
+.receipt-guide .callout b { color: #ffe2a0; }
+.receipt-guide .callout p { margin-bottom: 0; }
+.receipt-guide .contents { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 22px 0; font-size: 12px; }
+.receipt-guide .step { border-top: 1px solid var(--line); padding: 28px 0; scroll-margin-top: 110px; }
+#receipts, .receipt-guide #receipt-questions, .receipt-guide #receipt-prepare { scroll-margin-top: 110px; }
+.receipt-guide .stephead { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.receipt-guide .stepnum { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; background: #1d3763; border: 1px solid #476799; border-radius: 10px; color: #c9dfff; font-weight: 750; }
+.receipt-guide .stephead h3 { margin: 1px 0; font-size: 23px; line-height: 1.4; }
+.receipt-guide .screenshot-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; line-height: 0; }
+.receipt-guide .figure-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; font-size: 12px; background: var(--panel-2); }
+.receipt-guide .status { border-radius: 999px; padding: 3px 9px; font-size: 11px; white-space: nowrap; }
+.receipt-guide .running { background: #3e3420; color: #ffe19b; }
+.receipt-guide .closed { background: #133c33; color: #94f0bd; }
+.receipt-guide .neutral { background: #203453; color: #c3d8fa; }
+.receipt-guide .hint { font-size: 12px; color: var(--muted); }
+.receipt-guide .state-title { font-size: 17px; margin: 24px 0 6px; }
+.receipt-guide .note { background: var(--panel-2); border: 1px solid #365071; border-radius: 10px; padding: 18px 20px; margin-top: 24px; }
+.receipt-guide .note h4 { font-size: 16px; margin: 0 0 6px; }
+.receipt-guide .note p:last-child { margin-bottom: 0; }
+.receipt-guide .success { background: #10332c70; border-color: #27574a; }
+.receipt-guide .success h4 { color: #71dfac; }
+.receipt-guide #SHOT-BANK-07 { max-width: 600px; margin-left: auto; margin-right: auto; }
+.receipt-guide #SHOT-BANK-07 .screenshot-open { padding: 18px; }
+.receipt-guide #SHOT-BANK-07 img { max-width: 544px; margin: auto; }
+.receipt-guide figure.shot figcaption .shot-id { display: none; }
+.receipt-guide .troubleshooting { border-top: 1px solid var(--line); padding: 20px 0; }
+.receipt-guide details { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; margin: 10px 0; }
+.receipt-guide summary { cursor: pointer; padding: 15px 18px; font-weight: 650; }
+.receipt-guide details p { margin: 0; padding: 0 18px 18px; }
+.receipt-guide button:focus-visible, #image-viewer button:focus-visible { outline: 3px solid #f8cb55; outline-offset: 3px; }
+#image-viewer { width: min(1600px, calc(100vw - 30px)); max-width: none; max-height: 94dvh; border: 1px solid #52688a; border-radius: 14px; padding: 0; background: var(--bg); color: var(--text); }
+#image-viewer::backdrop { background: #020611df; }
+#image-viewer .viewerbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+#image-viewer .viewerbar p { font-size: 13px; margin: 0; }
+#image-viewer .vieweractions { display: flex; gap: 10px; }
+#image-viewer button { font: inherit; font-size: 13px; color: var(--text); background: #243c64; border: 1px solid #4c6387; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+#image-viewer .image-scroll { overflow: auto; max-height: calc(94dvh - 74px); padding: 18px; }
+#image-viewer img { display: block; width: auto; max-width: 100%; height: auto; margin: auto; }
+#image-viewer .actual img { max-width: none; }
+@media (max-width: 700px) {
+  .receipt-guide .quickstart { grid-template-columns: 1fr; }
+  .receipt-guide .quickstart a + a { border-left: 0; border-top: 1px solid #3a527b; }
+  #receipts, .receipt-guide .step, .receipt-guide #receipt-questions { scroll-margin-top: 175px; }
+  .receipt-guide .stephead h3 { font-size: 20px; }
+}
+@media print {
+  .receipt-guide .quickstart, .receipt-guide .contents { display: none; }
+  .receipt-guide figure.shot, .receipt-guide .note { break-inside: avoid; }
+  #image-viewer { display: none !important; }
 }

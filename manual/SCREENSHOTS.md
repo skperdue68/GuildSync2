@@ -1,6 +1,6 @@
 # Manual screenshot slots
 
-Every page of the user manual leaves a labelled slot where a screenshot belongs.
+The manual uses stable screenshot references for both supplied images and labelled placeholders. Banking receipt screenshots SHOT-BANK-02 through SHOT-BANK-07 are supplied images.
 Each slot has a **stable reference** (`SHOT-…`) in its `id` and `data-shot`
 attributes, so a screenshot sent later can be matched to the exact place it was
 wanted without re-reading the prose.
@@ -40,7 +40,12 @@ wanted without re-reading the prose.
 | `SHOT-MEMBERS-05` | `members.html` | Member link dialog for a linked member: ESO account, Discord match, status line, round action buttons. |
 | `SHOT-MEMBERS-06` | `members.html` | Member discovery view listing members present on only one side. |
 | `SHOT-BANK-01` | `banking.html` | Bank Deposits tab: search and filters, a deposit that bought tickets, ticket and bonus columns. |
-| `SHOT-BANK-02` | `banking.html` | Receipt mail area: availability line, pending mail count, write button. |
+| `SHOT-BANK-02` | `banking.html` | Gold tab notification with three pending receipt entries. |
+| `SHOT-BANK-03` | `banking.html` | Check Out 3 Deposit Mail while ESO is running. |
+| `SHOT-BANK-04` | `banking.html` | Check Out 3 Deposit Mail while ESO is not running. |
+| `SHOT-BANK-05` | `banking.html` | Checked-out mail waiting for ESO closure. |
+| `SHOT-BANK-06` | `banking.html` | Mail Ready to Send after the queue has been written. |
+| `SHOT-BANK-07` | `banking.html` | ESO chat showing GuildSyncBanking processing receipt mail. |
 | `SHOT-RAFFLE-01` | `raffles.html` | Discord response to `/gsr load` with the Open Working Raffle button and the summary. |
 | `SHOT-RAFFLE-02` | `raffles.html` | Raffle Bonus Tickets section: raffle selector marking `(Bonuses)`, period list, Save Bonus Settings. |
 | `SHOT-RAFFLE-03` | `raffles.html` | Private `/tickets` reply: a Bi-Weekly and a 50/50 purchase, bonus percentage, As of and Latest recorded transaction times. |

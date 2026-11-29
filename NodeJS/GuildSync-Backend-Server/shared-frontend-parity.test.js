@@ -25,6 +25,7 @@ const ONE_SIDED_DESKTOP_MODULES = new Map([
   ['receipt-tray.js', 'native desktop tray badge state; browsers have no system tray'],
   ['chat-upload.js', 'desktop uploads the local GuildSyncChat export; the web client has no local files'],
   ['desktop-support.js', 'the blocked-desktop screen for an out-of-date desktop build'],
+  ['manual-browser.js', 'resolves bundled Wails manual pages to the configured HTTP help server for the system browser'],
   ['profile-menu-shell.js', 'desktop profile menu chrome wired to the Wails window'],
   ['shortcut-capture.js', 'captures the desktop global mute shortcut'],
   ['voice-hotkey.js', 'Wails global hotkey controller for voice mute']

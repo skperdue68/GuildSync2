@@ -65,7 +65,7 @@ test('every screenshot slot has a unique reference and a caption', () => {
       // screen belongs in two places), but a page must not repeat a slot.
       assert.ok(!seen.has(id), `${page} repeats ${id}`);
       seen.add(id);
-      assert.match(body, /class="shot-slot"/, `${id} has no placeholder box`);
+      assert.match(body, /class="shot-slot"|<img\s/, `${id} has neither a screenshot nor a placeholder`);
       assert.match(body, /<figcaption>[\s\S]*class="shot-id"[\s\S]*\S{20,}/, `${id} has no explanatory caption`);
     }
   }
@@ -86,4 +86,46 @@ test('the manifest only names pages that exist', () => {
   const manifest = readFileSync(path.join(manualDir, 'SCREENSHOTS.md'), 'utf8');
   const named = [...new Set([...manifest.matchAll(/`([a-z-]+\.html)`/g)].map((match) => match[1]))];
   assert.deepEqual(named.filter((page) => !pages.includes(page)), []);
+});
+
+test('raffle receipt instructions live in Banking with links from other help pages', () => {
+  const banking = read('banking.html');
+  assert.match(banking, /id="receipts"/);
+  for (const label of ['Check Out &lt;x&gt; Deposit Mail', 'Mail Waiting for ESO Closure', 'Mail Ready to Send', 'Sending deposit mail']) {
+    assert.ok(banking.includes(label), `Banking is missing receipt state: ${label}`);
+  }
+  for (const page of ['faq.html', 'troubleshooting.html', 'desktop-client.html', 'commands.html']) {
+    assert.ok(read(page).includes('banking.html#receipts'), `${page} should link to the canonical receipt guide`);
+  }
+  for (const page of pages) assert.doesNotMatch(read(page), /Write receipt mail/, `${page} still describes the obsolete button`);
+});
+
+test('manual screenshot assets and Banking anchor links resolve', () => {
+  for (const page of pages) {
+    const html = read(page);
+    for (const [, src] of html.matchAll(/<img[^>]+src="([^\"]+)"/g)) {
+      assert.ok(existsSync(path.join(manualDir, src)), `${page}: missing image ${src}`);
+    }
+    for (const [, file, id] of html.matchAll(/href="([a-z-]+\.html)?#([a-zA-Z0-9-]+)"/g)) {
+      if ((file && file !== "banking.html") || (!file && page !== "banking.html")) continue;
+      assert.ok(read(file || page).includes(`id="${id}"`), `${page}: missing anchor ${file || page}#${id}`);
+    }
+  }
+});
+
+
+test('receipt guide has three steps and documents the current unwritten checkout duration', () => {
+  const banking = read('banking.html');
+  const steps = [...banking.matchAll(/class="stepnum"[^>]*>([0-9]+)<\/span>/g)].map(match => match[1]);
+  assert.deepEqual(steps, ['1', '2', '3']);
+  assert.ok(banking.includes('If you had ESO open when you checked out the entries'));
+  const clients = ['GO/GuildSync-Frontend-Client/frontend', 'NodeJS/GuildSync-Backend-Server/web'];
+  for (const client of clients) {
+    const source = readFileSync(path.join(repo, client, 'src/main.js'), 'utf8');
+    const minutes = source.match(/checkout_minutes:\s*([0-9]+)/)?.[1];
+    assert.ok(minutes, `${client}: checkout duration not found`);
+    assert.ok(banking.includes(`${minutes} minutes (1 hour) from checkout`), `${client}: receipt help duration has drifted`);
+  }
+  assert.ok(banking.includes('Once the queue has been written to ESO, this timeout no longer returns those entries'));
+  assert.ok(banking.includes('It does not wait for a receipt to be checked out or sent.'));
 });

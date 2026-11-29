@@ -207,12 +207,9 @@ Checking out mail stores the bonus percentage, bonus tickets, total tickets, rem
 
 `{bonus_upsell}` places that sentence in a custom body template, and `{bonus_upsell_tickets}` and `{bonus_upsell_deadline}` expose its numbers separately. Without the placeholder the sentence is appended at the bottom of the body, after the signature, so existing customized templates receive it too.
 
-1. An authorized desktop operator checks out unsent receipt mail from the backend.
-2. The desktop persists pending batches and waits until **ESO is fully closed** before writing its SavedVariables mail queue. `/reloadui` alone does not satisfy that safety check.
-3. It backs up the file, preserves other banking data, writes distinct request IDs, verifies them, and records queue-written status with the backend.
-4. On next add-on load, Banking processes the queue, waits one second, then invokes ESO `SendMail` at two-second spacing.
-5. It records request IDs/acknowledgements, skips already-sent IDs, and removes processed queued entries.
-6. ESO saves those acknowledgements to disk; the desktop uploads them and later cleans acknowledged records safely.
+For the operator workflow and screenshots, see [Banking — Sending raffle receipt emails](../manual/banking.html#receipts). Keep that guide as the single source for checkout, queue preparation and login instructions.
+
+Implementation details: batches are persisted locally; writes back up the SavedVariables file, preserve banking data, verify distinct request IDs, and record queue-written status with the backend. The add-on spaces SendMail calls, deduplicates request IDs and records acknowledgements; the desktop uploads and safely cleans acknowledged records after ESO saves them.
 
 The add-on's `sent` acknowledgement means **the SendMail call was issued**, not that ESO confirmed server delivery. There is no `/gsb mail` or receipt-resend slash command. The browser app cannot write local queues.
 
@@ -436,7 +433,7 @@ The ESO SavedVariables folder is not a `.env` setting: it belongs to your GuildS
 | Consigliere denied | Exact role spelling/case and synced backend role records. Use `/roles` with suitable permission or wait for synchronization. |
 | Own tickets missing | Confirmed ESO link, uploaded deposits, selected raffle period, correct gold marker. Verification logs show input and returned data. |
 | ESO data not appearing | Correct AddOns/dependencies, Alphabet Mafia membership/history access, collection state, `/reloadui`, SavedVariables path, authenticated desktop watcher and socket. |
-| Receipt queue waiting | Close ESO completely, allow desktop retry/write, reopen ESO, then flush acknowledgements later. `sent` is a send-call acknowledgement. |
+| Receipt queue waiting | See [Banking — receipt troubleshooting](../manual/banking.html#receipt-questions). `sent` is a send-call acknowledgement. |
 | Invalid JSON from archive web app | Correct `/exec` deployment, owner execution/backend access, matching secret/source ID, latest deployed version; backend surfaces script stage/errors. An uncertain response may occur after work succeeded, so inspect recovery/logs before retrying. |
 | Empty/mismatched R7/P7 date | Restore correct current dates with `load`; do not fabricate an archive date. Verify selected schedule and configured tab names. |
 | Historical file not found | Expected `YYMMDD Raffle`, configured archive folder, owner access, lookup logs. Historical `load` creates a missing file; `update` requires one already ready. |

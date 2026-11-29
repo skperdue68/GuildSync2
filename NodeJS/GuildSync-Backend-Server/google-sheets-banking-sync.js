@@ -81,8 +81,11 @@ export async function googleContext(targetId) {
 }
 
 let coordinate = async operation => operation({});
+let resolveExportEntries = async entries => entries;
+export function configureSheetsEntryResolver(resolve) { resolveExportEntries = resolve; }
 export function configureSheetsCoordinator(run) { coordinate = run; }
 export function coordinateSpreadsheetOperation(operation) { return coordinate(operation, { processRollover: false }); }
+export function coordinateBankingMove(operation) { return coordinate(operation, { processRollover: false, bankingMove: true }); }
 
 // Called only by rollover while it already holds the export lock; never re-enter the queue.
 export async function replayBankingEntries(entries, state, log = exportLog, { onCompleted = async () => {} } = {}) {
@@ -109,6 +112,13 @@ export async function syncBankingEntriesToGoogleSheets(entries, { log = exportLo
   return coordinate(async state => {
     if(!config().enabled)return {enabled:false,synced:0};
     try {
+      // Re-read after acquiring the coordinator: an upload or retry may have
+      // captured a purchase before an officer moved it to another type.
+      const current = await resolveExportEntries(entries);
+      const retired = current.filter(entry => !tabFor(entry.type, config()));
+      if (retired.length) await onCompleted(retired.map(entry => String(entry.eventId)));
+      entries = current.filter(entry => tabFor(entry.type, config()));
+      if (!entries.length) return {enabled:true,synced:0};
       return await writeEntries(entries, uploadedBy, state, log, {onCompleted});
     } catch (error) {
       await log('Export stopped: ' + error.message);
