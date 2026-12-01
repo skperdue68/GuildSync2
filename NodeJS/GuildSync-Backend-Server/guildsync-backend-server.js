@@ -24,7 +24,7 @@ import { createDiscordOnboarding } from './discord-onboarding.js';
 import { registerDiscordOnboardingSocket } from './discord-onboarding-socket.js';
 import {createVoiceMuteStore} from './voice-mute-store.js';
 import {registerVoiceMuteSocket} from './voice-mute-socket.js';
-import {createGuildSyncPresence,registerGuildSyncPresenceSocket,normalizePresenceClientType} from './guildsync-presence.js';
+import {createGuildSyncPresence,registerGuildSyncPresenceSocket,normalizePresenceClientType,normalizePresenceClientVersion} from './guildsync-presence.js';
 import 'dotenv/config';
 import { readReleaseVersion } from './release-version.js';
 import express from 'express';
@@ -601,6 +601,9 @@ io.use(async (socket, next) => {
   socket.guildSyncBot = null;
   socket.guildSyncEsoRunning = false;
   socket.guildSyncClientType = normalizePresenceClientType(auth.client_type);
+  // Both clients send their build in the handshake, so the presence entry has the
+  // version from the moment the connection is listed.
+  socket.guildSyncClientVersion = normalizePresenceClientVersion(auth.version);
 
   if (auth.source === 'discord-bot') {
     const botKey = String(auth.botKey || '').trim();
