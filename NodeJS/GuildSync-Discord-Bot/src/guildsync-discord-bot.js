@@ -1,6 +1,6 @@
 import {restoreReturningMemberRank,appendReturningMemberNotice} from './returning-member-rank.js';
 import {recordDiscordPost, recordDiscordReaction} from './community-activity.js';
-import {createLiveConfiguration} from './live-configuration.js';
+import {createLiveConfiguration,warnAboutIgnoredHighlightSettings} from './live-configuration.js';
 import {createOnboardingWorker} from './member-onboarding.js';
 import {readOnboardingConfig} from './member-onboarding-config.js';
 import {createVoiceMuteWorker,readVoiceMuteConfig} from './voice-mute.js';
@@ -128,6 +128,8 @@ const liveConfiguration=createLiveConfiguration({start:async env=>{
   Log('Operational configuration applied; member onboarding '+(config.enabled?'enabled':'disabled')+'.');
   return stops;
 }});
+// Once per process: an upgraded .env may still carry the old interval digest settings.
+warnAboutIgnoredHighlightSettings(process.env,Log);
 async function refreshOperationalConfiguration(force=false){
   const connectionId=guildSyncSocket.id;
   try {

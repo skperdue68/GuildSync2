@@ -7,6 +7,18 @@ const allowed=new Set([
 // These three are edited only in Administrator Configuration. A stale bot .env must
 // not silently re-enable posts after an administrator turns them off.
 const adminOwnedHighlights=new Set(['GUILDSYNC_HIGHLIGHTS_ENABLED','GUILDSYNC_HIGHLIGHTS_SCHEDULES','GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED']);
+// An upgraded .env still carries the old interval digest settings, which the bot now
+// ignores. Saying so once at startup points at the panel that owns them, so an upgrade
+// cannot quietly stop automatic posts without a trace in the log.
+const offValues=new Set(['','false','0','no','off','[]']);
+export function warnAboutIgnoredHighlightSettings(env=process.env,log=console.warn) {
+ const ignored=Object.keys(env).filter(key=>key.startsWith('GUILDSYNC_HIGHLIGHTS_')
+  &&key!=='GUILDSYNC_HIGHLIGHTS_STATE_FILE'
+  &&!offValues.has(String(env[key]??'').trim().toLowerCase())).sort();
+ if(!ignored.length)return [];
+ log(`Highlight settings in the bot .env are ignored: ${ignored.join(', ')}. Automatic highlight posts are configured in GuildSync Reports & Admin -> Administrator Configuration.`);
+ return ignored;
+}
 export function createLiveConfiguration({env=process.env,start}) {
  const baseline={...env};
  let tail=Promise.resolve(),stops=[],signature,epoch=0,suspended=false,latest;

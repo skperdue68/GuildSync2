@@ -7957,4 +7957,5 @@ body {
 .configuration-schedule-remove,.configuration-schedule-add { align-self:flex-start; }
 .configuration-weekdays { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; border:0; }
 .configuration-weekdays legend { color:#d3deed; font-size:12px; padding:0; }
-.configuration-weekday { flex-direction:row; align-items:center; gap:4px; }
+/* Two classes so the weekday chips beat the column layout of .configuration-schedule label. */
+.configuration-schedule .configuration-weekday { flex-direction:row; align-items:center; gap:4px; }
