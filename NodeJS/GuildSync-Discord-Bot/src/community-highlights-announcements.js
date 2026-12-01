@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PermissionFlagsBits } from 'discord.js';
-import { requestCommunityHighlights, formatCommunityHighlights } from './community-highlights.js';
+import { requestCommunityHighlights, highlightMessages } from './community-highlights.js';
 
 // One week between digests unless the guild chooses otherwise.
 export const DEFAULT_HIGHLIGHTS_INTERVAL_HOURS = 7 * 24;
@@ -47,11 +47,13 @@ export function startCommunityHighlightsAnnouncements(client, socket, log = cons
       const channel = await client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== 'function'
         || (env.DISCORD_GUILD_ID && channel.guildId !== env.DISCORD_GUILD_ID)
-        || !channel.permissionsFor(client.user)?.has(PermissionFlagsBits.SendMessages)) {
-        throw new Error('GUILDSYNC_HIGHLIGHTS_CHANNEL_ID must be a writable text channel in the configured server.');
+        || !channel.permissionsFor(client.user)?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles])) {
+        throw new Error('GUILDSYNC_HIGHLIGHTS_CHANNEL_ID must be a text channel in the configured server where the bot can post messages, embeds and files.');
       }
       const report = await requestCommunityHighlights(socket);
-      await channel.send({ content: formatCommunityHighlights(report), allowedMentions: { parse: [] } });
+      for (const payload of await highlightMessages(report)) {
+        await channel.send({ ...payload, allowedMentions: { parse: [] } });
+      }
       state.lastPostedAt = Date.now();
       await saveState();
     } catch (error) {
