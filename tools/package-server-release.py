@@ -11,7 +11,10 @@ def package_release(root, output, version):
         raise ValueError('Invalid release version')
     if (root / 'VERSION').read_text().strip() != version:
         raise ValueError('VERSION does not match release')
-    files = [root / 'VERSION']
+    files = [root / 'VERSION', root / 'tools/sync-manual.mjs']
+    files.extend(p for p in (root / 'manual').rglob('*') if p.is_file())
+    if not (root / 'manual/banking.html').is_file():
+        raise ValueError('Missing canonical banking help')
     for service in ['GuildSync-Backend-Server', 'GuildSync-Discord-Bot']:
         directory = root / 'NodeJS' / service
         package = json.loads((directory / 'package.json').read_text())
@@ -24,6 +27,14 @@ def package_release(root, output, version):
             files.extend((directory / 'migrations').glob('*.sql'))
             files.append(directory / 'public/index.html')
             files.extend(p for p in (directory / 'public/assets').rglob('*') if p.is_file())
+            files.extend(p for p in (directory / 'public/manual').rglob('*') if p.is_file())
+            if not (directory / 'public/manual/banking.html').is_file():
+                raise ValueError('Missing built banking help; build the web client before packaging')
+            # Ship the explicit rebuild inputs, never node_modules, local env,
+            # cached builds or arbitrary files from the web project directory.
+            web = directory / 'web'
+            files.extend(web / name for name in ['package.json', 'package-lock.json', 'index.html'])
+            files.extend(p for p in (web / 'src').rglob('*') if p.is_file())
             # The mafia guild chat site is plain tracked files with no build step,
             # served straight from its directory, so it travels with the bundle.
             files.extend(p for p in (directory / 'mafia').rglob('*') if p.is_file())

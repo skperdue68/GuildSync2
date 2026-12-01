@@ -18,6 +18,8 @@ class ReleasePackageTests(unittest.TestCase):
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(text)
             write('VERSION', '1.4.0\n')
+            write('tools/sync-manual.mjs', 'export {};')
+            write('manual/banking.html', '<h1>Receipt help</h1>')
             server = 'NodeJS/GuildSync-Backend-Server'
             bot = 'NodeJS/GuildSync-Discord-Bot'
             for service in [server, bot]:
@@ -35,6 +37,13 @@ class ReleasePackageTests(unittest.TestCase):
             write(server+'/mafia/app.js', 'const ok=true;')
             write(server+'/mafia/styles.css', 'body{}')
             write(server+'/public/downloads/old.zip', 'old')
+            write(server+'/public/manual/banking.html', '<h1>Receipt help</h1>')
+            write(server+'/web/package.json', '{}')
+            write(server+'/web/package-lock.json', '{}')
+            write(server+'/web/index.html', '<div id="app"></div>')
+            write(server+'/web/src/main.js', 'export {};')
+            write(server+'/web/node_modules/private.js', 'private')
+            write(server+'/web/.env', 'private')
             write(server+'/public/private.json', 'private')
             write(server+'/migrations/test.sql', 'SELECT 1;')
             write(bot+'/src/guildsync-discord-bot.js', 'console.log("bot");')
@@ -44,6 +53,8 @@ class ReleasePackageTests(unittest.TestCase):
             with zipfile.ZipFile(output) as archive:
                 names = archive.namelist()
                 self.assertIn('GuildSync-Server/VERSION', names)
+                for name in ['tools/sync-manual.mjs', 'manual/banking.html', server+'/public/manual/banking.html', server+'/web/package.json', server+'/web/package-lock.json', server+'/web/index.html', server+'/web/src/main.js']:
+                    self.assertIn('GuildSync-Server/'+name, names)
                 self.assertIn('GuildSync-Server/'+bot+'/src/commands/raffle.js', names)
                 self.assertIn('GuildSync-Server/'+server+'/public/assets/app.js', names)
                 self.assertIn('GuildSync-Server/'+server+'/mafia/index.html', names)
