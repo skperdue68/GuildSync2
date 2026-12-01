@@ -1,6 +1,5 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder } from 'discord.js';
+import { renderHighlightCard } from './highlight-cards.js';
 
 // The bot reads the same report the Community Highlights panel shows. The backend builds
 // it for the bot as a viewer, so gold amounts never reach Discord even when the guild
@@ -18,27 +17,25 @@ export function requestCommunityHighlights(socket, { timeZone = 'America/New_Yor
   });
 }
 
-// Discord allows ten embeds per message and 6000 characters across them.
+// Discord allows ten embeds per message, and each card now needs its own attachment.
 const MAX_EMBEDS = 10;
-const MAX_EMBED_CHARS = 6000;
-const ASSETS = fileURLToPath(new URL('../assets/highlights/', import.meta.url));
 const number = value => Number(value || 0).toLocaleString('en-US');
 // Overview values are numbers, except shares such as '50%', which are shown as sent.
 const metric = value => (typeof value === 'number' && Number.isFinite(value) ? number(value) : String(value ?? ''));
 
-// Cards of the same kind share a colour and an emblem, so a Discord ranking, a raffle
-// ranking and a trader ranking are told apart before the title is read.
+// Cards of the same kind share a colour, a banner and an emblem, so a Discord ranking, a
+// raffle ranking and a trader ranking are told apart before the title is read.
 const GROUPS = {
-  overview: { color: 0x99aab5, art: 'overview.jpg' },
-  discord: { color: 0x5865f2, art: 'discord-activity.jpg' },
-  raffle: { color: 0xf1c40f, art: 'raffle.jpg' },
-  trader: { color: 0x57f287, art: 'trader.jpg' }
+  overview: { color: 0x99aab5, banner: 'banners/overview.jpg', emblem: 'overview.jpg' },
+  discord: { color: 0x5865f2, banner: 'banners/discord-activity.jpg', emblem: 'discord-activity.jpg' },
+  raffle: { color: 0xf1c40f, banner: 'banners/raffle.jpg', emblem: 'raffle.jpg' },
+  trader: { color: 0x57f287, banner: 'banners/trader.jpg', emblem: 'trader.jpg' }
 };
 
 // Every card the bot can post, keyed by the report's card id. A card missing here stays in
 // the GuildSync panel only: join counts and recorded tenure read as bookkeeping next to the
-// activity rankings. `short` is what /highlights accepts, `label` is its menu entry, and
-// `title` rewords the panel's heading when the bot needs to name Discord apart from ESO.
+// activity rankings. `short` is what /highlights accepts, `label` is its menu entry,
+// `title` rewords the panel's heading, and `explanation` is painted under the banner.
 const CARDS = {
   'discord-busiest': { short: 'busiest', group: 'discord', label: 'Busiest Discord Users' },
   'discord-posts': { short: 'posts', group: 'discord', label: 'Most Discord Posts', title: 'Most Discord Posts' },
@@ -64,41 +61,39 @@ const cardRows = card => {
   return card?.id === 'raffle-bonus' ? rows.filter(row => row.enabled !== false) : rows;
 };
 
-// Ranked rows: gold and totals stay out when the report withholds them, which it does for
-// the bot, so those cards rank names alone.
-const rankedRows = (card, rows) => rows.map((row, index) => {
-  const rank = `${index + 1}.`;
-  if (card.hideValue) return `${rank} **${row.name}**`;
-  const unit = card.unit ? ` ${card.unit}` : '';
-  return `${rank} **${row.name}** — ${number(row.value)}${unit}`;
-}).join('\n');
+// The alt text a screen reader gets in place of the painted card.
+const altText = (title, subtitle, rows) => {
+  const lines = rows.map(row => (row.value ? `${row.label}: ${row.value}` : row.label));
+  return [`${title}.`, subtitle, lines.join('; ')].filter(Boolean).join(' ').slice(0, 900);
+};
 
-// The footer names the card's short name so a reader can ask for just that one.
-const embedFor = (group, title, description, shortName) => ({
-  color: group.color,
-  title,
-  description,
-  thumbnail: { url: `attachment://${group.art}` },
-  footer: { text: `/highlights ${shortName}` }
-});
-
-// One embed per card, in the report's order, plus the overview. A card with no rows is
-// left out rather than posting an empty embed.
-export function buildHighlightEmbeds(report, { rowsPerCard = 5 } = {}) {
+// One card per ranking, in the report's order, plus the overview. A card with no rows is
+// left out rather than posting an empty card.
+export function buildHighlightCards(report, { rowsPerCard = 5 } = {}) {
   if (!report) return [];
   const cards = [];
   const overview = Array.isArray(report.overview) ? report.overview : [];
   if (overview.length) {
-    const description = overview.map(item => `**${item.label}**  ${metric(item.value)}`).join('\n');
-    cards.push({ shortName: 'overview', embed: embedFor(GROUPS.overview, 'Community Highlights', description, 'overview') });
+    const rows = overview.map(item => ({ label: item.label, value: metric(item.value) }));
+    cards.push({
+      shortName: 'overview', group: 'overview', title: 'Community Highlights',
+      subtitle: '', rows, numbered: false, alt: altText('Community Highlights', '', rows)
+    });
   }
   for (const card of report.highlights || []) {
     const meta = CARDS[card?.id];
     if (!meta) continue;
-    const rows = cardRows(card).slice(0, rowsPerCard);
+    const rows = cardRows(card).slice(0, rowsPerCard).map(row => ({
+      label: row.name,
+      // Gold and totals stay out when the report withholds them, which it does for the bot.
+      value: card.hideValue ? '' : `${number(row.value)}${card.unit ? ` ${card.unit}` : ''}`
+    }));
     if (!rows.length) continue;
-    const description = [meta.explanation ? `*${meta.explanation}*` : '', rankedRows(card, rows)].filter(Boolean).join('\n');
-    cards.push({ shortName: meta.short, embed: embedFor(GROUPS[meta.group], meta.title || card.title, description, meta.short) });
+    const title = meta.title || card.title;
+    cards.push({
+      shortName: meta.short, group: meta.group, title, subtitle: meta.explanation || '',
+      rows, numbered: true, alt: altText(title, meta.explanation, rows)
+    });
   }
   return cards;
 }
@@ -110,45 +105,54 @@ export const highlightChoices = () => [
 ];
 
 // No short name means the whole digest.
-export function selectHighlightEmbeds(embeds, shortName) {
+export function selectHighlightCards(cards, shortName) {
   const wanted = String(shortName || '').trim().toLowerCase();
-  return wanted ? embeds.filter(card => card.shortName === wanted) : embeds;
+  return wanted ? cards.filter(card => card.shortName === wanted) : cards;
 }
 
-// Discord rejects a message with more than ten embeds, so a full digest goes out as two.
-// Cards stay whole: a split never separates a ranking from its heading.
-export function chunkHighlightEmbeds(cards, { maxEmbeds = MAX_EMBEDS, maxChars = MAX_EMBED_CHARS } = {}) {
+// Discord rejects a message with more than ten embeds, and a message carries at most ten
+// attachments, so a full digest goes out as two. Cards stay whole.
+export function chunkHighlightCards(cards, { maxEmbeds = MAX_EMBEDS } = {}) {
   const messages = [];
-  let current = [];
-  let chars = 0;
-  for (const card of cards) {
-    const size = `${card.embed.title || ''}${card.embed.description || ''}`.length;
-    if (current.length && (current.length >= maxEmbeds || chars + size > maxChars)) {
-      messages.push(current);
-      current = [];
-      chars = 0;
-    }
-    current.push(card);
-    chars += size;
+  for (let index = 0; index < cards.length; index += maxEmbeds) {
+    messages.push(cards.slice(index, index + maxEmbeds));
   }
-  if (current.length) messages.push(current);
   return messages;
 }
 
-// Each message carries only the artwork its own embeds reference, so a single card posts
-// one small attachment instead of the whole set.
-export function highlightMessagePayloads(messages) {
-  return messages.map(cards => {
-    const artwork = [...new Set(cards.map(card => card.embed.thumbnail.url.replace('attachment://', '')))];
+// Each message carries only the card images it references, so one card posts one small
+// attachment instead of the whole set. The embed supplies the colour bar and the footer;
+// the artwork supplies everything else.
+export async function highlightMessagePayloads(messages) {
+  return Promise.all(messages.map(async cards => {
+    const painted = await Promise.all(cards.map(async card => {
+      const group = GROUPS[card.group] || GROUPS.overview;
+      const file = `highlights-${card.shortName}.jpg`;
+      const buffer = await renderHighlightCard({
+        title: card.title,
+        subtitle: card.subtitle,
+        accent: group.color,
+        banner: group.banner,
+        emblem: group.emblem,
+        rows: card.rows,
+        numbered: card.numbered
+      });
+      return { card, file, buffer };
+    }));
     return {
-      embeds: cards.map(card => card.embed),
-      files: artwork.map(name => new AttachmentBuilder(path.join(ASSETS, name), { name }))
+      embeds: painted.map(({ card, file }) => ({
+        color: (GROUPS[card.group] || GROUPS.overview).color,
+        image: { url: `attachment://${file}` },
+        footer: { text: `/highlights ${card.shortName}` }
+      })),
+      files: painted.map(({ card, file, buffer }) => new AttachmentBuilder(buffer, { name: file, description: card.alt }))
     };
-  });
+  }));
 }
 
 // The complete post for a report, or for one card of it.
-export function highlightMessages(report, shortName) {
-  const cards = selectHighlightEmbeds(buildHighlightEmbeds(report), shortName);
-  return highlightMessagePayloads(chunkHighlightEmbeds(cards));
+export async function highlightMessages(report, shortName) {
+  const cards = selectHighlightCards(buildHighlightCards(report), shortName);
+  return highlightMessagePayloads(chunkHighlightCards(cards));
 }
+

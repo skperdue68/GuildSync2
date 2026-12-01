@@ -47,11 +47,11 @@ export function startCommunityHighlightsAnnouncements(client, socket, log = cons
       const channel = await client.channels.fetch(channelId);
       if (!channel?.isTextBased() || typeof channel.send !== 'function'
         || (env.DISCORD_GUILD_ID && channel.guildId !== env.DISCORD_GUILD_ID)
-        || !channel.permissionsFor(client.user)?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
-        throw new Error('GUILDSYNC_HIGHLIGHTS_CHANNEL_ID must be a text channel in the configured server where the bot can post messages and embeds.');
+        || !channel.permissionsFor(client.user)?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles])) {
+        throw new Error('GUILDSYNC_HIGHLIGHTS_CHANNEL_ID must be a text channel in the configured server where the bot can post messages, embeds and files.');
       }
       const report = await requestCommunityHighlights(socket);
-      for (const payload of highlightMessages(report)) {
+      for (const payload of await highlightMessages(report)) {
         await channel.send({ ...payload, allowedMentions: { parse: [] } });
       }
       state.lastPostedAt = Date.now();

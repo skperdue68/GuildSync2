@@ -25,7 +25,7 @@ export async function execute(interaction, guildSyncSocket, log = Log) {
   try {
     // The bot has no member identity, so the report is read-only and never includes gold.
     const report = await requestCommunityHighlights(guildSyncSocket);
-    const [first, ...rest] = highlightMessages(report, card);
+    const [first, ...rest] = await highlightMessages(report, card);
     if (!first) throw new Error(card ? 'That highlight card has no records yet.' : 'No community highlights are available yet.');
     await interaction.editReply({ ...first, allowedMentions: { parse: [] } });
     for (const payload of rest) await interaction.followUp({ ...payload, allowedMentions: { parse: [] } });
