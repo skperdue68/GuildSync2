@@ -96,6 +96,15 @@ test('a person on two clients keeps each client\'s reported version', () => {
   assert.deepEqual(person.client_types, ['desktop', 'web'], 'the older clients still read the types');
 });
 
+test('a client the version gate admitted is listed with the version it reported', () => {
+  const presence = createGuildSyncPresence();
+  // An older build sends no version in the handshake, so the gate holds the
+  // connection until its report and stores that report as the socket identity.
+  presence.join(socket('8', {guildSyncClientVersion: '', guildSyncClientIdentity: {client_type: 'wails', version: '2.1.11-beta'}}));
+
+  assert.deepEqual(presence.snapshot().users[0].clients, [{type: 'desktop', version: '2.1.11-beta'}]);
+});
+
 test('a version reported after connecting fills the entry in once', () => {
   const presence = createGuildSyncPresence();
   presence.join(socket('1', {guildSyncClientVersion: ''}));
@@ -143,6 +152,13 @@ test('socket handlers answer presence requests and forward ESO reports', () => {
   handlers.get('guildsync:report-eso-status')({running: true});
   assert.equal(broadcasts, 1, 'an unchanged report does not rebroadcast');
 
+  handlers.get('guildsync:client-version')({version: '2.3.0'});
+  assert.equal(broadcasts, 2);
+  assert.deepEqual(presence.snapshot().users[0].clients, [{type: 'desktop', version: '2.3.0'}], 'a late report reaches the list');
+
+  handlers.get('guildsync:client-version')({version: '   '});
+  assert.equal(broadcasts, 2, 'a blank report neither erases nor rebroadcasts');
+
   const anonymous = {id: 'anon', guildSyncAuthenticated: false, guildSyncAuthType: 'anonymous', on: (event, handler) => handlers.set(`anon:${event}`, handler), emit: () => assert.fail('unauthenticated sockets get no presence')};
   registerGuildSyncPresenceSocket(anonymous, presence, {broadcast: () => assert.fail('unauthenticated sockets change nothing')});
   handlers.get('anon:guildsync:presence-request')();
@@ -166,5 +182,8 @@ test('the server tracks presence on connect and drops it on disconnect', () => {
   assert.match(connection, /socket\.on\('disconnect',\(\)=>\{if\(guildSyncPresence\.leave\(socket\.id\)\)broadcastGuildSyncPresence\(\);\}\);/);
   assert.match(source, /socket\.guildSyncClientType = normalizePresenceClientType\(auth\.client_type\);/);
   assert.match(source, /socket\.guildSyncClientVersion = normalizePresenceClientVersion\(auth\.version\);/);
-  assert.match(source, /if \(clientVersion\) \{[^}]*guildSyncPresence\.setClientVersion\(socket\.id, clientVersion\)\) broadcastGuildSyncPresence\(\);/);
+  // Presence reads the gate's identity at join, so the gate has to store it before
+  // it lets the connection register.
+  const gate = readFileSync(new URL('./desktop-version-policy.js', import.meta.url), 'utf8');
+  assert.match(gate, /socket\.guildSyncClientIdentity=identity;accept\(\);/);
 });

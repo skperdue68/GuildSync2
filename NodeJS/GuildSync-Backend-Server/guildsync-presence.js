@@ -46,7 +46,9 @@ export function createGuildSyncPresence() {
       name: String(user.display_name || user.username || userId),
       login: user.username ? `@${String(user.username)}` : '',
       client_type: normalizePresenceClientType(socket.guildSyncClientType),
-      client_version: normalizePresenceClientVersion(socket.guildSyncClientVersion),
+      // An older client is held by the version gate until it reports, so the gate's
+      // identity is the one source that always carries a version at join time.
+      client_version: normalizePresenceClientVersion(socket.guildSyncClientIdentity?.version || socket.guildSyncClientVersion),
       eso_running: Boolean(socket.guildSyncEsoRunning)
     });
 
@@ -92,7 +94,6 @@ export function createGuildSyncPresence() {
           name: record.name,
           login: record.login,
           eso_running: record.eso_running,
-          client_types: [record.client_type],
           clients: [{type: record.client_type, version: record.client_version}]
         });
         continue;
@@ -149,5 +150,12 @@ export function registerGuildSyncPresenceSocket(socket, presence, { broadcast } 
   socket.on('guildsync:presence-request', () => {
     if (!isTrackedPresenceSocket(socket)) return;
     socket.emit('guildsync:presence', presence.snapshot());
+  });
+
+  // A client that identifies itself only after connecting (an older build) still
+  // reaches the list with its version instead of the client type alone.
+  socket.on('guildsync:client-version', payload => {
+    if (!isTrackedPresenceSocket(socket)) return;
+    if (presence.setClientVersion(socket.id, payload?.version)) broadcast?.();
   });
 }
