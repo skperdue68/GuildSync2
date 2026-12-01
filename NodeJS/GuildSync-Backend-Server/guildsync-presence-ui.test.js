@@ -39,7 +39,7 @@ function render(client, payload, selfId) {
     escapeHtml
   });
   vm.runInContext([
-    pick(source, 'guildSyncPresenceClientTypes'),
+    pick(source, 'guildSyncPresenceClients'),
     pick(source, 'refreshGuildSyncPresence'),
     pick(source, 'setGuildSyncPresence')
   ].join('\n'), context);
@@ -56,14 +56,14 @@ const payload = {
   total: 3,
   eso_running: 1,
   users: [
-    {user_id: 'self', name: 'Evan', login: '@evainefaye', eso_running: true, client_types: ['desktop']},
-    {user_id: '2', name: 'Merlin', login: '@merlin6990', eso_running: false, client_types: ['desktop', 'web']},
-    {user_id: '3', name: 'Tenthirty', login: '@tenthirty2', eso_running: false, client_types: ['web']}
+    {user_id: 'self', name: 'Evan', login: '@evainefaye', eso_running: true, client_types: ['desktop'], clients: [{type: 'desktop', version: '2.2.0'}]},
+    {user_id: '2', name: 'Merlin', login: '@merlin6990', eso_running: false, client_types: ['desktop', 'web'], clients: [{type: 'desktop', version: '2.2.0'}, {type: 'web', version: '2.1.11-beta'}]},
+    {user_id: '3', name: 'Tenthirty', login: '@tenthirty2', eso_running: false, client_types: ['web'], clients: [{type: 'web', version: '2.2.0'}]}
   ]
 };
 
 for (const client of Object.keys(clients)) {
-  test(`${client} footer states signed-in people and how many are running ESO`, () => {
+  test(`${client} footer states signed-in people, their clients and how many are running ESO`, () => {
     const view = render(client, payload, 'self');
 
     assert.equal(view.hidden, false);
@@ -72,11 +72,12 @@ for (const client of Object.keys(clients)) {
     assert.match(view.tooltip, /Signed in to GuildSync/);
     assert.match(view.tooltip, /3 users · 1 with ESO running/);
     assert.match(view.tooltip, /Evan/, 'the reader is listed in their own tooltip too');
-    assert.match(view.tooltip, /@evainefaye<\/span><span class="guildsync-presence-client is-desktop">desktop<\/span>/);
+    assert.match(view.tooltip, /@evainefaye<\/span><span class="guildsync-presence-client is-desktop">desktop<span class="guildsync-presence-client-version">2\.2\.0<\/span><\/span>/);
     assert.match(view.tooltip, /Merlin/);
-    assert.match(view.tooltip, /@merlin6990<\/span><span class="guildsync-presence-client is-desktop">desktop<\/span><span class="guildsync-presence-client is-web">web<\/span>/);
+    // Each client carries the build it reported: the browser tab here is a release behind.
+    assert.match(view.tooltip, /@merlin6990<\/span><span class="guildsync-presence-client is-desktop">desktop<span class="guildsync-presence-client-version">2\.2\.0<\/span><\/span><span class="guildsync-presence-client is-web">web<span class="guildsync-presence-client-version">2\.1\.11-beta<\/span><\/span>/);
     assert.match(view.tooltip, /Tenthirty/);
-    assert.match(view.tooltip, /@tenthirty2<\/span><span class="guildsync-presence-client is-web">web<\/span>/);
+    assert.match(view.tooltip, /@tenthirty2<\/span><span class="guildsync-presence-client is-web">web<span class="guildsync-presence-client-version">2\.2\.0<\/span><\/span>/);
     assert.doesNotMatch(view.tooltip, /\u00b7 desktop/);
     assert.doesNotMatch(view.tooltip, /\u00b7 web/);
   });
@@ -100,11 +101,22 @@ for (const client of Object.keys(clients)) {
     assert.doesNotMatch(view.tooltip, /ESO not running/);
   });
 
+  test(`${client} shows the client type alone when no version was collected`, () => {
+    const view = render(client, {
+      total: 1,
+      eso_running: 0,
+      users: [{user_id: 'self', name: 'Self', login: '@self', eso_running: false, client_types: ['web']}]
+    }, 'self');
+
+    assert.match(view.tooltip, /<span class="guildsync-presence-client is-web">web<\/span>/);
+    assert.doesNotMatch(view.tooltip, /guildsync-presence-client-version/);
+  });
+
   test(`${client} counts you when you are the only one signed in`, () => {
     const alone = render(client, {
       total: 1,
       eso_running: 1,
-      users: [{user_id: 'self', name: 'Self', login: '@self', eso_running: true, client_types: ['desktop']}]
+      users: [{user_id: 'self', name: 'Self', login: '@self', eso_running: true, client_types: ['desktop'], clients: [{type: 'desktop', version: '2.2.0'}]}]
     }, 'self');
 
     assert.equal(alone.hidden, false);
@@ -152,6 +164,7 @@ test('the client type is a pill and User Settings stacks above other modals', ()
 
     assert.match(css, /\.guildsync-presence-who small\.guildsync-presence-meta \{[^}]*display: flex;/, `${client}: the login and pills share a flex line`);
     assert.match(css, /\.guildsync-presence-client \{[^}]*border-radius: 999px;/, `${client}: the client type is a pill`);
+    assert.match(css, /\.guildsync-presence-client-version \{[^}]*border-left: 1px solid/, `${client}: the version sits inside the pill`);
     assert.match(css, /\.roster-history-overlay\.user-settings-overlay \{\n  z-index: 60;/, `${client}: User Settings stacks above report modals`);
     assert.match(read(client), /class="roster-history-overlay user-settings-overlay"/, `${client}: the User Settings overlay carries its stacking class`);
   }

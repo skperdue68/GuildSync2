@@ -11181,9 +11181,16 @@ function setGuildSyncPresence(payload) {
   refreshGuildSyncPresence();
 }
 
-function guildSyncPresenceClientTypes(user) {
+function guildSyncPresenceClients(user) {
+  const clients = Array.isArray(user?.clients) ? user.clients.filter(client => client?.type) : [];
+
+  if (clients.length) {
+    return clients.map(client => ({type: String(client.type), version: String(client.version || '').trim()}));
+  }
+
+  // A server from before versions were collected sends only the client types.
   const types = Array.isArray(user?.client_types) ? user.client_types.filter(Boolean) : [];
-  return types.length ? types : ['desktop'];
+  return (types.length ? types : ['desktop']).map(type => ({type: String(type), version: ''}));
 }
 
 function refreshGuildSyncPresence() {
@@ -11220,9 +11227,16 @@ function refreshGuildSyncPresence() {
   if (tooltip) {
     const rows = people.map(user => {
       const login = String(user?.login || '').trim();
-      // Each client is a pill so "desktop" / "web" reads as a tag, not extra name text.
-      const pills = guildSyncPresenceClientTypes(user)
-        .map(type => `<span class="guildsync-presence-client is-${escapeHtml(String(type).toLowerCase().replace(/[^a-z0-9]+/g, '-'))}">${escapeHtml(type)}</span>`)
+      // Each client is a pill so "desktop" / "web" reads as a tag, and the version
+      // that client reported rides inside its own pill: one person can be signed in
+      // on two different releases.
+      const pills = guildSyncPresenceClients(user)
+        .map(client => {
+          const version = client.version
+            ? `<span class="guildsync-presence-client-version">${escapeHtml(client.version)}</span>`
+            : '';
+          return `<span class="guildsync-presence-client is-${escapeHtml(client.type.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}">${escapeHtml(client.type)}${version}</span>`;
+        })
         .join('');
       const dotClass = user?.eso_running ? 'eso-on' : 'eso-off';
       return `<div class="guildsync-presence-row"><span class="guildsync-presence-dot ${dotClass}" aria-hidden="true"></span><div class="guildsync-presence-who"><b>${escapeHtml(user?.name || user?.user_id || 'GuildSync user')}</b><small class="guildsync-presence-meta">${login ? `<span class="guildsync-presence-login">${escapeHtml(login)}</span>` : ''}${pills}</small></div></div>`;

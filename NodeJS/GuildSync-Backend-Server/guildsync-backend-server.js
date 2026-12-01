@@ -22,7 +22,7 @@ import { createDiscordOnboarding } from './discord-onboarding.js';
 import { registerDiscordOnboardingSocket } from './discord-onboarding-socket.js';
 import {createVoiceMuteStore} from './voice-mute-store.js';
 import {registerVoiceMuteSocket} from './voice-mute-socket.js';
-import {createGuildSyncPresence,registerGuildSyncPresenceSocket,normalizePresenceClientType} from './guildsync-presence.js';
+import {createGuildSyncPresence,registerGuildSyncPresenceSocket,normalizePresenceClientType,normalizePresenceClientVersion} from './guildsync-presence.js';
 import 'dotenv/config';
 import { readReleaseVersion } from './release-version.js';
 import express from 'express';
@@ -588,6 +588,9 @@ io.use(async (socket, next) => {
   socket.guildSyncBot = null;
   socket.guildSyncEsoRunning = false;
   socket.guildSyncClientType = normalizePresenceClientType(auth.client_type);
+  // Both clients send their build in the handshake, so the presence entry has the
+  // version from the moment the connection is listed.
+  socket.guildSyncClientVersion = normalizePresenceClientVersion(auth.version);
 
   if (auth.source === 'discord-bot') {
     const botKey = String(auth.botKey || '').trim();
@@ -1969,6 +1972,12 @@ function registerGuildSyncConnection(socket) {
     const compatibility=desktopVersionPolicy.status({...payload,client_type:['discord-bot','voice-mute'].includes(socket.guildSyncAuthType)?'web':socket.guildSyncClientIdentity?.client_type || payload.client_type});
     if(!compatibility.supported)return desktopVersionPolicy.reject(socket,compatibility);
     const clientVersion = String(payload.version || '').trim();
+    // A client that only identifies itself after connecting (an older build) still
+    // reaches the presence list with a version instead of the client type alone.
+    if (clientVersion) {
+      socket.guildSyncClientVersion = normalizePresenceClientVersion(clientVersion);
+      if (guildSyncPresence.setClientVersion(socket.id, clientVersion)) broadcastGuildSyncPresence();
+    }
     const clientPlatform = normalizeClientPlatform(payload.platform || payload.os || payload.operating_system);
     const download = getGuildSyncClientDownload(clientPlatform);
     const updateRequired = Boolean(download) && isVersionLower(clientVersion, download.version);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createGuildSyncPresence, registerGuildSyncPresenceSocket, normalizePresenceClientType, isTrackedPresenceSocket} from './guildsync-presence.js';
+import {createGuildSyncPresence, registerGuildSyncPresenceSocket, normalizePresenceClientType, normalizePresenceClientVersion, isTrackedPresenceSocket} from './guildsync-presence.js';
 import {canPerformGuildSyncEvent} from './role-permissions.js';
 
 function socket(id, overrides = {}) {
@@ -11,6 +11,7 @@ function socket(id, overrides = {}) {
     guildSyncAuthType: 'GuildSync user',
     guildSyncUser: {discord_user_id: id, display_name: `Name ${id}`, username: `user${id}`},
     guildSyncClientType: 'wails',
+    guildSyncClientVersion: '2.2.0',
     on() {},
     emit() {},
     ...overrides
@@ -78,6 +79,41 @@ test('snapshots sort people by name and carry the client type label', () => {
   assert.deepEqual(presence.snapshot().users.map(user => user.client_types), [['web'], ['desktop']]);
 });
 
+test('a person on two clients keeps each client\'s reported version', () => {
+  const presence = createGuildSyncPresence();
+  presence.join(socket('7', {guildSyncClientType: 'wails', guildSyncClientVersion: '2.2.0'}));
+  presence.join(socket('7-web', {
+    guildSyncClientType: 'web',
+    guildSyncClientVersion: '2.1.11-beta',
+    guildSyncUser: {discord_user_id: '7', display_name: 'Name 7', username: 'user7'}
+  }));
+
+  const person = presence.snapshot().users[0];
+  assert.deepEqual(person.clients, [
+    {type: 'desktop', version: '2.2.0'},
+    {type: 'web', version: '2.1.11-beta'}
+  ]);
+  assert.deepEqual(person.client_types, ['desktop', 'web'], 'the older clients still read the types');
+});
+
+test('a version reported after connecting fills the entry in once', () => {
+  const presence = createGuildSyncPresence();
+  presence.join(socket('1', {guildSyncClientVersion: ''}));
+  assert.deepEqual(presence.snapshot().users[0].clients, [{type: 'desktop', version: ''}]);
+
+  assert.equal(presence.setClientVersion('1', '2.2.0'), true);
+  assert.equal(presence.setClientVersion('1', '2.2.0'), false, 'the same version is not a new event');
+  assert.equal(presence.setClientVersion('missing', '2.2.0'), false);
+  assert.equal(presence.setClientVersion('1', '   '), false, 'a blank report never erases a known version');
+  assert.deepEqual(presence.snapshot().users[0].clients, [{type: 'desktop', version: '2.2.0'}]);
+});
+
+test('client versions are trimmed and capped', () => {
+  assert.equal(normalizePresenceClientVersion('  2.2.0 '), '2.2.0');
+  assert.equal(normalizePresenceClientVersion(undefined), '');
+  assert.equal(normalizePresenceClientVersion('x'.repeat(60)).length, 40);
+});
+
 test('client type labels map the desktop handshake onto desktop', () => {
   assert.equal(normalizePresenceClientType('wails'), 'desktop');
   assert.equal(normalizePresenceClientType('WEB'), 'web');
@@ -129,4 +165,6 @@ test('the server tracks presence on connect and drops it on disconnect', () => {
   assert.match(connection, /registerGuildSyncPresenceSocket\(socket,guildSyncPresence,\{broadcast:broadcastGuildSyncPresence\}\)/);
   assert.match(connection, /socket\.on\('disconnect',\(\)=>\{if\(guildSyncPresence\.leave\(socket\.id\)\)broadcastGuildSyncPresence\(\);\}\);/);
   assert.match(source, /socket\.guildSyncClientType = normalizePresenceClientType\(auth\.client_type\);/);
+  assert.match(source, /socket\.guildSyncClientVersion = normalizePresenceClientVersion\(auth\.version\);/);
+  assert.match(source, /if \(clientVersion\) \{[^}]*guildSyncPresence\.setClientVersion\(socket\.id, clientVersion\)\) broadcastGuildSyncPresence\(\);/);
 });
