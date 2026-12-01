@@ -189,7 +189,7 @@ test('the bonus card reports current-raffle bonus tickets and participation',()=
  assert.match(card.rows[0].detail,/2 of 2 buyers earned bonus tickets/);
  assert.equal(card.rows[0].enabled,true);
  const overview=Object.fromEntries(report.overview.map(item=>[item.label,item.value]));
- assert.equal(overview['Bi-Weekly tickets sold'],'70 + 3 bonus = 73');
+ assert.equal(overview['Bi-Weekly tickets sold (incl. bonus)'],73);
 });
 
 test('the bonus card marks a current raffle whose bonus tickets are turned off',()=>{

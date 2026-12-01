@@ -64,11 +64,11 @@ test('every card becomes an embed in its group colour with that group emblem', (
 test('the overview shows the per-raffle ticket and bonus totals the report supplies', () => {
   const [card] = buildHighlightEmbeds({ overview: [
     { label: 'Current ESO members', value: 418 },
-    { label: 'Bi-Weekly tickets sold', value: '240 + 37 bonus = 277' },
+    { label: 'Bi-Weekly tickets sold (incl. bonus)', value: 277 },
     { label: '50/50 tickets sold', value: 1044 },
     { label: 'Guild members on Discord', value: '50%' }
   ] });
-  for (const line of ['**Bi-Weekly tickets sold**  240 + 37 bonus = 277', '**50/50 tickets sold**  1,044', '**Guild members on Discord**  50%']) {
+  for (const line of ['**Bi-Weekly tickets sold (incl. bonus)**  277', '**50/50 tickets sold**  1,044', '**Guild members on Discord**  50%']) {
     assert.ok(card.embed.description.includes(line), line);
   }
 });

@@ -234,9 +234,12 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
     {label:'Guild members on Discord',value:Math.round(linkedMembers/current.length*100)+'%'}
    ]:[]),
    {label:'Discord activity (last 30 days)',value:recordedActivity.reduce((n,r)=>n+positive(r.activity_count),0)},
-   ...raffleTotals.map(t=>({label:t.label+' tickets sold',value:t.bonusEnabled&&t.bonus>0
-    ?`${t.sold.toLocaleString('en-US')} + ${t.bonus.toLocaleString('en-US')} bonus = ${(t.sold+t.bonus).toLocaleString('en-US')}`
-    :t.sold})),
+   ...raffleTotals.map(t=>{
+    // The bonus card already lists each raffle's bonus count, so this line only says
+    // whether its total includes bonuses instead of repeating the arithmetic.
+    const withBonus=t.bonusEnabled&&t.bonus>0;
+    return {label:t.label+' tickets sold'+(withBonus?' (incl. bonus)':''),value:withBonus?t.sold+t.bonus:t.sold};
+   }),
    {label:'Raffle spending (last 90 days, gold)',value:recentPurchases.reduce((n,r)=>n+spending(r),0)}
   ],
   highlights:highlights.filter(card=>!hidden.has(String(card.id).toLowerCase()))
