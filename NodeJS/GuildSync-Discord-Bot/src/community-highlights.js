@@ -46,6 +46,7 @@ const CARDS = {
   'raffle-spending': { short: 'spending', group: 'raffle', label: 'Raffle spending, last 90 days' },
   'trader-sales': { short: 'moguls', group: 'trader', label: 'Market Moguls: trader gold earned', explanation: 'Most gold earned selling items on the guild trader.' },
   'trader-items': { short: 'mules', group: 'trader', label: 'Pack Mules: items sold', explanation: 'Most items sold through the guild trader.' },
+  'trader-top-items': { short: 'cargo', group: 'trader', label: 'Hot Cargo: best-selling items', explanation: 'Items with 10+ sales, ranked by gold earned over 30 days.' },
   'trader-member-buyers': { short: 'regulars', group: 'trader', label: 'Guild Regulars: members buying', explanation: 'Guild members who spent the most on items listed by other guild members.' },
   'trader-visitor-buyers': { short: 'shoppers', group: 'trader', label: 'Window Shoppers: visitors buying', explanation: 'Buyers from outside the guild who spent the most at the guild trader.' }
 };
@@ -61,10 +62,21 @@ const cardRows = card => {
   return card?.id === 'raffle-bonus' ? rows.filter(row => row.enabled !== false) : rows;
 };
 
-// The alt text a screen reader gets in place of the painted card.
-const altText = (title, subtitle, rows) => {
-  const lines = rows.map(row => (row.value ? `${row.label}: ${row.value}` : row.label));
-  return [`${title}.`, subtitle, lines.join('; ')].filter(Boolean).join(' ').slice(0, 900);
+// The alt text a screen reader gets in place of the painted card, including the
+// movement markers and the Eastern baseline the comparison starts from.
+const movementWords = movement => {
+  if (!movement) return '';
+  if (movement.kind === 'new') return 'new entry';
+  const places = movement.places === 1 ? '1 place' : `${movement.places} places`;
+  return movement.kind === 'up' ? `moved up ${places}` : `moved down ${places}`;
+};
+export const highlightAltText = (title, subtitle, rows, sinceLabel) => {
+  const lines = rows.map(row => {
+    const moved = movementWords(row.movement);
+    return `${row.label}${moved ? ` (${moved})` : ''}${row.value ? `: ${row.value}` : ''}`;
+  });
+  return [`${title}.`, subtitle, sinceLabel ? `Movement since ${sinceLabel}.` : '', lines.join('; ')]
+    .filter(Boolean).join(' ').slice(0, 900);
 };
 
 // One card per ranking, in the report's order, plus the overview. A card with no rows is
@@ -76,8 +88,9 @@ export function buildHighlightCards(report, { rowsPerCard = 5 } = {}) {
   if (overview.length) {
     const rows = overview.map(item => ({ label: item.label, value: metric(item.value) }));
     cards.push({
-      shortName: 'overview', group: 'overview', title: 'Community Highlights',
-      subtitle: '', rows, numbered: false, alt: altText('Community Highlights', '', rows)
+      shortName: 'overview', id: 'overview', group: 'overview', title: 'Community Highlights',
+      subtitle: '', rows, numbered: false, periodKey: '',
+      alt: highlightAltText('Community Highlights', '', rows)
     });
   }
   for (const card of report.highlights || []) {
@@ -91,8 +104,12 @@ export function buildHighlightCards(report, { rowsPerCard = 5 } = {}) {
     if (!rows.length) continue;
     const title = meta.title || card.title;
     cards.push({
-      shortName: meta.short, group: meta.group, title, subtitle: meta.explanation || '',
-      rows, numbered: true, alt: altText(title, meta.explanation, rows)
+      shortName: meta.short, id: card.id, group: meta.group, title,
+      subtitle: meta.explanation || '', rows, numbered: true,
+      periodKey: String(card.periodKey || ''),
+      // Movement and the since line are added by the automation runtime, after the
+      // baseline is read, so the alt text is rebuilt by `withAltText` there.
+      alt: highlightAltText(title, meta.explanation, rows)
     });
   }
   return cards;
@@ -135,7 +152,8 @@ export async function highlightMessagePayloads(messages) {
         banner: group.banner,
         emblem: group.emblem,
         rows: card.rows,
-        numbered: card.numbered
+        numbered: card.numbered,
+        sinceLabel: card.sinceLabel || ''
       });
       return { card, file, buffer };
     }));
@@ -148,11 +166,5 @@ export async function highlightMessagePayloads(messages) {
       files: painted.map(({ card, file, buffer }) => new AttachmentBuilder(buffer, { name: file, description: card.alt }))
     };
   }));
-}
-
-// The complete post for a report, or for one card of it.
-export async function highlightMessages(report, shortName) {
-  const cards = selectHighlightCards(buildHighlightCards(report), shortName);
-  return highlightMessagePayloads(chunkHighlightCards(cards));
 }
 

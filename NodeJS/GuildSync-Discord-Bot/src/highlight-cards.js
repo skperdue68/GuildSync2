@@ -68,7 +68,7 @@ const fit = (ctx, text, maxWidth) => {
  * the overview card lists label/value pairs with no numbers.
  * Returns a JPEG buffer ready to attach.
  */
-export async function renderHighlightCard({ title, subtitle, accent, banner, emblem, rows = [], numbered = true }) {
+export async function renderHighlightCard({ title, subtitle, accent, banner, emblem, rows = [], numbered = true, sinceLabel = '' }) {
   // Tighten the rows on a long card, and keep the whole card inside the 400px box Discord
   // renders an embed image in, so the client never has to shrink it.
   const dense = rows.length > 7;
@@ -76,9 +76,11 @@ export async function renderHighlightCard({ title, subtitle, accent, banner, emb
   let fontSize = dense ? 12.5 : 14;
   const paddingTop = dense ? 18 : 24;
   const bottom = 14;
-  let height = Math.round(BANNER_HEIGHT + paddingTop + rows.length * rowHeight + bottom);
+  // The movement baseline line sits under the ranking; reserve room before shrinking rows.
+  const footerHeight = sinceLabel ? 18 : 0;
+  let height = Math.round(BANNER_HEIGHT + paddingTop + rows.length * rowHeight + bottom + footerHeight);
   if (height > 400) {
-    rowHeight = (400 - BANNER_HEIGHT - paddingTop - bottom) / rows.length;
+    rowHeight = (400 - BANNER_HEIGHT - paddingTop - bottom - footerHeight) / rows.length;
     fontSize = Math.min(fontSize, 12);
     height = 400;
   }
@@ -168,11 +170,40 @@ export async function renderHighlightCard({ title, subtitle, accent, banner, emb
       ctx.fillStyle = '#8f959e';
       ctx.fillText(`${index + 1}.`, edge, centre);
     }
-    const labelWidth = CARD_WIDTH - labelX - edge - (value ? valueWidth + valueColumn : 0);
-    ctx.font = `600 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+    const movement = row.movement || null;
+    const marker = movement
+      ? movement.kind === 'new' ? 'NEW' : `${movement.kind === 'up' ? '▲' : '▼'}${movement.places || 1}`
+      : '';
+    const markerFont = `700 ${Math.max(9, fontSize - 4)}px "Segoe UI", Arial, sans-serif`;
+    let markerWidth = 0;
+    if (marker) {
+      ctx.font = markerFont;
+      markerWidth = ctx.measureText(marker).width;
+    }
+    const labelWidth = CARD_WIDTH - labelX - edge - (value ? valueWidth + valueColumn : 0)
+      - (marker ? markerWidth + 6 : 0);
+    const labelFont = `600 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+    ctx.font = labelFont;
     ctx.fillStyle = '#f2f3f5';
-    ctx.fillText(fit(ctx, row.label, labelWidth), labelX, centre);
+    const label = fit(ctx, row.label, labelWidth);
+    ctx.fillText(label, labelX, centre);
+    // Measure while the label font is still active; switching to markerFont first
+    // would place the marker using the smaller bold width and overlap the label.
+    const labelDisplayWidth = ctx.measureText(label).width;
+    if (marker) {
+      ctx.font = markerFont;
+      ctx.fillStyle = movement.kind === 'new' ? '#f1c40f' : movement.kind === 'up' ? '#57f287' : '#ed4245';
+      ctx.fillText(marker, labelX + labelDisplayWidth + 6, centre);
+    }
   });
+
+  if (sinceLabel) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = 'italic 10.5px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#9aa0a8';
+    ctx.fillText(fit(ctx, `Since ${sinceLabel}`, CARD_WIDTH - edge * 2), edge, height - 5);
+  }
 
   return canvas.encode('jpeg', 90);
 }

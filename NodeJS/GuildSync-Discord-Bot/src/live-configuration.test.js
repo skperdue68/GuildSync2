@@ -19,3 +19,38 @@ test('sales reminder live override supersedes baseline and deletion restores bas
   await controller.apply({revision:3,keys,overrides:{}});
   assert.deepEqual(seen,[[2],[1],[2]]);
 });
+
+test('administrator configuration is authoritative over highlight .env defaults', async () => {
+  const keys = [
+    {key: 'GUILDSYNC_HIGHLIGHTS_ENABLED', defaultValue: false},
+    {key: 'GUILDSYNC_HIGHLIGHTS_SCHEDULES', defaultValue: '[]'},
+    {key: 'GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED', defaultValue: false}
+  ];
+  const seen = [];
+  const controller = createLiveConfiguration({
+    env: {
+      GUILDSYNC_HIGHLIGHTS_ENABLED: 'true',
+      GUILDSYNC_HIGHLIGHTS_SCHEDULES: JSON.stringify([{id: 'env-schedule'}]),
+      GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: 'true'
+    },
+    start: env => { seen.push({...env}); return []; }
+  });
+  await controller.apply({revision: 1, keys, overrides: {}});
+  assert.equal(seen[0].GUILDSYNC_HIGHLIGHTS_ENABLED, false);
+  assert.equal(seen[0].GUILDSYNC_HIGHLIGHTS_SCHEDULES, '[]');
+  assert.equal(seen[0].GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED, false);
+  assert.deepEqual(controller.defaults(keys), {
+    GUILDSYNC_HIGHLIGHTS_ENABLED: false,
+    GUILDSYNC_HIGHLIGHTS_SCHEDULES: '[]',
+    GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: false
+  });
+
+  await controller.apply({revision: 2, keys, overrides: {
+    GUILDSYNC_HIGHLIGHTS_ENABLED: true,
+    GUILDSYNC_HIGHLIGHTS_SCHEDULES: JSON.stringify([{id: 'admin-schedule'}]),
+    GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: true
+  }});
+  assert.equal(seen[1].GUILDSYNC_HIGHLIGHTS_ENABLED, 'true');
+  assert.equal(seen[1].GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED, 'true');
+  assert.deepEqual(JSON.parse(seen[1].GUILDSYNC_HIGHLIGHTS_SCHEDULES).map(schedule => schedule.id), ['admin-schedule']);
+});

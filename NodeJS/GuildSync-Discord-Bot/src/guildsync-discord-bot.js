@@ -117,6 +117,9 @@ const liveConfiguration=createLiveConfiguration({start:async env=>{
   const voiceWorker=createVoiceMuteWorker({client,socket:guildSyncSocket,guildId:DISCORD_GUILD_ID,config:readVoiceMuteConfig(env),log:Log});
   stops.push(()=>voiceWorker.stop());
   if(client.isReady()&&guildSyncSocket.connected)void worker.tick();
+  // The highlights worker also configures the movement baselines used by manual
+  // /highlights posts, so it starts even when scheduled posting is off.
+  stops.push(startCommunityHighlightsAnnouncements(client,guildSyncSocket,Log,env));
   if(client.isReady()){
     const raffleStop=startRaffleAnnouncements(client,guildSyncSocket,Log,env);
     const archiveStop=startArchiveAnnouncements(client,guildSyncSocket,Log,env);
@@ -222,7 +225,6 @@ for (const command of commands) {
 
 startTraderSaleNotifications(client, guildSyncSocket, Log);
 client.membershipDM=startMembershipDMWorker({client,socket:guildSyncSocket,guildId:DISCORD_GUILD_ID,log:Log});
-startCommunityHighlightsAnnouncements(client, guildSyncSocket, Log);
 
 let startupSyncDone = false;
 let startupSyncRunning = false;
