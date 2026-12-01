@@ -81,7 +81,7 @@ test('report selections only use columns from actual startup table definitions',
  const schema=await readFile(new URL('./guildsync-database-actions.js',import.meta.url),'utf8');
  const ownSchema=await readFile(new URL('./community-statistics.js',import.meta.url),'utf8');
  const tables=new Map();
- for(const name of ['guildsync_roster_members','guildsync_roster_events','discord_members','discord_member_history','guildsync_discord_interactions','guildsync_discord_activity','guildsync_community_statistics_metadata','guildsync_trader_entries']){
+ for(const name of ['guildsync_roster_members','guildsync_roster_events','discord_members','discord_member_history','guildsync_discord_interactions','guildsync_discord_activity','guildsync_community_statistics_metadata','guildsync_trader_entries','guildsync_member_links']){
   const start=(schema+'\n'+ownSchema).indexOf('CREATE TABLE IF NOT EXISTS '+name+' (');
   assert.ok(start>=0,'Missing CREATE '+name);
   const definition=(schema+'\n'+ownSchema).slice(start).match(/\(([\s\S]*?)\)\s*(?:CHARACTER|`)/)[1];
@@ -187,6 +187,42 @@ test('the bonus card reports current-raffle bonus tickets and participation',()=
  assert.equal(card.unit,'bonus tickets');
  assert.deepEqual(card.rows.map(r=>[r.name,r.value]),[['Bi-Weekly',3]]);
  assert.match(card.rows[0].detail,/2 of 2 buyers earned bonus tickets/);
+ assert.equal(card.rows[0].enabled,true);
+ const overview=Object.fromEntries(report.overview.map(item=>[item.label,item.value]));
+ assert.equal(overview['Bi-Weekly tickets sold'],'70 + 3 bonus = 73');
+});
+
+test('the bonus card marks a current raffle whose bonus tickets are turned off',()=>{
+ const end=30000000,start=end-336*3600;
+ const banking=[{displayName:'Alice',type:'biweekly',time:end-300*3600,purchasedTickets:10,amount:5001}];
+ const tiers=[{hours:120,percent:20},{hours:120,percent:10},{hours:72,percent:5},{hours:24,percent:0}];
+ const report=buildCommunityStatistics({now:end-100,windows:[{type:'biweekly',salesStart:start,salesEnd:end}],banking,
+  bonusPolicies:[{type:'biweekly',effectiveFrom:0,enabled:false,tiers}]});
+ const row=report.highlights.find(h=>h.id==='raffle-bonus').rows[0];
+ assert.equal(row.enabled,false);
+ assert.equal(row.value,0);
+ const overview=Object.fromEntries(report.overview.map(item=>[item.label,item.value]));
+ assert.equal(overview['Bi-Weekly tickets sold'],10);
+ assert.ok(!('Bi-Weekly bonus tickets' in overview));
+});
+
+test('the overview counts guild members linked to a Discord account',()=>{
+ const roster=['@Alice','Bob','Carol','Dana'].map(account_name=>({account_name,in_roster:1}));
+ const report=buildCommunityStatistics({roster,memberLinks:[
+  {eso_account_name:'alice',discord_user_id:'1',link_status:'linked'},
+  {eso_account_name:'Carol',discord_user_id:'2',link_status:'linked'},
+  {eso_account_name:'Bob',discord_user_id:'3',link_status:'candidate'},
+  {eso_account_name:'Zed',discord_user_id:'4',link_status:'linked'}
+ ]});
+ const overview=Object.fromEntries(report.overview.map(item=>[item.label,item.value]));
+ assert.equal(overview['Guild members linked to Discord'],2);
+ assert.equal(overview['Guild members on Discord'],'50%');
+});
+
+test('without a roster the overview leaves out the Discord coverage lines',()=>{
+ const report=buildCommunityStatistics({memberLinks:[{eso_account_name:'Alice',discord_user_id:'1',link_status:'linked'}]});
+ const labels=report.overview.map(item=>item.label);
+ assert.ok(!labels.some(label=>label.startsWith('Guild members linked')||label.startsWith('Guild members on Discord')));
 });
 
 test('the trader fetch is limited to this installation ESO guild',async()=>{

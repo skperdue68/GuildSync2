@@ -1,4 +1,4 @@
-import {calculateRaffleBonus, selectPurchasePolicy} from './raffle-bonus.js';
+import {calculateRaffleBonus, selectPurchasePolicy, selectRafflePolicy} from './raffle-bonus.js';
 import {monthlySalesEndAtOrAfter, previousMonthlySalesEnd} from './raffle-schedule.js';
 
 const LEADERBOARD_LIMIT=5;
@@ -111,7 +111,7 @@ export async function initializeCommunityStatisticsSchema(db){
  await db.query(`CREATE TABLE IF NOT EXISTS guildsync_discord_activity (guild_id VARCHAR(32) NOT NULL, event_key VARCHAR(64) NOT NULL, discord_id VARCHAR(32) NOT NULL, display_name VARCHAR(255) NOT NULL, activity_type VARCHAR(16) NOT NULL, recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (guild_id,event_key), INDEX idx_community_activity_actor (discord_id,activity_type)) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
  await db.query(`INSERT IGNORE INTO guildsync_community_statistics_metadata (metadata_key,metadata_value) VALUES ('discord_activity_since', DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%sZ'))`);
 }
-export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),trackingSince=null,roster=[],rosterEvents=[],discordMembers=[],discordHistory=[],activity=[],banking=[],windows=[],traderSales=[],bonusPolicies=[],bonusOverrides=[],env=process.env,viewerRole=null,timeZone=null,traderScoped=true}={}){
+export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),trackingSince=null,roster=[],rosterEvents=[],discordMembers=[],discordHistory=[],memberLinks=[],activity=[],banking=[],windows=[],traderSales=[],bonusPolicies=[],bonusOverrides=[],env=process.env,viewerRole=null,timeZone=null,traderScoped=true}={}){
  const highlights=[];
  const zone=communityTimeZone(timeZone);
  const traderTop=traderTopLimit(env);
@@ -132,7 +132,11 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  add('guild-joins','ESO guild: most recorded joins','Recorded ESO guild join events. Rejoins count again; retained history may be incomplete.','joins',leaders(rosterEvents.filter(r=>r.event_type==='joined'),r=>r.account_name,()=>1));
  add('discord-joins','Discord server: most recorded joins','Live Discord server join records only; bulk imports excluded. First discovery during an update can appear as a join.','joins',leaders(withCurrentNames(discordHistory.filter(r=>r.event_type==='joined_server'&&r.source==='live_event')),r=>r.discord_id,()=>1));
  // A roster snapshot timestamp can be the import date. Only an actual recorded join establishes tenure.
- const current=roster.filter(r=>Number(r.in_roster)===1);const tenure=current.flatMap(r=>{const joins=rosterEvents.filter(e=>nameKey(e.account_name)===nameKey(r.account_name)&&e.event_type==='joined').map(e=>Number(e.event_timestamp)).filter(t=>t>0&&t<=now);if(!joins.length)return [];const joined=Math.max(...joins);const departed=rosterEvents.some(e=>nameKey(e.account_name)===nameKey(r.account_name)&&['left','kicked'].includes(e.event_type)&&Number(e.event_timestamp)>=joined&&Number(e.event_timestamp)<=now);if(departed)return [];return [{name:r.account_name,value:Math.floor((now-joined)/86400),detail:'Latest recorded join: '+new Date(joined*1000).toISOString()}];});
+ const current=roster.filter(r=>Number(r.in_roster)===1);
+ // A guild member counts as using Discord once their ESO account is linked to a Discord
+ // account, which is what the member-links table records as linked.
+ const linkedAccounts=new Set(memberLinks.filter(l=>String(l.link_status||'').toLowerCase()==='linked'&&String(l.discord_user_id||'').trim()).map(l=>nameKey(l.eso_account_name)).filter(Boolean));
+ const linkedMembers=current.filter(r=>linkedAccounts.has(nameKey(r.account_name))).length;const tenure=current.flatMap(r=>{const joins=rosterEvents.filter(e=>nameKey(e.account_name)===nameKey(r.account_name)&&e.event_type==='joined').map(e=>Number(e.event_timestamp)).filter(t=>t>0&&t<=now);if(!joins.length)return [];const joined=Math.max(...joins);const departed=rosterEvents.some(e=>nameKey(e.account_name)===nameKey(r.account_name)&&['left','kicked'].includes(e.event_type)&&Number(e.event_timestamp)>=joined&&Number(e.event_timestamp)<=now);if(departed)return [];return [{name:r.account_name,value:Math.floor((now-joined)/86400),detail:'Latest recorded join: '+new Date(joined*1000).toISOString()}];});
  const missingJoins=current.filter(r=>!rosterEvents.some(e=>nameKey(e.account_name)===nameKey(r.account_name)&&e.event_type==='joined'&&Number(e.event_timestamp)>0&&Number(e.event_timestamp)<=now)).length;
  const joinCoverage=`${missingJoins} of ${current.length} current members have no recorded join date. Import dates are excluded.`;
  add('longest-member','Longest membership with a known join date','Days since the latest recorded join. '+joinCoverage,'days',[...tenure].sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name)).slice(0,LEADERBOARD_LIMIT));
@@ -146,10 +150,15 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  // Bonus tickets actually earned in the raffles currently on sale: participation and
  // the bonus cost, scored with the same per-purchase policy the receipts use. Manual
  // ticket entries already carry a discretionary count and are left out.
+ const raffleTotals=[];
  const bonusRows=windows.map(w=>{
   const label=w.type==='monthly'?'50/50':'Bi-Weekly';
   const rowsInWindow=purchases.filter(r=>typeOf(r.type)===w.type&&Number(r.time)>=w.salesStart&&Number(r.time)<=w.salesEnd&&positive(r.purchasedTickets)>0&&!/^manual/i.test(String(r.dataSource||'')));
   const override=bonusOverrides.find(o=>o.type===w.type&&Number(o.salesEnd)===Number(w.salesEnd));
+  // Whether this raffle awards bonus tickets at all, so a reader that wants to skip the
+  // card when bonuses are off (the Discord bot) can tell the two cases apart.
+  const currentPolicy=override||selectRafflePolicy(bonusPolicies,w.type,w.salesEnd,now);
+  const bonusEnabled=Boolean(currentPolicy?.enabled&&Array.isArray(currentPolicy.tiers)&&currentPolicy.tiers.length);
   const buyers=new Set(rowsInWindow.map(r=>String(r.displayName||'').trim().toLowerCase()).filter(Boolean));
   const earning=new Set();
   let bonusTickets=0;
@@ -161,7 +170,9 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
    bonusTickets+=result.bonusTickets;
    earning.add(String(r.displayName||'').trim().toLowerCase());
   }
-  return {name:label,value:bonusTickets,detail:buyers.size
+  const sold=purchases.filter(r=>typeOf(r.type)===w.type&&Number(r.time)>=w.salesStart&&Number(r.time)<=w.salesEnd).reduce((n,r)=>n+positive(r.purchasedTickets),0);
+  raffleTotals.push({label,sold,bonus:bonusTickets,bonusEnabled});
+  return {name:label,value:bonusTickets,enabled:bonusEnabled,detail:buyers.size
    ? `${earning.size} of ${buyers.size} buyers earned bonus tickets`
    : 'No ticket buyers yet in this raffle'};
  });
@@ -218,7 +229,14 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
   overview:[
    {label:'Current ESO members',value:current.length},
    {label:'Current Discord members',value:discordMembers.length},
+   ...(current.length?[
+    {label:'Guild members linked to Discord',value:linkedMembers},
+    {label:'Guild members on Discord',value:Math.round(linkedMembers/current.length*100)+'%'}
+   ]:[]),
    {label:'Discord activity (last 30 days)',value:recordedActivity.reduce((n,r)=>n+positive(r.activity_count),0)},
+   ...raffleTotals.map(t=>({label:t.label+' tickets sold',value:t.bonusEnabled&&t.bonus>0
+    ?`${t.sold.toLocaleString('en-US')} + ${t.bonus.toLocaleString('en-US')} bonus = ${(t.sold+t.bonus).toLocaleString('en-US')}`
+    :t.sold})),
    {label:'Raffle spending (last 90 days, gold)',value:recentPurchases.reduce((n,r)=>n+spending(r),0)}
   ],
   highlights:highlights.filter(card=>!hidden.has(String(card.id).toLowerCase()))
@@ -278,9 +296,10 @@ export function registerCommunityStatisticsSocket(socket, {
         'account_name,in_roster FROM guildsync_roster_members',
         'account_name,event_type,event_timestamp FROM guildsync_roster_events',
         'discord_id,username,global_name,server_nickname FROM discord_members',
-        'discord_id,username,event_type,source FROM discord_member_history'
+        'discord_id,username,event_type,source FROM discord_member_history',
+        'eso_account_name,discord_user_id,link_status FROM guildsync_member_links'
       ];
-      const [roster, rosterEvents, discordMembers, discordHistory] = await Promise.all(
+      const [roster, rosterEvents, discordMembers, discordHistory, memberLinks] = await Promise.all(
         selections.map(async selection => (await db.execute(`SELECT ${selection}`))[0])
       );
       const time = now();
@@ -311,7 +330,7 @@ export function registerCommunityStatisticsSocket(socket, {
       ]);
       reply({ok: true, report: buildCommunityStatistics({
         now: time, trackingSince: meta[0]?.metadata_value || null,
-        roster, rosterEvents, discordMembers, discordHistory, activity, banking, windows, traderSales,
+        roster, rosterEvents, discordMembers, discordHistory, memberLinks, activity, banking, windows, traderSales,
         viewerRole, timeZone, traderScoped: Boolean(guildId),
         bonusPolicies: bonus?.policies || [], bonusOverrides: bonus?.overrides || []
       })});
