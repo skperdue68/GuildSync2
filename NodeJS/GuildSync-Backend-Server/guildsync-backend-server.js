@@ -9,10 +9,11 @@ import {createUserSwitches,initializeUserSwitchSchema,registerUserSwitchSocket,r
 import {registerApplicationHistorySocket} from './application-history.js';
 import {createRosterNoteAccess} from './roster-note-access.js';
 import {registerCommunityStatisticsSocket} from './community-statistics.js';
-import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler,syncChangedTabs} from './guild-fundraising.js';
+import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler,syncChangedTabs,syncFundraising} from './guild-fundraising.js';
 import {createSheetChangeSync,debounceMinutesFrom,registerSheetChangeRoute} from './sheet-change-notify.js';
 import {registerUserSettingsSocket} from './user-settings.js';
 import {startSheetsExportRecovery} from './sheets-export-queue.js';
+import {createFundraisingUpdates} from './fundraising-updates.js';
 import {initializeVoiceIdentitySchema,createVoiceIdentityService,registerVoiceIdentityRoutes,registerVoiceOnlyConnection,authorizeVoiceRequester,authenticateVoiceSocket} from './voice-auth.js';
 import {esoGuildConfiguration, initializeEsoGuildIdentity, validateEsoGuildImport} from './eso-guild-origin.js';
 import {registerDiscordGuildOrigin} from './discord-guild-origin.js';
@@ -191,12 +192,20 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
     }
   });
 
-  fundraisingSync = startFundraisingScheduler(applicationDB, { log: async message => Log(message) });
+  fundraisingSync = startFundraisingScheduler(applicationDB, {
+    log: async message => Log(message),
+    // Every read that lands tells open fundraising panels to refetch in place.
+    onSynced: async () => broadcastFundraisingUpdate('workbooks')
+  });
   // Workbook edits arrive from each workbook's Apps Script, wait out the
   // administrator-set debounce, then read only the worksheets that changed.
   sheetChangeSync = createSheetChangeSync({
     debounceMs:()=>debounceMinutesFrom(configurationService.view().settings)*60000,
-    sync:({source,tabNames})=>syncChangedTabs(applicationDB,{source,tabNames,log:async message=>Log(message)}),
+    sync:async({source,tabNames})=>{
+      const result=await syncChangedTabs(applicationDB,{source,tabNames,log:async message=>Log(message)});
+      broadcastFundraisingUpdate('workbooks');
+      return result;
+    },
     log: async message => Log(message)
   });
   Log(`MariaDB database ready: ${GUILDSYNC_DB_NAME}`);
@@ -552,6 +561,7 @@ app.post('/api/guildsync/upload-savedvars/:kind', requireGuildSyncWebUser, async
       });
 
       void notifyTraderSaleSubscribers(insertedEntries);
+      if (insertedEntries.length) broadcastFundraisingUpdate('trader');
 
       return res.json({
         ok: true,
@@ -804,6 +814,12 @@ function registerGuildSyncConnection(socket) {
   });
   registerFundraisingSocket(socket,{
     db:applicationDB,
+    // An admin refresh reads the sheets; every open panel hears about it.
+    sync:async(db,options)=>{
+      const result=await syncFundraising(db,{...options,log:async message=>Log(message)});
+      broadcastFundraisingUpdate('refresh');
+      return result;
+    },
     log: async message=>Log(message),
     authorizeViewer:async current=>{
       const [rows]=await loginDB.execute('SELECT role,allowed FROM guildsync_users WHERE discord_user_id=? LIMIT 1',[current.guildSyncUser.discord_user_id]);
@@ -1834,6 +1850,7 @@ function registerGuildSyncConnection(socket) {
       });
 
       void notifyTraderSaleSubscribers(insertedEntries);
+      if (insertedEntries.length) broadcastFundraisingUpdate('trader');
 
       sendSocketResponse(socket, 'guildsync:trader-data-result', callback, {
         ok: true,
@@ -3364,6 +3381,12 @@ server.listen(PORT, HOST, () => {
 });
 
 
+// The fundraising report mixes the two workbooks with the banking and trader
+// tables. Every writer of those data sets says so here, so an open panel refetches
+// on its own instead of waiting for a Refresh click.
+const fundraisingUpdates = createFundraisingUpdates(io);
+function broadcastFundraisingUpdate(reason) { return fundraisingUpdates.broadcast(reason); }
+
 async function broadcastBankingDataUpdate() {
   try {
     await releaseExpiredDepositMailCheckouts(applicationDB);
@@ -3385,6 +3408,8 @@ async function broadcastBankingDataUpdate() {
       last_refresh: refreshDate?.value || null,
       at: new Date().toLocaleString()
     });
+    // Raffle revenue comes straight from these banking rows.
+    broadcastFundraisingUpdate('banking');
 
     // Wake only the authenticated bot room; it checks the purchase revision before posting.
     io.to('GuildSyncDiscordBot').emit('guildsync:raffle-purchases-updated');

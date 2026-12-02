@@ -31,7 +31,7 @@ const FFTG_COLUMNS=[22,12,16,18,32];
 
 function auctionEvent(event){
  const lots=auctionLots(event.rows);
- return `<li class="fundraising-event"><details>
+ return `<li class="fundraising-event"><details data-fundraising-event="${escape('auction:'+(event.eventKey||event.date||''))}">
   <summary><span class="fundraising-date">${escape(dateLabel(event.date))}</span><span class="fundraising-total">${escape(totalLabel(event.totalGold))}</span><span class="fundraising-count">${escape(count(lots.length,'lot'))}</span></summary>
   ${lots.length?`<div class="fundraising-table-wrap"><table class="fundraising-table fundraising-table-fixed">${columns(AUCTION_COLUMNS)}<thead><tr><th>Lot</th><th>Donated by</th><th>Winner</th><th>Bid</th><th>Paid</th></tr></thead><tbody>${lots.map(lot=>`<tr><td>${escape(lot.title||lot.lot||'—')}</td><td>${escape(lot.donatedBy||'—')}</td><td>${escape(lot.winner||'No winner')}</td><td>${escape(gold(lot.bid))}</td><td>${escape(lot.paid||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No lots are recorded on this auction\'s tab.</p>'}
  </details></li>`;
@@ -39,7 +39,7 @@ function auctionEvent(event){
 
 function fftgEvent(event){
  const players=list(event.rows);
- return `<li class="fundraising-event"><details>
+ return `<li class="fundraising-event"><details data-fundraising-event="${escape('fftg:'+(event.eventKey||event.date||''))}">
   <summary><span class="fundraising-date">${escape(dateLabel(event.date))}</span><span class="fundraising-total">${escape(totalLabel(event.totalGold))}</span><span class="fundraising-count">${escape(count(players.length,'angler'))}</span></summary>
   ${event.pricePerFish?`<p class="fundraising-price">Fish priced at ${escape(event.pricePerFish)} each.</p>`:''}
   ${players.length?`<div class="fundraising-table-wrap"><table class="fundraising-table fundraising-table-fixed">${columns(FFTG_COLUMNS)}<thead><tr><th>Angler</th><th>Fish</th><th>Donation</th><th>Fish sales</th><th>Other items</th></tr></thead><tbody>${players.map(player=>`<tr><td>${escape(player.name||'Unknown angler')}</td><td>${escape(gold(player.totalFish))}</td><td>${escape(gold(player.donation))}</td><td>${escape(gold(player.salesTotal))}</td><td>${player.bottles&&hasValue(player.bottles.count)?`${escape(gold(player.bottles.count))} × ${escape(gold(player.bottles.price))} = ${escape(gold(player.bottles.value))}`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No anglers are recorded on this event\'s tab.</p>'}
@@ -55,7 +55,7 @@ const soldAt=row=>[row.date?dateLabel(row.date):'',row.time||''].filter(Boolean)
 
 function traderWeek(week){
  const rows=list(week.rows);
- return `<li class="fundraising-event"><details>
+ return `<li class="fundraising-event"><details data-fundraising-event="${escape('trader:'+(week.key||week.startDate||''))}">
   <summary><span class="fundraising-date">${escape(dateLabel(week.startDate))} – ${escape(dateLabel(week.endDate))}</span><span class="fundraising-total">${escape(totalLabel(week.gold))}</span><span class="fundraising-count">${escape(count(week.sales,'sale'))}</span></summary>
   ${rows.length?`<div class="fundraising-table-wrap"><table class="fundraising-table"><thead><tr><th>Sold</th><th>Seller</th><th>Buyer</th><th>Item</th><th>Qty</th><th>Price</th><th>Tax</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escape(soldAt(row))}</td><td>${escape(row.seller||'—')}</td><td>${escape(row.buyer||'—')}</td><td>${escape(row.item||'—')}</td><td>${escape(gold(row.quantity))}</td><td>${escape(gold(row.price))}</td><td>${escape(gold(row.tax))}</td></tr>`).join('')}</tbody></table></div>${rows.length<Number(week.sales||0)?`<p class="fundraising-note">Showing the ${escape(count(rows.length,'most recent sale'))} of ${escape(count(week.sales,'sale'))}.</p>`:''}`:'<p class="community-empty">No sale detail is stored for this week.</p>'}
  </details></li>`;
@@ -63,7 +63,7 @@ function traderWeek(week){
 
 function rafflePeriod(item){
  const rows=list(item.rows);
- return `<li class="fundraising-event"><details>
+ return `<li class="fundraising-event"><details data-fundraising-event="${escape('raffle:'+(item.key||item.date||''))}">
   <summary><span class="fundraising-date">${escape(dateLabel(item.date))}</span><span class="fundraising-total">${escape(totalLabel(item.gold))}</span><span class="fundraising-count">${escape(item.inProgress?'in progress':count(item.deposits??rows.length,'deposit'))}</span></summary>
   ${rows.length?`<div class="fundraising-table-wrap"><table class="fundraising-table"><thead><tr><th>Deposited</th><th>Deposited by</th><th>Gold</th><th>Tickets</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escape(soldAt(row))}</td><td>${escape(row.account||'—')}</td><td>${escape(gold(row.gold))}</td><td>${escape(gold(row.tickets))}</td></tr>`).join('')}</tbody></table></div>${rows.length<Number(item.deposits||0)?`<p class="fundraising-note">Showing the ${escape(count(rows.length,'most recent deposit'))} of ${escape(count(item.deposits,'deposit'))}.</p>`:''}`:'<p class="community-empty">No ticket deposits are recorded for this raffle.</p>'}
  </details></li>`;
@@ -356,7 +356,10 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
  let report=null,loading=false,refreshing=false,fullRead=false,error='',warning='',activeTab='total',chart=defaultChart(),sessionKey=getSessionKey(),generation=0;
  const wired=new WeakSet();
  const ensureSession=()=>{const key=getSessionKey();if(key!==sessionKey){sessionKey=key;generation++;report=null;loading=false;fullRead=false;error='';warning='';activeTab='total';chart=defaultChart();}return key;};
- const message=()=>loading?(fullRead?'Re-reading every tab of both Google Sheets workbooks… this can take a few minutes.':refreshing?'Refreshing the Totals tab and each workbook\'s newest detail tab…':'Loading guild fundraising…'):(error||warning);
+ // The report carries the server time it was assembled, so the panel can always
+ // show how fresh it is — including after an automatic in-place update.
+ const updated=()=>stamp(report?.generatedAt)?`Updated ${stamp(report.generatedAt)}.`:'';
+ const message=()=>loading?(fullRead?'Re-reading every tab of both Google Sheets workbooks… this can take a few minutes.':refreshing?'Refreshing the Totals tab and each workbook\'s newest detail tab…':'Loading guild fundraising…'):[error||warning,updated()].filter(Boolean).join(' ');
  const render=()=>{ensureSession();return `<article class="report-option-card fundraising-card" data-fundraising-card><div class="report-option-copy">
   <h3><button type="button" class="report-section-toggle" data-report-toggle="fundraising" data-fundraising-toggle aria-expanded="false" aria-controls="fundraisingContent">Guild Fundraising <span aria-hidden="true">▾</span></button></h3>
   <div id="fundraisingContent" class="report-section-content" inert><div class="report-section-inner">
@@ -368,7 +371,13 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
  const update=root=>{
   const card=root?.querySelector('[data-fundraising-card]');if(!card)return;
   const scroll=card.closest('.reports-scroll-area'),top=scroll?.scrollTop,left=scroll?.scrollLeft;
-  const results=card.querySelector('[data-fundraising-results]');results.innerHTML=renderGuildFundraising(report,activeTab,chart);results.setAttribute?.('aria-busy',String(loading));
+  const results=card.querySelector('[data-fundraising-results]');
+  // An in-place update must not collapse the weeks the reader has open, or every
+  // data change would look like a jump: remember them by key and reopen after.
+  const openEvents=new Set([...results.querySelectorAll('details[open]')].map(node=>node.getAttribute('data-fundraising-event')).filter(Boolean));
+  results.innerHTML=renderGuildFundraising(report,activeTab,chart);
+  if(openEvents.size)results.querySelectorAll('details[data-fundraising-event]').forEach(node=>{if(openEvents.has(node.getAttribute('data-fundraising-event')))node.open=true;});
+  results.setAttribute?.('aria-busy',String(loading));
   card.querySelector('[data-fundraising-status]').textContent=message();card.querySelector('[data-fundraising-refresh]').disabled=loading;const fullButton=card.querySelector('[data-fundraising-full-refresh]');if(fullButton)fullButton.disabled=loading;
   if(scroll){scroll.scrollTop=top;scroll.scrollLeft=left;}
  };
@@ -418,5 +427,26 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
   });
   if(isOpen())return load(root);
  };
- return {render,wire,load};
+ // The backend emits guildsync:fundraising-updated whenever it records banking,
+ // trader or workbook data. Refetch quietly: no spinner, no scroll jump, and the
+ // weeks the reader has open stay open.
+ let quieting=false,quietTimer=null;
+ const refreshInPlace=async(root=document)=>{
+  const card=root.querySelector?.('[data-fundraising-card]');
+  if(!card||loading||quieting||!report)return;
+  if(card.querySelector('[data-fundraising-toggle]')?.getAttribute('aria-expanded')!=='true')return;
+  const requestGeneration=generation;quieting=true;
+  try{
+   const response=await request('guildsync:request-fundraising',{refresh:false,full:false});
+   ensureSession();
+   if(requestGeneration!==generation||loading||!response?.ok)return;
+   report=response.report||report;warning=String(response.warning||'');
+   update(root);
+  }catch{/* the last good report stays on screen */}
+  finally{quieting=false;}
+ };
+ // A burst of writes (a banking upload touches several things at once) should cost
+ // one refetch, not one per event.
+ const scheduleRefresh=(root=document)=>{if(quietTimer)clearTimeout(quietTimer);quietTimer=setTimeout(()=>{quietTimer=null;void refreshInPlace(root);},600);};
+ return {render,wire,load,refreshInPlace,scheduleRefresh};
 }

@@ -161,6 +161,26 @@ function attributionRequest(sheetId, type, uploadedBy) {
   } };
 }
 
+const easternPartsAt = seconds => Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+}).formatToParts(new Date(Number(seconds) * 1000)).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+const easternStamp = seconds => {
+  const parts = easternPartsAt(seconds);
+  return `${parts.month}/${parts.day}/${parts.year} ${String(Number(parts.hour) % 24).padStart(2, '0')}:${parts.minute} ET`;
+};
+// A deferred purchase is never lost — it stays in the database and in the export
+// queue — so the log names the exact pair of dates that disagreed, which is what
+// an officer needs to tell a pending raffle apart from a wrong draw date.
+function describeDeferred(entry, tab, { sheetDate, raffleDate, reason }) {
+  const parts = [`eventId=${entry.eventId}`, `type=${entry.type}`];
+  if (Number.isFinite(Number(entry.time)) && Number(entry.time) > 0) parts.push(`purchased=${easternStamp(entry.time)}`);
+  if (entry.ticketAmount !== null && entry.ticketAmount !== undefined) parts.push(`tickets=${entry.ticketAmount}`);
+  if (raffleDate) parts.push(`raffle=${raffleDate}`);
+  parts.push(`sheet=${tab} [${sheetDate || 'no valid draw date'}]`);
+  parts.push(`reason=${reason}`);
+  return parts.join(' ');
+}
+
 async function writeEntries(entries, uploadedBy, state, log, {replace = false, includeClosed = false, periods = [], results = {}, templates = {}, saveTemplates = async () => {}, targetId, onCompleted = async () => {}} = {}) {
   const { settings, token, url } = await googleContext(targetId);
   if (!settings.spreadsheetId) throw new Error('Google spreadsheet ID is missing.');
@@ -169,6 +189,8 @@ async function writeEntries(entries, uploadedBy, state, log, {replace = false, i
   let synced = 0;
   const sections = new Map();
   const sheetPeriods = new Map();
+  const sheetDrawDates = new Map();
+  const deferredDetail = [];
   let deferred = 0;
   let pending = [];
   let preparation = [];
@@ -223,17 +245,33 @@ async function writeEntries(entries, uploadedBy, state, log, {replace = false, i
           }
         }
         sheetPeriods.set(entry.type, period);
+        sheetDrawDates.set(entry.type, display);
         if (!period) await log('No valid draw date for ' + JSON.stringify(tab) + '; entries retained in the database.');
       }
       const period = sheetPeriods.get(entry.type);
       const time = entry.time == null || entry.time === '' ? NaN : Number(entry.time);
-      if (!period || !Number.isFinite(time) || time <= 0) { deferred++; continue; }
+      if (!period || !Number.isFinite(time) || time <= 0) {
+        deferred++;
+        deferredDetail.push(describeDeferred(entry, tab, {
+          sheetDate: sheetDrawDates.get(entry.type) || '',
+          reason: period ? 'the stored purchase has no usable timestamp' : 'the sheet has no valid draw date'
+        }));
+        continue;
+      }
       // Share the sales boundaries used by database reports and archive catchup.
       const { getAssociateTicketReportRaffleWindow } = await import('./guildsync-database-actions.js');
       const assigned = getAssociateTicketReportRaffleWindow(entry);
-      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(assigned.raffleTime * 1000));
-      const value = key => parts.find(item => item.type === key).value;
-      if (value('year') + '-' + value('month') + '-' + value('day') !== period) { deferred++; continue; }
+      const purchaseParts = easternPartsAt(assigned.raffleTime);
+      const raffleDate = purchaseParts.year + '-' + purchaseParts.month + '-' + purchaseParts.day;
+      if (raffleDate !== period) {
+        deferred++;
+        deferredDetail.push(describeDeferred(entry, tab, {
+          sheetDate: sheetDrawDates.get(entry.type) || '',
+          raffleDate,
+          reason: 'the purchase belongs to a different raffle than the draw date the sheet is showing'
+        }));
+        continue;
+      }
     }
     const sheet = info.sheets?.find(item => item.properties.title === tab)?.properties;
     if (!sheet) throw new Error('Worksheet not found: ' + tab);
@@ -307,7 +345,10 @@ async function writeEntries(entries, uploadedBy, state, log, {replace = false, i
     if (!replace && pending.length >= 25) await flush();
   }
   await flush();
-  if (deferred) await log('Entries retained in the database outside the displayed raffle period: entries=' + deferred);
+  if (deferred) {
+    await log('Entries retained in the database outside the displayed raffle period: entries=' + deferred);
+    for (const detail of deferredDetail) await log('Retained entry ' + detail + '; it stays in the database and the export queue, and is retried.');
+  }
   return { enabled: true, synced };
 }
 

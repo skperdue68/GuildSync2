@@ -117,6 +117,16 @@ start does not refresh the same slot twice, and a failed read is retried on the
 next check instead of being marked done. Eastern daylight saving is handled
 automatically, so `00:00` means midnight in both winter and summer.
 
+An open panel also keeps itself current. The backend emits
+`guildsync:fundraising-updated` whenever it records banking or trader rows, or
+finishes reading a workbook (startup, a weekly slot, a sheet-change
+notification or an admin refresh). The panel debounces those notices, refetches
+the report, and repaints where it sits: no spinner, no scroll jump, and the weeks
+the reader has open stay open. Its status line shows the server time of the
+report on screen, for example `Updated 12/2/2026, 5:52:31 AM`, so it is obvious
+when the figures last changed. A collapsed section is left alone and reloads
+when it is opened.
+
 The Reports panel's **Refresh latest** button is the on-demand path and always
 reads both workbooks' Totals tabs plus their newest detail tabs: an admin's click
 re-reads the sheets, while other approved roles are shown the saved figures with

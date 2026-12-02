@@ -285,3 +285,41 @@ test('each stream names its own source and time, above its detail', () => {
   assert.doesNotMatch(traderPanel.slice(0, traderPanel.indexOf('<ul class="fundraising-events">')), /Google Sheets/,
     'trader taxes never claim to be read from a sheet');
 });
+
+test('each detail week carries the key an in-place update reopens', () => {
+  const html = renderGuildFundraising(report);
+  assert.match(html, /<details data-fundraising-event="auction:2026-10-30">/);
+  assert.match(html, /<details data-fundraising-event="fftg:2026-11-22">/);
+  assert.match(renderGuildFundraising(report, 'trader'), /<details data-fundraising-event="trader:2026-12-01">/);
+  assert.match(renderGuildFundraising(report, 'raffle'), /<details data-fundraising-event="raffle:2026-12-02">/);
+});
+
+test('an open panel refetches in place, and a closed one does not', async () => {
+  const calls = [];
+  let open = true;
+  const results = { innerHTML: '', querySelectorAll: () => [], setAttribute() {} };
+  const status = { textContent: '' };
+  const card = {
+    closest: () => null,
+    querySelector(selector) {
+      if (selector === '[data-fundraising-results]') return results;
+      if (selector === '[data-fundraising-status]') return status;
+      if (selector === '[data-fundraising-refresh]') return { disabled: false };
+      if (selector === '[data-fundraising-full-refresh]') return null;
+      if (selector === '[data-fundraising-toggle]') return { getAttribute: () => (open ? 'true' : 'false') };
+      return null;
+    }
+  };
+  const root = { querySelector: () => card };
+  const panel = createGuildFundraisingPanel({ request: async (event, payload) => { calls.push(payload); return { ok: true, report }; } });
+  await panel.load(root);
+  assert.deepEqual(calls, [{ refresh: false, full: false }]);
+  // The panel always says how fresh the figures it is showing are.
+  assert.match(status.textContent, /^Updated /);
+  await panel.refreshInPlace(root);
+  assert.deepEqual(calls.at(-1), { refresh: false, full: false }, 'an automatic update never re-reads the sheets');
+  assert.equal(typeof panel.scheduleRefresh, 'function', 'the socket event is debounced by the panel');
+  open = false;
+  await panel.refreshInPlace(root);
+  assert.equal(calls.length, 2, 'a closed section is not refetched in the background');
+});

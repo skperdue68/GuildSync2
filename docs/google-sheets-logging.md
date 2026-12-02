@@ -22,7 +22,7 @@ Managed clearing removes ticket/bonus/donation/updater/result values. Bi-Weekly 
 
 ## Logs
 
-Backend stdout and `logs/google-sheets.log` report batch summaries, deferred out-of-period counts, filenames, operation/recovery progress, and failures. `GUILDSYNC_GOOGLE_SHEETS_LOG_FILE` overrides the path (relative to backend directory or absolute). Routine transaction read/write value dumps have been reduced. Temporary nonempty archive-field diagnostics remain for Q33:Q52, J5:K254, O55, P25, and M28. No row-debug .env toggle exists.
+Backend stdout and `logs/google-sheets.log` report batch summaries, deferred out-of-period counts, filenames, operation/recovery progress, and failures. A deferred purchase is also named on its own line with the event id, type, purchase time (Eastern), ticket count, the raffle it belongs to, the draw date the worksheet is showing, and why the two disagreed — so a ticket that has not reached the sheet can be traced without querying the database. Deferred entries stay in the database and in the export queue and are retried. `GUILDSYNC_GOOGLE_SHEETS_LOG_FILE` overrides the path (relative to backend directory or absolute). Routine transaction read/write value dumps have been reduced. Temporary nonempty archive-field diagnostics remain for Q33:Q52, J5:K254, O55, P25, and M28. No row-debug .env toggle exists.
 
 Bot logs show expected archive name, lookup date/boundary choice, search matches, archive folder, selected name/ID, created flag, and update/read identity. Ticket verification logs show requested account and returned ticket data. Treat operational logs as private member data.
 

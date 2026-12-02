@@ -39,6 +39,25 @@ function fixture(t, { rows = [], state = {}, formulaRanges = [], drawDates = ['0
   });
   return { calls, writes, logs, run: (entries,options={}) => syncBankingEntriesToGoogleSheets(entries, { log: async value => logs.push(value), uploadedBy: 'EvaineFaye', ...options }) };
 }
+test('a deferred purchase logs the two dates that disagreed', async t => {
+  // The sheet is showing the 09/26 draw, so a purchase made after that raffle
+  // closed belongs to the next one and cannot be written yet.
+  const f = fixture(t, { drawDates: ['09/26/26', '09/26/26'] });
+  const result = await f.run([ticket({ eventId: 'deferred-1', ticketAmount: 5, time: Date.parse('2026-09-28T16:00:00Z') / 1000 })]);
+  assert.equal(result.synced, 0);
+  assert.ok(f.logs.some(value => /Entries retained in the database outside the displayed raffle period: entries=1/.test(value)));
+  const line = f.logs.find(value => value.startsWith('Retained entry '));
+  assert.ok(line, 'the retained entry is named');
+  assert.match(line, /eventId=deferred-1/);
+  assert.match(line, /type=biweekly/);
+  assert.match(line, /purchased=09\/28\/2026 12:00 ET/);
+  assert.match(line, /tickets=5/);
+  assert.match(line, /raffle=2026-10-10/);
+  assert.match(line, /sheet=bi-weekly raffle \[09\/26\/26\]/);
+  assert.match(line, /different raffle than the draw date/);
+  assert.match(line, /stays in the database and the export queue/);
+});
+
 const ticket = (extra = {}) => ({ type: 'biweekly', eventId: '123', displayName: 'Player', amount: 200001, ticketAmount: 200,
   bonusEnabled: true, bonusTickets: 20, bonusPercent: 10, time: Date.parse('2026-09-15T16:00:00Z')/1000, ...extra });
 const cellValues = request => request.updateCells.rows[0].values.map(cell => Object.values(cell.userEnteredValue)[0]);
