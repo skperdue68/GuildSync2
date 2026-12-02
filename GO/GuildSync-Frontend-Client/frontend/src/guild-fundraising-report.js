@@ -187,14 +187,20 @@ function lineReport(frame){
  const lines=streams.map(series=>{
   if(!series.points.length)return '';
   const path=series.points.map((point,index)=>`${index?'L':'M'}${xFor(point.date).toFixed(1)},${yFor(point.value,series.axis).toFixed(1)}`).join(' ');
-  const dots=series.points.map(point=>`<circle cx="${xFor(point.date).toFixed(1)}" cy="${yFor(point.value,series.axis).toFixed(1)}" r="3" fill="#0B1424" stroke="${series.color}" stroke-width="2"/>`).join('');
+  // A 3px dot is a hard target, so an invisible 11px circle behind it carries the
+  // tooltip; the visible dot ignores the pointer, so it looks exactly as before.
+  const dots=series.points.map(point=>{
+   const cx=xFor(point.date).toFixed(1),cy=yFor(point.value,series.axis).toFixed(1);
+   const label=escape(`${series.label} · ${dateLabel(point.date)} — ${gold(point.value)} gold`);
+   return `<circle cx="${cx}" cy="${cy}" r="11" fill="transparent" data-fundraising-hit><title>${label}</title></circle><circle cx="${cx}" cy="${cy}" r="3" fill="#0B1424" stroke="${series.color}" stroke-width="2" data-fundraising-dot pointer-events="none"/>`;
+  }).join('');
   return `<path data-fundraising-series="${series.key}" d="${path}" fill="none" stroke="${series.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
  }).join('');
  const legend=streams.map(series=>`<li><span class="fundraising-chart-swatch" style="background:${series.color}"></span>${escape(series.label)} <small>${series.axis==='left'?'left':'right'}</small></li>`).join('');
  return `<p class="fundraising-note">Every dated record from the four streams in the chosen time frame, oldest on the left. Auction and FFTG use the left axis; trader taxes and raffles are about a hundred times smaller, so they use the right axis.</p>
  <ul class="fundraising-chart-legend">${legend}</ul>
  <div class="fundraising-chart-frame"><svg viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" role="img" aria-label="${escape(`Guild revenue by date: ${streams.map(series=>series.label).join(', ')}`)}">${grid}${rightAxis}${ticks}${lines}</svg></div>
- <p class="fundraising-chart-caption">Dots mark each auction, FFTG event, trader week and raffle draw; dates are calendar dates in UTC.</p>`;
+ <p class="fundraising-chart-caption">Dots mark each auction, FFTG event, trader week and raffle draw; hover a dot for its exact gold. Dates are calendar dates in UTC.</p>`;
 }
 
 function pieReport(frame){
@@ -209,7 +215,7 @@ function pieReport(frame){
   const sweep=slice.gold/total*Math.PI*2;
   // A sliver still needs a hairline, or a 0.1% source disappears entirely.
   const visible=Math.max(sweep,0.003),end=angle+visible,large=visible>Math.PI?1:0;
-  paths+=`<path d="M${point(outer,angle)} A${outer},${outer} 0 ${large} 1 ${point(outer,end)} L${point(inner,end)} A${inner},${inner} 0 ${large} 0 ${point(inner,angle)} Z" fill="${slice.color}" stroke="#0B1424" stroke-width="1"/>`;
+  paths+=`<path d="M${point(outer,angle)} A${outer},${outer} 0 ${large} 1 ${point(outer,end)} L${point(inner,end)} A${inner},${inner} 0 ${large} 0 ${point(inner,angle)} Z" fill="${slice.color}" stroke="#0B1424" stroke-width="1"><title>${escape(`${slice.label} — ${gold(slice.gold)} gold (${(slice.gold/total*100).toFixed(2)}%)`)}</title></path>`;
   angle+=sweep;
  }
  const shares=totals.map(slice=>`<li><span class="fundraising-chart-swatch" style="background:${slice.color}"></span><span>${escape(slice.label)}</span><span class="pct">${(slice.gold/total*100).toFixed(2)}%</span><span class="gold">${escape(gold(slice.gold))}</span></li>`).join('');
@@ -242,6 +248,7 @@ function barReport(frame){
  const slot=plotWidth/months.length,barWidth=Math.min(84,slot*0.55);
  const barX=index=>L+slot*index+(slot-barWidth)/2;
  const colour=key=>CHART_SERIES.find(series=>series.key===key)?.color||'#94A3B8';
+ const seriesLabel=key=>CHART_SERIES.find(series=>series.key===key)?.label||key;
  let grid='';
  for(let step=0;step<=5;step++){
   const y=T+bigHeight*step/5;
@@ -256,16 +263,16 @@ function barReport(frame){
    const value=month.values[key]||0;
    if(!value)continue;
    const height=bigHeight*(value/maxBig);
-   bars+=`<rect x="${x}" y="${(base-height).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" fill="${colour(key)}" opacity=".92"/>`;
+   bars+=`<rect x="${x}" y="${(base-height).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" fill="${colour(key)}" opacity=".92"><title>${escape(`${month.label} · ${seriesLabel(key)} — ${gold(value)} gold`)}</title></rect>`;
    base-=height;
   }
-  bars+=`<text x="${(barX(index)+barWidth/2).toFixed(1)}" y="${(base-7).toFixed(1)}" text-anchor="middle" fill="#F8FAFC" font-size="11" font-weight="600">${escape(chartAmount(totalOf(month,bigKeys)))}</text>`;
+  bars+=`<text x="${(barX(index)+barWidth/2).toFixed(1)}" y="${(base-7).toFixed(1)}" text-anchor="middle" fill="#F8FAFC" font-size="11" font-weight="600"><title>${escape(`${month.label} total (Auction + FFTG) — ${gold(totalOf(month,bigKeys))} gold`)}</title>${escape(chartAmount(totalOf(month,bigKeys)))}</text>`;
   let stripBase=STRIP_BOTTOM;
   for(const key of smallKeys){
    const value=month.values[key]||0;
    if(!value)continue;
    const visible=Math.max(stripHeight*(value/maxSmall),1);
-   bars+=`<rect x="${x}" y="${(stripBase-visible).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${visible.toFixed(1)}" fill="${colour(key)}" opacity=".92"/>`;
+   bars+=`<rect x="${x}" y="${(stripBase-visible).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${visible.toFixed(1)}" fill="${colour(key)}" opacity=".92"><title>${escape(`${month.label} · ${seriesLabel(key)} — ${gold(value)} gold`)}</title></rect>`;
    stripBase-=visible;
   }
   if(months.length<=8||index%2===0)bars+=`<text x="${(barX(index)+barWidth/2).toFixed(1)}" y="${H-14}" text-anchor="middle" fill="#94A3B8" font-size="11">${escape(month.label)}</text>`;
@@ -274,7 +281,7 @@ function barReport(frame){
  return `<p class="fundraising-note">Each month is one stacked bar for Auction and FFTG, the whole bar being that month's total. Trader taxes and Raffle are too small for that scale, so they have the strip underneath on their own axis. Months outside the time frame are dropped.</p>
  <ul class="fundraising-chart-legend">${legend}</ul>
  <div class="fundraising-chart-frame"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape(`Guild revenue by month and source for ${frame.label||'all dates'}`)}">${grid}${bars}<text x="${L}" y="${STRIP_TOP-8}" fill="#94A3B8" font-size="10">Trader taxes + Raffle (own scale)</text></svg></div>
- <p class="fundraising-chart-caption">The strip below the bars is measured on its own axis; the monthly totals above the bars count Auction and FFTG only.</p>`;
+ <p class="fundraising-chart-caption">The strip below the bars is measured on its own axis; the monthly totals above the bars count Auction and FFTG only. Hover a bar for its exact gold.</p>`;
 }
 
 function revenueChart(report,chart){

@@ -93,9 +93,14 @@ curl -sS -X POST https://<host>/api/google-sheets/changed \
   -d '{"spreadsheetId":"<auction workbook id>","sheet":"Totals"}'
 ```
 
-The reply lists the worksheets waiting for that workbook. The backend log shows
-`Guild fundraising <source>: reading N changed worksheet(s): …` when the wait
-ends, then the usual `N event(s) from N detail tab(s)` line.
+The reply lists the worksheets waiting for that workbook. Each accepted POST is
+logged as it arrives, so `journalctl` shows the edit immediately:
+`Sheet change notification: auction worksheet "10.30.26" received; 1 worksheet
+waiting, read due …`. When the wait ends the log shows
+`Guild fundraising <source>: reading N changed worksheet(s): …`, then the usual
+`N event(s) from N detail tab(s)` line. A wrong secret (401), a missing field
+(400) and an unset secret (503) are not logged; an unconfigured workbook (404) and
+a read failure are.
 
 ## Things worth knowing
 

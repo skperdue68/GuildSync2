@@ -174,7 +174,7 @@ test('Total plots all four streams over their dated records', () => {
     assert.match(html, new RegExp(`data-fundraising-series="${key}"`), `the ${key} line is drawn`);
   }
   // One dot per dated record: an auction, an FFTG event, a trader week and two raffles.
-  assert.equal((html.match(/<circle /g) || []).length, 5);
+  assert.equal((html.match(/data-fundraising-dot/g) || []).length, 5);
   // Each series names the axis it is measured on.
   assert.match(html, /Auction <small>left<\/small>/);
   assert.match(html, /FFTG <small>left<\/small>/);
@@ -197,15 +197,38 @@ test('the time frame narrows the chart and the view picks what it plots', () => 
   const recent = renderGuildFundraising(report, 'total', { range: '4w' });
   assert.doesNotMatch(recent, /data-fundraising-series="auction"/);
   assert.match(recent, /data-fundraising-series="fftg"/);
-  assert.equal((recent.match(/<circle /g) || []).length, 4);
+  assert.equal((recent.match(/data-fundraising-dot/g) || []).length, 4);
   // A custom range is taken literally, and an empty one explains itself.
   const custom = renderGuildFundraising(report, 'total', { range: 'custom', start: '2026-12-01', end: '2026-12-02' });
   assert.match(custom, /data-fundraising-range="custom"[^>]*aria-pressed="true"/);
   assert.match(custom, /data-fundraising-range-start value="2026-12-01"/);
   assert.match(custom, /data-fundraising-range-end value="2026-12-02"/);
-  assert.equal((custom.match(/<circle /g) || []).length, 2);
+  assert.equal((custom.match(/data-fundraising-dot/g) || []).length, 2);
   assert.match(renderGuildFundraising(report, 'total', { range: 'custom', start: '2027-01-01' }),
     /No dated revenue is recorded in this time frame\./);
+});
+
+test('every chart mark names its value on hover', () => {
+  // Each dot carries the series, its calendar date and the exact gold.
+  const line = renderGuildFundraising(report);
+  assert.match(line, /<circle [^>]*><title>Auction · [^<]* — 2,335,000 gold<\/title><\/circle>/);
+  assert.match(line, /<circle [^>]*><title>Trader taxes · [^<]* — 8,900 gold<\/title><\/circle>/);
+  // The tooltip sits on a wide transparent target, and the visible dot is unchanged.
+  assert.match(line, /<circle [^>]*r="11" fill="transparent" data-fundraising-hit>/);
+  assert.match(line, /<circle [^>]*r="3" fill="#0B1424"[^>]*data-fundraising-dot pointer-events="none"\/>/);
+  assert.equal((line.match(/data-fundraising-hit/g) || []).length, 5, 'one hit area per dot');
+  // Each slice carries its source, gold and share of the frame.
+  const pie = renderGuildFundraising(report, 'total', { view: 'pie' });
+  assert.match(pie, /<title>Auction — 2,335,000 gold \(49\.14%\)<\/title>/);
+  assert.match(pie, /<title>Raffle — 3,300 gold \(0\.07%\)<\/title>/);
+  // Each bar, in both the stacked and the small-stream strip, plus the monthly total.
+  // The month label is the chart's own short form, so it is built the same way.
+  const monthLabel = (year, month) => new Date(Date.UTC(year, month - 1, 1))
+    .toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', year: '2-digit' });
+  const bars = renderGuildFundraising(report, 'total', { view: 'bars' });
+  assert.ok(bars.includes(`<title>${monthLabel(2026, 10)} · Auction — 2,335,000 gold</title>`), 'the auction bar names its month and gold');
+  assert.ok(bars.includes(`<title>${monthLabel(2026, 12)} · Raffle — 3,300 gold</title>`), 'the raffle strip bar names its month and gold');
+  assert.ok(bars.includes(`<title>${monthLabel(2026, 10)} total (Auction + FFTG) — 2,335,000 gold</title>`), 'the monthly total names its gold');
 });
 
 test('the pie and bar views share the same time frame', () => {

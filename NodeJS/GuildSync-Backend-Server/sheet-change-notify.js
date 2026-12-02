@@ -104,6 +104,9 @@ export function createSheetChangeHandler({notify, secret = '', sourceFor = id =>
     }
     try {
       const result = notify({source, sheet});
+      // Logged on arrival, not only when the wait ends, so an Apps Script POST is
+      // visible in the journal straight away.
+      await log(`Sheet change notification: ${source} worksheet "${sheet}" received; ${result.sheets.length} worksheet${result.sheets.length === 1 ? '' : 's'} waiting, read due ${new Date(result.dueAt).toLocaleString()} (${result.sheets.join(', ')}).`);
       return res.json({ok: true, source, dueAt: new Date(result.dueAt).toISOString(), sheets: result.sheets});
     } catch (error) {
       await log(`Sheet change notification failed: ${error.message}`);
