@@ -139,3 +139,115 @@ test('the report action buttons keep one shared icon rule and no per-button dupl
     );
   }
 });
+
+// The stylesheets are shared the same way the modules are. The desktop sheet owns
+// the rules for UI only the desktop has (the profile-menu start-at-login row and
+// the embedded user manual); every other rule has to be identical, so a mobile or
+// layout fix applied to one client cannot quietly miss the other. A rule that
+// exists on one side only is listed below with the reason, and a listed rule that
+// starts existing in both sheets fails the test so the list cannot rot.
+const RULE_SEPARATOR = '\u0001';
+const normaliseCss = (text) => text.replace(/\s+/g, ' ').replace(/\s*([:;,>+~])\s*/g, '$1').trim();
+const styleAllowlist = (entries) =>
+  new Map(entries.map(([selector, reason]) => [normaliseCss(selector), reason]));
+
+const ONE_SIDED_DESKTOP_STYLES = styleAllowlist([
+  ['.profile-start-at-login-row', 'the desktop profile menu has a start-at-login row; browsers have no autostart'],
+  ['.profile-start-at-login-row[hidden]', 'hides that desktop-only row when the platform cannot autostart'],
+  ['.profile-start-at-login-row input', 'the checkbox inside the desktop-only start-at-login row'],
+  ['.roster-history-overlay.user-manual-overlay', 'the desktop manual opens in an in-app dialog above the other overlays'],
+  ['.user-manual-dialog', 'desktop user manual dialog; the web client links to the manual instead'],
+  ['.user-manual-dialog > .roster-history-header', 'header layout for the desktop-only user manual dialog'],
+  ['.user-manual-frame', 'embedded manual page inside the desktop user manual dialog'],
+  ['.user-manual-actions', 'manual dialog action row (open in browser, close)'],
+  ['.user-manual-browser-status', 'reports the system-browser hand-off in the desktop manual dialog']
+]);
+const ONE_SIDED_WEB_STYLES = styleAllowlist([]);
+
+function collectStyleRules(file) {
+  const source = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[^]*?\*\//g, '');
+  const rules = new Map();
+  const add = (context, selector, body) => {
+    const key = `${normaliseCss(context)}${RULE_SEPARATOR}${normaliseCss(selector)}`;
+    const entry = rules.get(key) || {selector: normaliseCss(selector), context: normaliseCss(context), bodies: []};
+    entry.bodies.push(normaliseCss(body).replace(/;$/, ''));
+    rules.set(key, entry);
+  };
+  const walk = (text, context) => {
+    let index = 0;
+    while (index < text.length) {
+      while (index < text.length && /\s/.test(text[index])) index += 1;
+      if (index >= text.length) break;
+      const open = text.indexOf('{', index);
+      if (open < 0) break;
+      const prelude = text.slice(index, open).trim();
+      let depth = 0;
+      let close = -1;
+      for (let scan = open; scan < text.length; scan += 1) {
+        if (text[scan] === '{') depth += 1;
+        else if (text[scan] === '}' && --depth === 0) { close = scan; break; }
+      }
+      assert.ok(close > open, `unbalanced braces after ${JSON.stringify(prelude.slice(0, 80))}`);
+      const body = text.slice(open + 1, close);
+      // Conditional groups are walked so their rules keep the media/supports
+      // condition with them; @keyframes and @font-face are opaque blocks.
+      if (/^@(media|supports|container|layer)\b/.test(prelude)) walk(body, `${context} ${prelude}`);
+      else add(context, prelude, body);
+      index = close + 1;
+    }
+  };
+  walk(source, '');
+  return rules;
+}
+
+const describeRule = (entry) => (entry.context ? `${entry.selector} (in ${entry.context})` : entry.selector);
+
+test('every selector the two stylesheets share is identical', () => {
+  const desktop = collectStyleRules(path.join(desktopDir, 'style.css'));
+  const web = collectStyleRules(path.join(webDir, 'style.css'));
+  const shared = [...desktop.keys()].filter((key) => web.has(key));
+  assert.ok(shared.length > 1000, `expected a large shared stylesheet, compared ${shared.length} rules`);
+  const drifted = shared.filter(
+    (key) => desktop.get(key).bodies.join('\n') !== web.get(key).bodies.join('\n')
+  );
+  assert.deepEqual(
+    drifted.map((key) => describeRule(desktop.get(key))),
+    [],
+    'these selectors drifted between the two stylesheets; edit both copies, or declare the rule one-sided with a reason'
+  );
+});
+
+test('every one-sided stylesheet rule is declared with a reason', () => {
+  const desktop = collectStyleRules(path.join(desktopDir, 'style.css'));
+  const web = collectStyleRules(path.join(webDir, 'style.css'));
+  const desktopOnly = [...desktop.keys()].filter((key) => !web.has(key));
+  const webOnly = [...web.keys()].filter((key) => !desktop.has(key));
+  const undeclaredDesktop = desktopOnly
+    .filter((key) => !ONE_SIDED_DESKTOP_STYLES.has(desktop.get(key).selector))
+    .map((key) => describeRule(desktop.get(key)));
+  const undeclaredWeb = webOnly
+    .filter((key) => !ONE_SIDED_WEB_STYLES.has(web.get(key).selector))
+    .map((key) => describeRule(web.get(key)));
+  assert.deepEqual(
+    undeclaredDesktop,
+    [],
+    'desktop-only style rules need an entry in ONE_SIDED_DESKTOP_STYLES with a reason'
+  );
+  assert.deepEqual(
+    undeclaredWeb,
+    [],
+    'web-only style rules need an entry in ONE_SIDED_WEB_STYLES with a reason'
+  );
+  const staleDesktop = [...ONE_SIDED_DESKTOP_STYLES.keys()].filter(
+    (selector) => !desktopOnly.some((key) => desktop.get(key).selector === selector)
+  );
+  const staleWeb = [...ONE_SIDED_WEB_STYLES.keys()].filter(
+    (selector) => !webOnly.some((key) => web.get(key).selector === selector)
+  );
+  assert.deepEqual(makeStale(staleDesktop), [], 'these selectors are listed as desktop-only but also exist in the web stylesheet; remove the entry');
+  assert.deepEqual(makeStale(staleWeb), [], 'these selectors are listed as web-only but also exist in the desktop stylesheet; remove the entry');
+});
+
+function makeStale(selectors) {
+  return selectors.map((selector) => `${selector} (${ONE_SIDED_DESKTOP_STYLES.get(selector) || ONE_SIDED_WEB_STYLES.get(selector)})`);
+}

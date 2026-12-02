@@ -5644,13 +5644,14 @@ body {
   background: rgba(15, 23, 42, 0.78);
 }
 
-/* GuildSync mobile web layout refinement.
-   Hides desktop-only web functions on mobile, changes fixed desktop panels into
+/* GuildSync mobile layout refinement.
+   Hides desktop-only functions on a phone or tablet, changes fixed panels into
    scrollable mobile cards, and keeps all data reachable on small screens.
    Every coarse pointer qualifies, not only narrow viewports: a phone browsing in
    "desktop site" mode reports roughly 980px, and tablets sit at or above that
    width. Capping the query at a width sent those devices the desktop shell,
-   which pins the page to 100vh with overflow hidden so nothing could scroll. */
+   which pins the surface to 100vh with overflow hidden so nothing could scroll.
+   The desktop client runs the same fixed shell, so both sheets use this rule. */
 @media (max-width: 760px), (pointer: coarse) {
   html,
   body,
