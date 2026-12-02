@@ -55,6 +55,10 @@ event tab needs no configuration.
 Older auction tabs used the merged headers `Paid & Deposited in Guild Bank` and
 `Delivered/ transaction complete`; both namings are accepted.
 
+Every auction tab ends with an **Auction total** row that repeats the tab's own
+total. It is not a lot, so it is dropped when the tab is read and hidden if an
+older row is still stored, and the lot count leaves it out.
+
 Every FFTG tab repeats four notes under its anglers: the "Pink Names in
 Donations" line, the Pyandonean Bottles/Waterlogged Psijic Satchels list, the
 starter-pack bait note and "See TABS at bottom of Page…". They are matched when
@@ -90,7 +94,10 @@ logged, so an event filed below the newest tab is not silently missed.
 An admin also has **Re-read everything** in the panel toolbar. It forces a full
 read of every detail tab in both workbooks, so a stale or missed tab can be
 rebuilt without editing the database. It takes longer than a normal refresh, so
-the panel says it is reading every tab while it runs. Both slots default to **Monday at 00:00**, because FFTG runs
+the panel says it is reading every tab while it runs. **Refresh latest** is the
+button beside it, and the two say what they do: refresh latest reads the Totals
+tab and each workbook's newest detail tab, and re-read everything reads every
+tab. Both slots default to **Monday at 00:00**, because FFTG runs
 on Sunday and the auction schedule is still being settled. Change either slot in
 Administrator Configuration under **Guild fundraising**:
 
@@ -120,13 +127,18 @@ report on screen, for example `Updated 12/2/2026, 5:52:31 AM`, so it is obvious
 when the figures last changed. A collapsed section is left alone and reloads
 when it is opened.
 
-The Reports panel's **Refresh** button is the on-demand path and always reads
-both workbooks: an admin's click re-reads the sheets, while other approved roles
-are shown the saved figures with a note saying only admins can refresh.
+The Reports panel's **Refresh latest** button is the on-demand path and always
+reads both workbooks' Totals tabs plus their newest detail tabs: an admin's click
+re-reads the sheets, while other approved roles are shown the saved figures with
+a note saying only admins can refresh. **Re-read everything** is the admin-only
+full path; the two are not the same.
 
 A failed read never empties the report. Each workbook is fetched separately, an
-unreadable tab is skipped and logged, and the previous rows stay in place. The
-panel shows when the figures were last read, and the recorded failure when the
+unreadable tab is skipped and logged, and the previous rows stay in place. Each
+stream names its own source above its detail: the two workbooks show when they
+were last read from Google Sheets, while trader taxes and raffles show the
+newest record GuildSync itself stored, since they never come from a sheet. The
+panel also shows the recorded failure when the
 last read did not finish.
 
 If the workbooks stop being readable, Grant access again by restoring

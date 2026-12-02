@@ -146,6 +146,19 @@ test('auction totals and lots parse the current and legacy header shapes', () =>
   assert.equal(legacy[0].delivered, '2/7/26');
 });
 
+test('the auction tab footer total is read but never stored as a lot', () => {
+  // Every auction tab ends with this row; it repeats the tab's total and must not
+  // become a lot in the report or the stored detail.
+  const rows = parseCsv(`Lot #,Lot Title,Donated by,Winner,Winning Bid,Paid
+1,Lot 1: Crafting Motifs - Hoods,,Guild bank,"125,000",11/29/2026
+,Auction total,,No winner,"1,732,000",
+`);
+  const lots = auctionLotsFrom(rows);
+  assert.equal(lots.length, 1);
+  assert.equal(lots[0].title, 'Lot 1: Crafting Motifs - Hoods');
+  assert.ok(!lots.some(lot => /auction total/i.test(lot.title)), 'the footer is not a lot');
+});
+
 test('FFTG totals and event tabs parse', () => {
   assert.deepEqual(fftgTotalsFrom(parseCsv(FFTG_TOTALS)), [
     { date: '2022-07-31', totalGold: 1056508, pricePerFish: '750G' },
@@ -604,6 +617,8 @@ test('trader taxes are summed per trader week, newest first', async () => {
     [['2026-12-08', '16:00', '@Alice', 'Motif - Bows', 1400], ['2026-12-08', '15:01', '@Carol', 'Style - Motif', 7000]]);
   assert.deepEqual(report.weeks[1].rows.map(row => [row.seller, row.buyer, row.quantity]), [['@Eve', '@Finn', 3]]);
   assert.equal(report.totalGold, 8900);
+  // The newest taxed sale, so the panel can name its own source and time.
+  assert.equal(report.latestAt, new Date((tuesday + 3600) * 1000).toISOString());
 });
 
 test('an unbound installation lists no trader taxes rather than another guild\'s', async () => {
@@ -652,6 +667,7 @@ test('raffle revenue subtracts the +1 and +3 deposit markers and closes at sales
   assert.equal(report.raffles[1].inProgress, false, 'a raffle past sales close is final');
   assert.equal(report.raffles[0].gold, 3200, 'a deposit made in the hour before the draw is for the next raffle');
   assert.equal(report.totalGold, 2500, 'the open raffle is not counted in the completed total');
+  assert.equal(report.latestAt, new Date((windows[0].salesEnd - 10) * 1000).toISOString());
 });
 
 test('raffle revenue counts 50/50 deposits in the same fourteen-day period', async () => {
