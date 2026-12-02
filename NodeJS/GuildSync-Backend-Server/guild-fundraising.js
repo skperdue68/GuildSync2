@@ -473,13 +473,15 @@ export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetc
   // did not read instead of pruning the workbook's history away.
   // A refresh and a sheet-edit read both take a subset of the tabs, so they keep
   // the stored detail of every tab they did not read. Only a full read prunes.
-  // The exception is a worksheet the edit named that is gone from the workbook:
-  // its event and rows are dropped, so a deleted auction stops counting.
-  const goneTabs = wanted
-    ? [...wanted].filter(name => !detailTabs.some(tab => String(tab.name).trim().toLowerCase() === name)) : [];
-  const dropKeys = await deletedEventKeys(db, source, goneTabs, new Set(stored.map(event => event.eventKey)));
+  // The exception is a worksheet that is gone from the workbook: its event and
+  // rows are dropped, so a deleted auction stops counting. Every read checks this,
+  // because deleting a worksheet sends no notification and the next edit may name
+  // any tab, usually Totals.
+  const dropKeys = incremental || wanted
+    ? await staleEventKeys(db, source, tabs.map(tab => String(tab.name)), new Set(stored.map(event => event.eventKey)))
+    : [];
   if (dropKeys.length) {
-    await log(`Guild fundraising ${source}: dropped ${dropKeys.length} stored event${dropKeys.length === 1 ? '' : 's'} whose worksheet no longer exists (${goneTabs.join(', ')}).`);
+    await log(`Guild fundraising ${source}: dropped ${dropKeys.length} stored event${dropKeys.length === 1 ? '' : 's'} whose worksheet is no longer in the workbook.`);
   }
   await writeSourceEvents(db, source, stored, incremental || wanted ? { replaceRows: visited, prune: false, dropKeys } : { dropKeys });
   await log(`Guild fundraising ${source}: ${stored.length} event(s) from ${tabCount} detail tab(s).`);
@@ -511,15 +513,16 @@ export async function initializeFundraisingSchema(db) {
   ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
 }
 
-// An edit names a worksheet; the stored event remembers its tab. Only keys this
-// pass did not rebuild are dropped, so a renamed tab that keeps its date — and so
-// is rebuilt from the Totals tab — survives.
-async function deletedEventKeys(db, source, tabNames, kept) {
+// A stored event remembers the worksheet it came from, while the workbook lists
+// the worksheets that exist now. Anything in the first list but not the second is
+// a deleted or renamed worksheet. Only keys this pass did not rebuild are dropped,
+// so an event the Totals tab still carries — a rename that keeps its date — lives.
+async function staleEventKeys(db, source, tabNames, kept) {
   if (!tabNames.length) return [];
-  const names = new Set(tabNames);
+  const current = new Set(tabNames.map(name => String(name).trim().toLowerCase()));
   const [rows] = await db.execute('SELECT event_key, tab_name FROM guildsync_fundraising_events WHERE source = ?', [source]);
   return (rows || [])
-    .filter(row => names.has(String(row.tab_name || '').trim().toLowerCase()) && !kept.has(String(row.event_key)))
+    .filter(row => !current.has(String(row.tab_name || '').trim().toLowerCase()) && !kept.has(String(row.event_key)))
     .map(row => String(row.event_key));
 }
 

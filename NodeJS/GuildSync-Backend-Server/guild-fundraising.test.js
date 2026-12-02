@@ -216,7 +216,14 @@ test('a refresh reads only the newest detail tab and keeps the stored history', 
   assert.equal(full.detailTabs, 2, 'the first read takes every detail tab');
 
   const refresh = fakeFetch(pages);
-  const db = recordingDB({ 'SELECT event_key FROM guildsync_fundraising_events': [[{ event_key: '2026-01-22' }], []] });
+  // Both stored events still own a worksheet in this workbook, so nothing is dropped.
+  const db = recordingDB({
+    'SELECT event_key FROM guildsync_fundraising_events': [[{ event_key: '2026-01-22' }], []],
+    'SELECT event_key, tab_name FROM guildsync_fundraising_events': [[
+      { event_key: '2026-01-22', tab_name: '1.24.26' },
+      { event_key: '2026-10-30', tab_name: '10.30.26' }
+    ], []]
+  });
   const result = await syncWorkbook(db, { source: 'auction', spreadsheetId: AUCTION_SHEET, fetchImpl: refresh.fetchImpl, incremental: true });
   assert.equal(result.detailTabs, 1);
   assert.deepEqual(refresh.calls.filter(url => url.includes('format=csv')).map(url => url.match(/gid=(\d+)/)[1]), ['1', '2'], 'only the Totals tab and the newest tab are read');
@@ -251,7 +258,7 @@ test('a sheet-edit read takes only the named detail tab', async () => {
     'the untouched tab keeps its stored rows');
 });
 
-test('a sheet-edit read drops an auction whose worksheet was deleted', async () => {
+test('a Totals notification drops an auction whose worksheet was deleted', async () => {
   const pages = {
     htmlview: htmlView([{ name: 'Totals', gid: '1' }, { name: '10.30.26', gid: '2' }]),
     // The deleted auction's totals row is gone too, so nothing rebuilds it.
@@ -265,24 +272,25 @@ test('a sheet-edit read drops an auction whose worksheet was deleted', async () 
     ], []]
   });
   const logs = [];
+  // A deleted worksheet never notifies; the edit that follows is usually on Totals.
   const result = await syncWorkbook(db, {
     source: 'auction', spreadsheetId: AUCTION_SHEET, fetchImpl: fakeFetch(pages).fetchImpl,
-    onlyTabs: ['1.24.26'], log: async message => logs.push(message)
+    onlyTabs: ['Totals'], log: async message => logs.push(message)
   });
-  assert.equal(result.detailTabs, 0, 'the deleted worksheet is not read');
+  assert.equal(result.detailTabs, 0, 'no detail worksheet is read');
   const rowsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key IN (?)');
   const eventsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_events WHERE source = ? AND event_key IN (?)');
   assert.deepEqual(rowsDelete?.params, ['auction', '2026-01-22'], 'the deleted auction\'s lots are removed');
   assert.deepEqual(eventsDelete?.params, ['auction', '2026-01-22'], 'the deleted auction no longer counts towards the total');
   assert.ok(!db.calls.some(call => call.sql.includes('event_key IN (?)') && call.params.includes('2026-10-30')),
     'the worksheet that still exists keeps its event');
-  assert.ok(logs.some(message => /dropped 1 stored event/.test(message) && /1\.24\.26/.test(message)));
+  assert.ok(logs.some(message => /dropped 1 stored event whose worksheet is no longer in the workbook/.test(message)));
   // The surviving auction was not read, so its stored lots are kept as they are.
   const kept = db.calls.find(call => call.sql.includes('INSERT INTO guildsync_fundraising_events') && call.params[1] === '2026-10-30');
   assert.match(kept.sql, /detail_rows = detail_rows/);
 });
 
-test('a sheet-edit read drops a deleted FFTG event tab', async () => {
+test('a Totals notification drops a deleted FFTG event tab', async () => {
   const pages = {
     htmlview: htmlView([{ name: 'Totals', gid: '1' }, { name: 'Wins', gid: '2' }, { name: '11.22.26', gid: '3' }]),
     'gid=1': 'Event Date,Gold (V47),Price of Fish\n2026-11-22,"2,404,900",900G\n',
@@ -296,13 +304,36 @@ test('a sheet-edit read drops a deleted FFTG event tab', async () => {
   });
   await syncWorkbook(db, {
     source: 'fftg', spreadsheetId: '1_YvIgkIaUurFoQweYEBQ-O9RR84EhHljQ2UIMCsJl1w',
-    fetchImpl: fakeFetch(pages).fetchImpl, onlyTabs: ['220731 Event FINAL']
+    fetchImpl: fakeFetch(pages).fetchImpl, onlyTabs: ['Totals']
   });
   const rowsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key IN (?)');
   const eventsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_events WHERE source = ? AND event_key IN (?)');
   assert.deepEqual(rowsDelete?.params, ['fftg', '2026-07-31'], 'the deleted event\'s anglers are removed');
   assert.deepEqual(eventsDelete?.params, ['fftg', '2026-07-31']);
   assert.ok(!db.calls.some(call => call.sql.includes('event_key IN (?)') && call.params.includes('2026-11-22')));
+});
+
+test('a scheduled refresh drops an event whose worksheet was deleted', async () => {
+  // No notification is involved: the weekly slot or the report's Refresh button
+  // compares the workbook's worksheets with the stored events.
+  const pages = {
+    htmlview: htmlView([{ name: 'Totals', gid: '1' }, { name: '10.30.26', gid: '2' }]),
+    'gid=1': 'Date,Amount\n10.30.26,"2,335,000"\n',
+    'gid=2': AUCTION_LOTS
+  };
+  const db = recordingDB({
+    'SELECT event_key, tab_name FROM guildsync_fundraising_events': [[
+      { event_key: '2026-01-22', tab_name: '1.24.26' },
+      { event_key: '2026-10-30', tab_name: '10.30.26' }
+    ], []]
+  });
+  await syncWorkbook(db, { source: 'auction', spreadsheetId: AUCTION_SHEET, fetchImpl: fakeFetch(pages).fetchImpl, incremental: true });
+  const rowsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key IN (?)');
+  const eventsDelete = db.calls.find(call => call.sql === 'DELETE FROM guildsync_fundraising_events WHERE source = ? AND event_key IN (?)');
+  assert.deepEqual(rowsDelete?.params, ['auction', '2026-01-22'], 'the deleted auction\'s lots are removed');
+  assert.deepEqual(eventsDelete?.params, ['auction', '2026-01-22'], 'the deleted auction stops counting');
+  assert.ok(!db.calls.some(call => call.sql.includes('event_key IN (?)') && call.params.includes('2026-10-30')),
+    'the worksheet that still exists keeps its event');
 });
 
 test('a lot deleted from an auction worksheet leaves the stored detail', async () => {
