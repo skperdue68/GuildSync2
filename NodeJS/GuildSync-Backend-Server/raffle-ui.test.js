@@ -18,7 +18,7 @@ for (const path of ['../../GO/GuildSync-Frontend-Client/frontend/src/main.js', '
       guildSyncSession: { user: { role: 'admin' } }, raffleBonusDraft: null,bonusResetToDefaults:false,
       canEditGuildSyncData:()=>true,
       reportsAccordion:{},wireReportAccordions(){},adminConfigurationPanel:{wire(){}},communityStatisticsPanel:{wire(){}},renderGuildSyncTabLayout(){},
-      discordReminderControls:{wire(){},render(){return '';}}});
+      discordReminderControls:{wire(){},render(){return '';}},sheetsExportQueuePanel:{wire(){},render(){return '';},clear(){}}});
   }
   test(`${path}: percentage survives normalization and bonus columns follow raffle policy`, () => {
     const ctx = context();
