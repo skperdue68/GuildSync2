@@ -6292,10 +6292,13 @@ body {
 
 /* A wide window with a coarse pointer (a tablet in landscape, a touch laptop) gets
    the mobile cards above as well. Edge-to-edge cards leave a long empty gap
-   between each label and its value at that width, so cap the whole column — tab
-   headers, report cards and the card tables — and centre it. Phones sit below the
-   query, so their cards still fill the screen. */
+   between each label and its value at that width, so cap every band of the
+   column — app header, bottom tab strip, tab headers, report cards and the card
+   tables — and centre it. Phones sit below the query, so their cards still fill
+   the screen. */
 @media (min-width: 1000px) and (pointer: coarse) {
+  .compact-app-header,
+  .guildsync-tabs,
   .discord-member-table-shell,
   .eso-roster-table-shell,
   .bank-deposit-table-shell,
