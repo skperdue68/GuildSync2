@@ -215,6 +215,10 @@ const LOT_HEADERS = {
   'notes': 'notes'
 };
 
+// Every auction tab ends with a footer row that repeats the tab's own total. It is
+// not a lot: storing it would list a second "lot" and inflate the count.
+const AUCTION_TOTAL_ROW = /^auction\s+totals?$/i;
+
 export function auctionLotsFrom(rows) {
   const index = headerIndex(rows, ['lot title']);
   if (index < 0) return [];
@@ -237,7 +241,7 @@ export function auctionLotsFrom(rows) {
       notes: cell(row, columnFor.notes)
     };
     return lot.title || lot.winner || lot.bid !== null ? lot : null;
-  }).filter(Boolean);
+  }).filter(lot => lot && !AUCTION_TOTAL_ROW.test(String(lot.title).trim()));
 }
 
 export function fftgTotalsFrom(rows) {
@@ -720,10 +724,12 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
     WHERE guild_id = ? AND event_datetime >= FROM_UNIXTIME(?) AND tax > 0
     ORDER BY event_datetime DESC`, [guildId, since]);
   const buckets = new Map();
+  let latestAt = 0;
   for (const row of rows) {
     const at = Number(row.event_timestamp);
     const tax = Number(row.tax) || 0;
     if (!at || !tax) continue;
+    if (at > latestAt) latestAt = at;
     const start = traderWeekStart(at);
     const bucket = buckets.get(start) || { start, gold: 0, sales: 0, rows: [] };
     bucket.gold += tax;
@@ -750,7 +756,14 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
     sales: bucket.sales,
     rows: bucket.rows
   }));
-  return { weeks: listed, totalGold: listed.reduce((sum, week) => sum + week.gold, 0), error: '' };
+  return {
+    weeks: listed,
+    totalGold: listed.reduce((sum, week) => sum + week.gold, 0),
+    // The newest sale the stream was built from, so the panel can name its source
+    // and when that source last changed instead of claiming a Google Sheets read.
+    latestAt: latestAt ? new Date(latestAt * 1000).toISOString() : '',
+    error: ''
+  };
 }
 
 // Raffles close every fourteen days at 19:00 Eastern and draw an hour later; the
@@ -813,7 +826,11 @@ export async function loadRaffleRevenue(db, { now = Math.floor(Date.now() / 1000
       inProgress: window.inProgress
     };
   });
-  return { raffles, totalGold: raffles.filter(raffle => !raffle.inProgress).reduce((sum, raffle) => sum + raffle.gold, 0) };
+  return {
+    raffles,
+    totalGold: raffles.filter(raffle => !raffle.inProgress).reduce((sum, raffle) => sum + raffle.gold, 0),
+    latestAt: entries[0] ? new Date(entries[0].time * 1000).toISOString() : ''
+  };
 }
 
 // One call for the whole screen: the two workbooks plus the two database-fed

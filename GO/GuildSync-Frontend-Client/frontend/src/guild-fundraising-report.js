@@ -19,11 +19,21 @@ const stamp=value=>{
  return Number.isNaN(parsed.getTime())?String(value):parsed.toLocaleString(undefined,{timeZoneName:'short'});
 };
 
+// The auction tabs end with a footer row that repeats the tab's own total. It is
+// never a lot, so it is dropped on import and hidden from rows already stored.
+const AUCTION_TOTAL_ROW=/^auction\s+totals?$/i;
+const auctionLots=rows=>list(rows).filter(lot=>!AUCTION_TOTAL_ROW.test(String(lot?.title ?? lot?.lot ?? '').trim()));
+// A fixed layout with explicit widths puts every column in the same place in
+// every week's table, so stacked auctions and events line up when all are open.
+const columns=widths=>`<colgroup>${widths.map(width=>`<col style="width:${width}%">`).join('')}</colgroup>`;
+const AUCTION_COLUMNS=[34,17,20,15,14];
+const FFTG_COLUMNS=[22,12,16,18,32];
+
 function auctionEvent(event){
- const lots=list(event.rows);
+ const lots=auctionLots(event.rows);
  return `<li class="fundraising-event"><details>
   <summary><span class="fundraising-date">${escape(dateLabel(event.date))}</span><span class="fundraising-total">${escape(totalLabel(event.totalGold))}</span><span class="fundraising-count">${escape(count(lots.length,'lot'))}</span></summary>
-  ${lots.length?`<div class="fundraising-table-wrap"><table class="fundraising-table"><thead><tr><th>Lot</th><th>Donated by</th><th>Winner</th><th>Bid</th><th>Paid</th></tr></thead><tbody>${lots.map(lot=>`<tr><td>${escape(lot.title||lot.lot||'—')}</td><td>${escape(lot.donatedBy||'—')}</td><td>${escape(lot.winner||'No winner')}</td><td>${escape(gold(lot.bid))}</td><td>${escape(lot.paid||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No lots are recorded on this auction\'s tab.</p>'}
+  ${lots.length?`<div class="fundraising-table-wrap"><table class="fundraising-table fundraising-table-fixed">${columns(AUCTION_COLUMNS)}<thead><tr><th>Lot</th><th>Donated by</th><th>Winner</th><th>Bid</th><th>Paid</th></tr></thead><tbody>${lots.map(lot=>`<tr><td>${escape(lot.title||lot.lot||'—')}</td><td>${escape(lot.donatedBy||'—')}</td><td>${escape(lot.winner||'No winner')}</td><td>${escape(gold(lot.bid))}</td><td>${escape(lot.paid||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No lots are recorded on this auction\'s tab.</p>'}
  </details></li>`;
 }
 
@@ -32,12 +42,12 @@ function fftgEvent(event){
  return `<li class="fundraising-event"><details>
   <summary><span class="fundraising-date">${escape(dateLabel(event.date))}</span><span class="fundraising-total">${escape(totalLabel(event.totalGold))}</span><span class="fundraising-count">${escape(count(players.length,'angler'))}</span></summary>
   ${event.pricePerFish?`<p class="fundraising-price">Fish priced at ${escape(event.pricePerFish)} each.</p>`:''}
-  ${players.length?`<div class="fundraising-table-wrap"><table class="fundraising-table"><thead><tr><th>Angler</th><th>Fish</th><th>Donation</th><th>Fish sales</th><th>Other items</th></tr></thead><tbody>${players.map(player=>`<tr><td>${escape(player.name||'Unknown angler')}</td><td>${escape(gold(player.totalFish))}</td><td>${escape(gold(player.donation))}</td><td>${escape(gold(player.salesTotal))}</td><td>${player.bottles&&hasValue(player.bottles.count)?`${escape(gold(player.bottles.count))} × ${escape(gold(player.bottles.price))} = ${escape(gold(player.bottles.value))}`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No anglers are recorded on this event\'s tab.</p>'}
+  ${players.length?`<div class="fundraising-table-wrap"><table class="fundraising-table fundraising-table-fixed">${columns(FFTG_COLUMNS)}<thead><tr><th>Angler</th><th>Fish</th><th>Donation</th><th>Fish sales</th><th>Other items</th></tr></thead><tbody>${players.map(player=>`<tr><td>${escape(player.name||'Unknown angler')}</td><td>${escape(gold(player.totalFish))}</td><td>${escape(gold(player.donation))}</td><td>${escape(gold(player.salesTotal))}</td><td>${player.bottles&&hasValue(player.bottles.count)?`${escape(gold(player.bottles.count))} × ${escape(gold(player.bottles.price))} = ${escape(gold(player.bottles.value))}`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="community-empty">No anglers are recorded on this event\'s tab.</p>'}
  </details></li>`;
 }
 
-function source(title,note,events,renderEvent,empty,panel){
- return `<section class="fundraising-source" ${panel}><h4>${escape(title)}</h4><p class="fundraising-note">${escape(note)}</p>
+function source(title,note,events,renderEvent,empty,panel,coverage){
+ return `<section class="fundraising-source" ${panel}><h4>${escape(title)}</h4><p class="fundraising-note">${escape(note)}</p>${coverage}
   ${events.length?`<ul class="fundraising-events">${events.map(renderEvent).join('')}</ul>`:`<p class="community-empty">${escape(empty)}</p>`}</section>`;
 }
 
@@ -59,8 +69,8 @@ function rafflePeriod(item){
  </details></li>`;
 }
 
-function independentStream(title,note,items,renderItem,empty,error,panel){
- return `<section class="fundraising-source" ${panel}><h4>${escape(title)}</h4><p class="fundraising-note">${escape(note)}</p>
+function independentStream(title,note,items,renderItem,empty,error,panel,coverage){
+ return `<section class="fundraising-source" ${panel}><h4>${escape(title)}</h4><p class="fundraising-note">${escape(note)}</p>${coverage}
   ${error?`<p class="community-empty">${escape(error)}</p>`:items.length?`<ul class="fundraising-events">${items.map(renderItem).join('')}</ul>`:`<p class="community-empty">${escape(empty)}</p>`}</section>`;
 }
 
@@ -309,6 +319,19 @@ export function renderGuildFundraising(report,activeTab='total',chart){
  const raffles=list(raffle.raffles);
  const completed=raffles.filter(item=>!item.inProgress);
  const selected=FUNDRAISING_TABS.some(([key])=>key===activeTab)?activeTab:'total';
+ // Each stream names where it came from. Only the two workbooks are read from
+ // Google Sheets; trader taxes and raffles are the guild's own stored records, so
+ // they show their newest entry instead of a sheet read they never had.
+ const coverage=text=>`<p class="fundraising-coverage">${text}</p>`;
+ const sheetsCoverage=coverage(stamp(report.lastSyncAt)
+  ?`Read from Google Sheets ${escape(stamp(report.lastSyncAt))}.`
+  :'These figures have not been read from Google Sheets yet.');
+ const traderCoverage=coverage(stamp(traderTax.latestAt)
+  ?`From GuildSync's own trader records; latest sale ${escape(stamp(traderTax.latestAt))}.`
+  :"From GuildSync's own trader records; no sale is stored yet.");
+ const raffleCoverage=coverage(stamp(raffle.latestAt)
+  ?`From GuildSync's own banking records; latest deposit ${escape(stamp(raffle.latestAt))}.`
+  :"From GuildSync's own banking records; no deposit is stored yet.");
  const tab=(key,label,value,note)=>`<div class="fundraising-tab" role="tab" data-fundraising-tab="${key}" id="fundraising-tab-${key}" aria-controls="fundraising-panel-${key}" aria-selected="${key===selected}" tabindex="${key===selected?0:-1}"><dt>${escape(label)}</dt><dd>${escape(value)}</dd><small>${escape(note)}</small></div>`;
  return `<dl class="community-overview" role="tablist" aria-label="Fundraising streams">
   ${tab('total','Total',gold((Number(auction.totalGold)||0)+(Number(fftg.totalGold)||0)+(Number(traderTax.totalGold)||0)+(Number(raffle.totalGold)||0)),'all four sources')}
@@ -319,12 +342,12 @@ export function renderGuildFundraising(report,activeTab='total',chart){
  </dl>
  <div class="fundraising-sources">
   <section class="fundraising-source" ${fundraisingPanel('total',selected)}>${revenueChart(report,chart)}</section>
-  ${source('Auction','Gold raised by each guild auction. The total comes from the sheet\'s Totals tab; open an auction for its lots.',auctionEvents,auctionEvent,'No auctions are recorded yet.',fundraisingPanel('auction',selected))}
-  ${source('Fishing For The Guild','Gold raised by each FFTG event. The total comes from the sheet\'s first tab; open an event for the anglers.',fftgEvents,fftgEvent,'No Fishing For The Guild events are recorded yet.',fundraisingPanel('fftg',selected))}
-  ${independentStream('Trader taxes','Tax the guild kept on trader sales, by trader week. A trader week runs from Tuesday 15:00 Eastern to the following Tuesday 14:59:59.',weeks,traderWeek,'No taxed trader sales are recorded yet.',traderTax.error,fundraisingPanel('trader',selected))}
-  ${independentStream('Raffle','Gold collected by both raffles in each fourteen-day period, listed by its draw date: the bi-weekly draw plus any 50/50 deposits made in the same span. The raffle still selling tickets is marked in progress; once sales close its total is final.',raffles,rafflePeriod,'No raffles are recorded yet.',raffle.error,fundraisingPanel('raffle',selected))}
+  ${source('Auction','Gold raised by each guild auction. The total comes from the sheet\'s Totals tab; open an auction for its lots.',auctionEvents,auctionEvent,'No auctions are recorded yet.',fundraisingPanel('auction',selected),sheetsCoverage)}
+  ${source('Fishing For The Guild','Gold raised by each FFTG event. The total comes from the sheet\'s first tab; open an event for the anglers.',fftgEvents,fftgEvent,'No Fishing For The Guild events are recorded yet.',fundraisingPanel('fftg',selected),sheetsCoverage)}
+  ${independentStream('Trader taxes','Tax the guild kept on trader sales, by trader week. A trader week runs from Tuesday 15:00 Eastern to the following Tuesday 14:59:59.',weeks,traderWeek,'No taxed trader sales are recorded yet.',traderTax.error,fundraisingPanel('trader',selected),traderCoverage)}
+  ${independentStream('Raffle','Gold collected by both raffles in each fourteen-day period, listed by its draw date: the bi-weekly draw plus any 50/50 deposits made in the same span. The raffle still selling tickets is marked in progress; once sales close its total is final.',raffles,rafflePeriod,'No raffles are recorded yet.',raffle.error,fundraisingPanel('raffle',selected),raffleCoverage)}
  </div>
- <div class="community-coverage">${stamp(report.lastSyncAt)?`<p>Read from Google Sheets ${escape(stamp(report.lastSyncAt))}.</p>`:'<p>These figures have not been read from Google Sheets yet.</p>'}${report.lastSyncError?`<p>The last read failed: ${escape(report.lastSyncError)}</p>`:''}</div>`;
+ ${report.lastSyncError?`<div class="community-coverage"><p>The last read failed: ${escape(report.lastSyncError)}</p></div>`:''}`;
 }
 
 const defaultChart=()=>({range:'12w',view:'line',start:'',end:''});
@@ -333,11 +356,12 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
  let report=null,loading=false,refreshing=false,fullRead=false,error='',warning='',activeTab='total',chart=defaultChart(),sessionKey=getSessionKey(),generation=0;
  const wired=new WeakSet();
  const ensureSession=()=>{const key=getSessionKey();if(key!==sessionKey){sessionKey=key;generation++;report=null;loading=false;fullRead=false;error='';warning='';activeTab='total';chart=defaultChart();}return key;};
- const message=()=>loading?(fullRead?'Re-reading every tab of both Google Sheets workbooks… this can take a few minutes.':refreshing?'Reading both Google Sheets workbooks… this can take up to a minute.':'Loading guild fundraising…'):(error||warning);
+ const message=()=>loading?(fullRead?'Re-reading every tab of both Google Sheets workbooks… this can take a few minutes.':refreshing?'Refreshing the Totals tab and each workbook\'s newest detail tab…':'Loading guild fundraising…'):(error||warning);
  const render=()=>{ensureSession();return `<article class="report-option-card fundraising-card" data-fundraising-card><div class="report-option-copy">
   <h3><button type="button" class="report-section-toggle" data-report-toggle="fundraising" data-fundraising-toggle aria-expanded="false" aria-controls="fundraisingContent">Guild Fundraising <span aria-hidden="true">▾</span></button></h3>
   <div id="fundraisingContent" class="report-section-content" inert><div class="report-section-inner">
-  <div class="community-toolbar"><p>Revenue by date from auctions, Fishing For The Guild, trader taxes and raffles. Read-only for all approved roles.</p><button type="button" class="refresh-discord-button" data-fundraising-refresh ${loading?'disabled':''}>Refresh</button>${canEdit()?`<button type="button" class="refresh-discord-button" data-fundraising-full-refresh ${loading?'disabled':''}>Re-read everything</button>`:''}</div>
+  <div class="community-toolbar"><p>Revenue by date from auctions, Fishing For The Guild, trader taxes and raffles. Read-only for all approved roles.</p><button type="button" class="refresh-discord-button" data-fundraising-refresh title="Reads the Totals tab and each workbook's newest auction or FFTG tab, then reloads this report." ${loading?'disabled':''}>Refresh latest</button>${canEdit()?`<button type="button" class="refresh-discord-button" data-fundraising-full-refresh title="Re-reads every tab in both workbooks, including old auctions and events, so an edited or missed week is rebuilt." ${loading?'disabled':''}>Re-read everything</button>`:''}</div>
+  <p class="fundraising-refresh-help">Refresh latest reads the Totals tab and each workbook's newest auction or FFTG tab — the one that changes week to week.${canEdit()?' Re-read everything reads every tab instead, so edits to older weeks are picked up too; it takes longer.':''}</p>
   <p class="community-status" role="status" aria-live="polite" data-fundraising-status>${escape(message())}</p>
   <div data-fundraising-results aria-busy="${loading}">${renderGuildFundraising(report,activeTab,chart)}</div>
   </div></div></div></article>`;};
