@@ -105,3 +105,26 @@ test('a real purchase preview replaces the canned example numbers',()=>{
  assert.doesNotMatch(receiptPreview('Ticket Credit Earned: {ticket_quantity}',{values}),/20/);
  assert.match(receiptPreview('{bonus_block}',{values}),/10%/);
 });
+
+test('each settings group collapses, shows its count, and stays open across redraws', async t => {
+ const original=globalThis.document;t.after(()=>globalThis.document=original);
+ const settings=[
+  {key:'alpha',group:'Alpha',label:'Alpha',type:'boolean',value:false,defaultValue:false,help:'Alpha setting.'},
+  {key:'beta',group:'Beta',label:'Beta',type:'number',value:2,defaultValue:2,help:'Beta setting.'}
+ ];
+ const handlers={};
+ const group={dataset:{configGroup:'Alpha'},open:false,addEventListener:(event,fn)=>{handlers[event]=fn;}};
+ globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:selector=>String(selector).includes('data-config-group')?[group]:[]};
+ const panel=createConfigurationPanel({canEdit:()=>true});let ready;const loaded=new Promise(resolve=>ready=resolve);
+ const wire=()=>panel.wire({request:async()=>({ok:true,configuration:{revision:1,botDefaultsReported:true,settings}}),rerender:()=>ready()});
+ wire();await loaded;
+ const html=panel.render();
+ assert.equal((html.match(/<details class="configuration-group"/g)||[]).length,2);
+ assert.doesNotMatch(html,/<details class="configuration-group"[^>]* open>/,'groups start collapsed so the list stays short');
+ assert.match(html,/<summary>Alpha<small class="configuration-group-count">1 setting<\/small><\/summary>/);
+ assert.doesNotMatch(html,/<fieldset|<legend>/);
+ group.open=true;handlers.toggle();wire();
+ const reopened=panel.render();
+ assert.match(reopened,/<details class="configuration-group" data-config-group="Alpha" open>/,'an opened group survives the next redraw');
+ assert.match(reopened,/<details class="configuration-group" data-config-group="Beta">/);
+});
