@@ -7,20 +7,23 @@ import (
 
 func TestStartupPreferenceDefaultsPreserveExplicitChoices(t *testing.T) {
 	for _, tc := range []struct {
-		name, data       string
-		login, minimized bool
+		name, data             string
+		login, minimized, tray bool
 	}{
-		{"new install", `{}`, true, true},
-		{"existing explicit false", `{"startAtLogin":false,"startMinimized":false}`, false, false},
-		{"existing explicit true", `{"startAtLogin":true,"startMinimized":true}`, true, true},
+		// A new install must open its window and quit on close, so a missing
+		// preferences file cannot look like a launch that never happened.
+		{"new install", `{}`, true, false, false},
+		{"existing explicit false", `{"startAtLogin":false,"startMinimized":false,"closeToTray":false}`, false, false, false},
+		{"existing explicit true", `{"startAtLogin":true,"startMinimized":true,"closeToTray":true}`, true, true, true},
+		{"partial file keeps the saved choice only", `{"closeToTray":true}`, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefs := defaultDesktopPreferences()
 			if err := json.Unmarshal([]byte(tc.data), &prefs); err != nil {
 				t.Fatal(err)
 			}
-			if prefs.StartAtLogin != tc.login || prefs.StartMinimized != tc.minimized {
-				t.Fatalf("got login=%v minimized=%v", prefs.StartAtLogin, prefs.StartMinimized)
+			if prefs.StartAtLogin != tc.login || prefs.StartMinimized != tc.minimized || prefs.CloseToTray != tc.tray {
+				t.Fatalf("got login=%v minimized=%v tray=%v", prefs.StartAtLogin, prefs.StartMinimized, prefs.CloseToTray)
 			}
 		})
 	}
