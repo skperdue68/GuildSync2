@@ -334,8 +334,11 @@ const schedulerFixture = async ({
 };
 
 test('an enabled schedule posts one card to its channel and records the occurrence', async () => {
-  const { dir, statePath, sent, stop } = await schedulerFixture();
-  await waitFor(() => sent.length > 0);
+  // The other suite files render cards at the same time, so the worker's first tick can
+  // start late on a shared runner. A real failure waits failureRetryMs (15 minutes by
+  // default), which no test can observe, so retry promptly and allow for a slow start.
+  const { dir, statePath, sent, stop } = await schedulerFixture({ checkIntervalMs: 100, failureRetryMs: 100 });
+  await waitFor(() => sent.length > 0, 20000);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].embeds.length, 1);
   assert.equal(sent[0].files[0].name, 'highlights-posts.jpg');
@@ -344,10 +347,26 @@ test('an enabled schedule posts one card to its channel and records the occurren
     const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
     return saved.schedules['sched-1']?.complete
       && saved.baselines['123456789012345678|discord-posts']?.postedAt > 0;
-  });
+  }, 20000);
   const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
   assert.equal(saved.schedules['sched-1'].complete, true);
   assert.ok(saved.baselines['123456789012345678|discord-posts'].postedAt > 0);
+  await stop();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a transient failure on the first attempt is retried instead of waiting out the failure interval', async () => {
+  const { dir, statePath, sent, stop, attempts } = await schedulerFixture({
+    failAt: 1, checkIntervalMs: 100, failureRetryMs: 100
+  });
+  await waitFor(() => sent.length > 0, 20000);
+  // Wait for the completion write so stopping here cannot race the worker's own save.
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
+    return saved.schedules['sched-1']?.complete;
+  }, 20000);
+  assert.equal(attempts(), 2, 'the failed first send is retried');
+  assert.equal(sent.length, 1, 'the retry posts the card once, not twice');
   await stop();
   await fs.rm(dir, { recursive: true, force: true });
 });
