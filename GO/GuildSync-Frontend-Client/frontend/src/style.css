@@ -2711,6 +2711,27 @@ body {
 .fundraising-card .report-option-copy { width:100%; min-width:0; }
 .fundraising-sources { display:grid; gap:14px; margin-top:14px; }
 .fundraising-source h4 { margin:0 0 5px; color:#F8FAFC; font-size:15px; }
+.fundraising-chart-legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin:10px 0 0; padding:0; list-style:none; font-size:12px; color:#CBD5E1; }
+.fundraising-chart-legend li { display:flex; align-items:center; gap:6px; }
+.fundraising-chart-legend small { color:#94A3B8; font-size:11px; }
+.fundraising-chart-swatch { width:10px; height:10px; border-radius:3px; display:inline-block; }
+.fundraising-chart-frame { margin-top:10px; border:1px solid rgba(148,163,184,.2); border-radius:10px; background:rgba(15,23,42,.35); padding:8px 10px 2px; }
+.fundraising-chart-frame svg { display:block; width:100%; height:auto; }
+.fundraising-chart-caption { margin:6px 0 0; color:#94A3B8; font-size:11px; }
+.fundraising-chart-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; margin:12px 0 0; padding:8px 10px; border:1px solid rgba(148,163,184,.18); border-radius:9px; background:rgba(15,23,42,.3); }
+.fundraising-chart-group { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.fundraising-chart-label { color:#94A3B8; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+.fundraising-chart-chip { border:1px solid rgba(96,165,250,.28); background:rgba(96,165,250,.08); color:#CBD5E1; border-radius:999px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
+.fundraising-chart-chip[aria-pressed="true"] { background:rgba(96,165,250,.26); border-color:rgba(96,165,250,.6); color:#F8FAFC; font-weight:600; }
+.fundraising-chart-controls input[type="date"] { background:rgba(15,23,42,.6); color:#E2E8F0; border:1px solid rgba(148,163,184,.3); border-radius:6px; padding:2px 6px; font:inherit; font-size:12px; }
+.fundraising-chart-range { margin:0; color:#94A3B8; font-size:11px; }
+.fundraising-chart-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:center; margin-top:10px; }
+.fundraising-chart-split .fundraising-chart-frame { max-width:360px; margin:0 auto; }
+.fundraising-chart-shares { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:12px; color:#CBD5E1; }
+.fundraising-chart-shares li { display:grid; grid-template-columns:12px minmax(0,1fr) auto auto; gap:8px; align-items:center; }
+.fundraising-chart-shares .pct { color:#F8FAFC; font-weight:700; font-variant-numeric:tabular-nums; }
+.fundraising-chart-shares .gold { color:#94A3B8; font-variant-numeric:tabular-nums; }
+@media (max-width:760px) { .fundraising-chart-split { grid-template-columns:1fr; } }
 .fundraising-source .fundraising-note { margin:0; color:#94A3B8; font-size:12px; }
 .fundraising-events { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
 .fundraising-event { border:1px solid rgba(148,163,184,.2); border-radius:8px; background:rgba(15,23,42,.35); }
@@ -2724,9 +2745,12 @@ body {
 .fundraising-table { width:100%; border-collapse:collapse; font-size:12px; }
 .fundraising-table th,.fundraising-table td { padding:6px 8px; text-align:left; border-bottom:1px solid rgba(148,163,184,.15); overflow-wrap:anywhere; }
 .fundraising-table th { color:#CBD5E1; font-weight:600; }
-.fundraising-period { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; padding:9px 12px; }
-.fundraising-period .fundraising-count { margin-left:auto; }
 .community-overview dd small { display:block; margin-top:2px; color:#94A3B8; font-size:12px; font-weight:400; }
+.community-overview .fundraising-tab { cursor:pointer; }
+.community-overview .fundraising-tab:hover { background:rgba(96,165,250,.14); }
+.community-overview .fundraising-tab[aria-selected="true"] { background:rgba(96,165,250,.2); box-shadow:inset 0 0 0 1px rgba(96,165,250,.45); }
+.community-overview .fundraising-tab:focus-visible { outline:2px solid #BFDBFE; outline-offset:2px; }
+.fundraising-source[hidden] { display:none; }
 .raffle-bonus-card form { display: grid; gap: 14px; margin-top: 14px; }
 .raffle-bonus-tiers { border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px; padding: 12px; }
 .raffle-bonus-tiers legend { font-weight: 700; padding: 0 6px; }
@@ -7338,8 +7362,10 @@ body {
 .configuration-status { white-space:pre-wrap; }
 @media (prefers-reduced-motion:reduce) { .report-section-content,.report-section-toggle span { transition:none; } }
 
-.configuration-default,.configuration-actions button,#resetBonusDefaults,#cancelBonusDefaults,#reloadAdminConfiguration { background:#2563eb; color:white; border:1px solid #3b82f6; border-radius:6px; padding:7px 12px; cursor:pointer; }
-.configuration-default:hover,.configuration-actions button:hover { background:#1d4ed8; }
+.configuration-default,.configuration-actions button,.configuration-schedule-add,#resetBonusDefaults,#cancelBonusDefaults,#reloadAdminConfiguration { background:#2563eb; color:white; border:1px solid #3b82f6; border-radius:6px; padding:7px 12px; cursor:pointer; }
+.configuration-default:hover,.configuration-actions button:hover,.configuration-schedule-add:hover { background:#1d4ed8; }
+.configuration-schedule-remove { background:#b91c1c; color:white; border:1px solid #ef4444; border-radius:6px; padding:7px 12px; cursor:pointer; font-weight:600; }
+.configuration-schedule-remove:hover { background:#991b1b; }
 .configuration-actions button:disabled { opacity:.6; cursor:wait; }
 
 .configuration-values { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:start; gap:12px; }
@@ -7352,10 +7378,12 @@ body {
 .configuration-values.configuration-two-options { grid-template-columns:minmax(0,1fr); }
 
 /* Keep functional sections and each setting's explanation and controls together. */
-.configuration-group > summary { display:flex; align-items:center; gap:12px; padding:14px 18px; cursor:pointer; overflow-wrap:anywhere; font-size:18px; font-weight:700; color:#dbeafe; }
-.configuration-group > summary::after { content:'▸'; color:#93c5fd; font-size:14px; }
+.configuration-group > summary { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; column-gap:12px; row-gap:2px; padding:14px 18px; cursor:pointer; overflow-wrap:anywhere; font-size:18px; font-weight:700; color:#dbeafe; }
+.configuration-group-title { grid-column:1; grid-row:1; min-width:0; }
+.configuration-group > summary::after { content:'▸'; grid-column:3; grid-row:1; justify-self:end; color:#93c5fd; font-size:14px; }
 .configuration-group[open] > summary::after { content:'▾'; }
-.configuration-group-count { margin-left:auto; font-size:13px; font-weight:600; color:#93c5fd; white-space:nowrap; }
+.configuration-group-count { grid-column:2; grid-row:1; font-size:13px; font-weight:600; color:#93c5fd; white-space:nowrap; }
+.configuration-group-help { grid-column:1 / -1; grid-row:2; font-size:13px; font-weight:400; line-height:1.35; color:#a9bdd9; }
 .configuration-group-body { padding:0 18px 18px; }
 .configuration-subgroup { display:grid; gap:12px; margin:4px 0 20px; min-width:0; }
 .configuration-subgroup:last-child { margin-bottom:0; }

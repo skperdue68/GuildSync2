@@ -38,9 +38,18 @@ Value","Total Fish
 Donation","Less House
 Cut","Fish Sales
  Total","Value for
-Anglers",,,,
-Apollonia666,3,2,1,6,"1,000","6,000","1,000","5,000","2,500",,,,
-evainefaye,1,0,0,1,750,"750",125,"625",312,,,,
+Anglers","Py Bot, WPS
+A-DFV & A-LSP","Bottle
+Price","Bottle
+Value","Less House
+Cut","Bottle Sales
+Total",,,,
+Apollonia666,3,2,1,6,"1,000","6,000","1,000","5,000","2,500",7,"2,000","14,000",980,"13,020",,,,
+evainefaye,1,0,0,1,750,"750",125,"625",312,0,2000,0,0,0,,,,
+Pink Names in Donations are from Apollonia's Surprize Fishing Events,,,,,,,,,,,,,
+"* Pyandonean Bottles, Waterlogged Psijic Satchels, Abyss-Drenched Folio Volumes & Algae-Laden Sunport Packs",,,,,,,,,,,,,,
+A Starter Pack of Bait is available for New Players Only or under special circumstances,,,,,,,,,,,,,
+See TABS at bottom of Page for Event Date FINAL Results or Donated Out of Event,,,,,,,,,,,,,
 ,,,,
 `;
 
@@ -144,10 +153,14 @@ test('FFTG totals and event tabs parse', () => {
   ]);
   const event = fftgEntriesFrom(parseCsv(FFTG_EVENT));
   assert.equal(event.date, '2026-11-22');
-  assert.equal(event.players.length, 2);
+  assert.equal(event.players.length, 2, 'footer notes are not anglers');
+  assert.deepEqual(event.players.map(player => player.name), ['Apollonia666', 'evainefaye']);
   assert.deepEqual(event.players[0], {
-    name: 'Apollonia666', totalFish: 6, medianValue: 1000, donation: 6000, houseCut: 1000, salesTotal: 5000
+    name: 'Apollonia666', totalFish: 6, medianValue: 1000, donation: 6000, houseCut: 1000, salesTotal: 5000,
+    // Columns V-Z: the non-competition items donated, priced and sold.
+    bottles: {count: 7, price: 2000, value: 14000, houseCut: 980, sales: 13020}
   });
+  assert.equal(event.players[1].bottles, null, 'an angler with no item column stays null');
 });
 
 test('the FFTG second tab is skipped and every later tab is an event', () => {
@@ -215,6 +228,45 @@ test('a refresh reads only the newest detail tab and keeps the stored history', 
   const read = db.calls.find(call => call.sql.includes('INSERT INTO guildsync_fundraising_events') && call.params[1] === '2026-10-30');
   assert.match(read.sql, /detail_rows = VALUES\(detail_rows\)/);
   assert.equal(read.params[6], 2, 'the tab that was read stores its lots again');
+});
+
+test('a sheet-edit read takes only the named detail tab', async () => {
+  const pages = {
+    htmlview: htmlView([{ name: 'Totals', gid: '1' }, { name: '10.30.26', gid: '2' }, { name: '1.24.26', gid: '3' }]),
+    'gid=1': AUCTION_TOTALS,
+    'gid=2': AUCTION_LOTS,
+    'gid=3': AUCTION_LOTS
+  };
+  const edited = fakeFetch(pages);
+  const db = recordingDB();
+  const result = await syncWorkbook(db, {
+    source: 'auction', spreadsheetId: AUCTION_SHEET, fetchImpl: edited.fetchImpl, onlyTabs: ['1.24.26']
+  });
+  assert.deepEqual(edited.calls.filter(url => url.includes('format=csv')).map(url => url.match(/gid=(\d+)/)[1]), ['1', '3'],
+    'only the Totals tab and the edited tab are read');
+  assert.equal(result.detailTabs, 1);
+  const read = db.calls.find(call => call.sql.includes('INSERT INTO guildsync_fundraising_events') && call.params[1] === '2026-01-22');
+  assert.equal(read.params[6], 2, 'the edited tab stores its detail again');
+  assert.ok(!db.calls.some(call => call.sql === 'DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key = ?' && call.params[1] === '2026-10-30'),
+    'the untouched tab keeps its stored rows');
+});
+
+test('a sheet-edit read of an unknown worksheet still refreshes the totals', async () => {
+  const pages = {
+    htmlview: htmlView([{ name: 'Totals', gid: '1' }, { name: '10.30.26', gid: '2' }]),
+    'gid=1': AUCTION_TOTALS,
+    'gid=2': AUCTION_LOTS
+  };
+  const edited = fakeFetch(pages);
+  const logs = [];
+  const result = await syncWorkbook(recordingDB(), {
+    source: 'auction', spreadsheetId: AUCTION_SHEET, fetchImpl: edited.fetchImpl, onlyTabs: ['Renamed tab'],
+    log: async message => logs.push(message)
+  });
+  assert.deepEqual(edited.calls.filter(url => url.includes('format=csv')).map(url => url.match(/gid=(\d+)/)[1]), ['1'],
+    'no detail tab is read');
+  assert.equal(result.detailTabs, 0);
+  assert.ok(logs.some(message => /Renamed tab/.test(message) && /only the Totals tab was read/.test(message)));
 });
 
 test('a source refreshes incrementally only after it has stored events', async () => {
@@ -404,10 +456,10 @@ test('trader taxes are summed per trader week, newest first', async () => {
     execute: async (sql) => {
       if (sql.includes('guildsync_settings')) return [[{ value: '761817' }], []];
       return [[
-        { event_timestamp: String(tuesday + 60), tax: 7000 },
-        { event_timestamp: String(tuesday + 3600), tax: 1400 },
-        { event_timestamp: String(tuesday - 60), tax: 500 },
-        { event_timestamp: String(tuesday + 120), tax: 0 }
+        { event_timestamp: String(tuesday + 3600), tax: 1400, seller: '@Alice', buyer: '@Bob', item_name: 'Motif - Bows', quantity: 1, price: 30000 },
+        { event_timestamp: String(tuesday + 60), tax: 7000, seller: '@Carol', buyer: '@Dave', item_name: 'Style - Motif', quantity: 2, price: 60000 },
+        { event_timestamp: String(tuesday - 60), tax: 500, seller: '@Eve', buyer: '@Finn', item_name: 'Crafting mat', quantity: 3, price: 1000 },
+        { event_timestamp: String(tuesday + 120), tax: 0, seller: '@Gus', buyer: '@Hal', item_name: 'Free', quantity: 1, price: 0 }
       ], []];
     }
   };
@@ -415,6 +467,11 @@ test('trader taxes are summed per trader week, newest first', async () => {
   assert.equal(report.weeks.length, 2);
   assert.deepEqual([report.weeks[0].startDate, report.weeks[0].gold, report.weeks[0].sales], ['2026-12-08', 8400, 2]);
   assert.deepEqual([report.weeks[1].startDate, report.weeks[1].gold], ['2026-12-01', 500]);
+  // Each week carries the sales that made up its tax, newest first, at the
+  // Eastern date and time the officers saw; untaxed sales stay out.
+  assert.deepEqual(report.weeks[0].rows.map(row => [row.date, row.time, row.seller, row.item, row.tax]),
+    [['2026-12-08', '16:00', '@Alice', 'Motif - Bows', 1400], ['2026-12-08', '15:01', '@Carol', 'Style - Motif', 7000]]);
+  assert.deepEqual(report.weeks[1].rows.map(row => [row.seller, row.buyer, row.quantity]), [['@Eve', '@Finn', 3]]);
   assert.equal(report.totalGold, 8900);
 });
 
@@ -433,31 +490,56 @@ test('raffle windows move back fourteen days at a time', () => {
   assert.equal(windows[0].inProgress, true, 'the raffle closing next is still open');
   assert.equal(windows[1].inProgress, false);
   for (let index = 1; index < windows.length; index++) {
-    assert.equal(windows[index].drawAt, windows[index - 1].salesStart - 1, 'the next raffle opens after this one draws');
+    assert.equal(windows[index - 1].salesStart, windows[index].salesEnd + 1, 'the next period starts when this one closes');
   }
   assert.equal(windows[0].drawAt, windows[0].salesEnd + 3600);
   const end = new Date(windows[0].salesEnd * 1000).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: false });
   assert.equal(end, '19:00');
 });
 
-test('raffle revenue subtracts the +1 and +3 deposit markers', async () => {
+test('raffle revenue subtracts the +1 and +3 deposit markers and closes at sales end', async () => {
   const now = Date.parse('2026-12-02T12:00:00Z') / 1000;
   const windows = raffleWindows(now, 2);
   const finished = windows[1];
   const entries = [
-    { event_timestamp: String(finished.salesEnd - 60), deposit_amount: 1001 },
-    { event_timestamp: String(finished.salesEnd - 120), deposit_amount: 1003 },
-    { event_timestamp: String(finished.salesEnd - 180), deposit_amount: 500 },
-    { event_timestamp: String(finished.salesEnd + 600), deposit_amount: 700 },
+    { event_timestamp: String(finished.salesEnd - 60), deposit_amount: 1001, account_name: '@Ana', ticket_quantity: 1 },
+    { event_timestamp: String(finished.salesEnd - 120), deposit_amount: 1003, account_name: '@Ben', ticket_quantity: 3 },
+    { event_timestamp: String(finished.salesEnd - 180), deposit_amount: 500, account_name: '@Cleo', ticket_quantity: 1 },
+    { event_timestamp: String(finished.salesEnd + 600), deposit_amount: 700, account_name: '@Draw', ticket_quantity: 1 },
     { event_timestamp: String(finished.salesStart - 1), deposit_amount: 9000 },
     { event_timestamp: String(windows[0].salesEnd - 10), deposit_amount: 2500 }
   ];
   const db = { execute: async sql => sql.includes('guildsync_banking_entries') ? [entries, []] : [[], []] };
   const report = await loadRaffleRevenue(db, { now, periods: 2 });
-  assert.equal(report.raffles[1].gold, 3200, 'markers are removed, the earlier raffle is excluded and the draw-hour deposit is final gold');
+  assert.equal(report.raffles[1].gold, 2500, 'markers are removed, the earlier raffle is excluded and the deposit after the close is not the closing raffle\'s');
+  assert.equal(report.raffles[1].deposits, 3, 'only deposits made before the close belong to the closing raffle');
+  // The raffle opens into its ticket deposits, newest first, with the marker
+  // stripped and the stored ticket count alongside.
+  assert.deepEqual(report.raffles[1].rows.map(row => [row.account, row.gold, row.tickets]),
+    [['@Ana', 1000, 1], ['@Ben', 1000, 3], ['@Cleo', 500, 1]]);
+  assert.equal(report.raffles[0].rows.length, 2, 'the open raffle lists its deposits, including the one made after the close');
   assert.equal(report.raffles[1].inProgress, false, 'a raffle past sales close is final');
-  assert.equal(report.raffles[0].gold, 2500, 'the next raffle does not take the closing raffle\'s late deposits');
-  assert.equal(report.totalGold, 3200, 'the open raffle is not counted in the completed total');
+  assert.equal(report.raffles[0].gold, 3200, 'a deposit made in the hour before the draw is for the next raffle');
+  assert.equal(report.totalGold, 2500, 'the open raffle is not counted in the completed total');
+});
+
+test('raffle revenue counts 50/50 deposits in the same fourteen-day period', async () => {
+  const now = Date.parse('2026-12-02T12:00:00Z') / 1000;
+  const finished = raffleWindows(now, 2)[1];
+  const entries = [
+    { event_timestamp: String(finished.salesEnd - 60), deposit_amount: 1001, account_name: '@Bi', ticket_quantity: 1, transaction_type: 'biweekly' },
+    { event_timestamp: String(finished.salesEnd - 120), deposit_amount: 3003, account_name: '@Monthly', ticket_quantity: 3, transaction_type: 'monthly' },
+    { event_timestamp: String(finished.salesEnd - 180), deposit_amount: 2003, account_name: '@Fifty', ticket_quantity: 2, transaction_type: '50/50' }
+  ];
+  const queries = [];
+  const db = { execute: async (sql, params) => { queries.push({sql, params}); return sql.includes('guildsync_banking_entries') ? [entries, []] : [[], []]; } };
+  const report = await loadRaffleRevenue(db, {now, periods: 2});
+  assert.equal(report.raffles[1].gold, 6000, 'bi-weekly and 50/50 deposits are summed, markers removed');
+  assert.equal(report.raffles[1].deposits, 3);
+  assert.equal(report.totalGold, 6000, 'the completed period total includes both raffles');
+  const query = queries.find(item => item.sql.includes('guildsync_banking_entries'));
+  assert.deepEqual(query.params.slice(0, -1), ['biweekly', 'bi-weekly', 'bi weekly', 'monthly', '50/50', '5050'],
+    'both raffles are part of the read');
 });
 
 test('settings default to the guild workbooks and stay switchable', () => {

@@ -193,6 +193,10 @@ const configurationHelp={
   "section": "Weekly refresh",
   "help": "Time of day in Eastern time for the FFTG refresh, written as 24-hour HH:MM. Daylight saving time is handled automatically. The default is 00:00, which is midnight at the start of the chosen day."
  },
+ "GUILDSYNC_SHEETS_NOTIFY_DEBOUNCE_MINUTES": {
+  "section": "Sheet edit notifications",
+  "help": "How long GuildSync waits after the auction or FFTG workbook reports an edit before reading the changed worksheets. Every further edit restarts the wait, and edits to several worksheets in the same workbook are read together when it expires. 1-1440 minutes; 15 is the default."
+ },
  "GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE": {
   "section": "",
   "help": "Subject used for ESO raffle deposit receipt mail. Use the placeholders below to include purchase or raffle details."
@@ -251,6 +255,7 @@ export const configurationCatalog=[
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME','Auction sheet refresh time (Eastern)','time','00:00'),
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY','FFTG sheet refresh day','select','Monday',{options:['Off','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']}),
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME','FFTG sheet refresh time (Eastern)','time','00:00'),
+ define('backend','Guild fundraising','GUILDSYNC_SHEETS_NOTIFY_DEBOUNCE_MINUTES','Minutes to wait after a sheet edit','number',15,{min:1,max:1440}),
  define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_ENABLED','Enable automatic highlight posts','boolean',false),
  define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_SCHEDULES','Highlight posting schedules','schedules','[]',{cardOptions:HIGHLIGHT_SCHEDULE_CARDS}),
  define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED','Show ranking movement on posted cards','boolean',false),
