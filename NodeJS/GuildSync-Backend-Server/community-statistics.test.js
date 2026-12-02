@@ -47,7 +47,9 @@ test('approved report auth and bot-only write reject unauthorized sockets before
 test('schema persists tracking start independently of first interaction',async()=>{const sql=[];await initializeCommunityStatisticsSchema({query:async q=>sql.push(q)});assert.ok(sql.some(q=>q.includes('INSERT IGNORE')&&q.includes('tracking_since')));});
 test('raffle totals normalize names, remove markers, exclude future entries and bonus tickets',()=>{
  const report=buildCommunityStatistics({now:100,windows:[{type:'biweekly',salesStart:50,salesEnd:110}],banking:[{displayName:'Alice',type:'biweekly',time:60,purchasedTickets:3,totalTickets:9,amount:3001},{displayName:'alice',type:'biweekly',time:70,purchasedTickets:2,amount:2003},{displayName:'Future',type:'biweekly',time:101,purchasedTickets:99,amount:99000},{displayName:'Old',type:'monthly',time:1,purchasedTickets:1,amount:1000}]});
- assert.deepEqual(report.highlights.find(x=>x.id==='tickets-biweekly').rows.map(r=>[r.name,r.value]),[['Alice',5]]);
+ const tickets=report.highlights.find(x=>x.id==='tickets-biweekly');
+ assert.deepEqual(tickets.rows.map(r=>[r.name,r.value]),[['Alice',5]]);
+ assert.equal(tickets.periodKey,'raffle:biweekly:110','a new raffle starts a new movement baseline');
  assert.equal(report.highlights.find(x=>x.id==='raffle-spending').rows[0].value,5000);
 });
 test('valid bot writes deduplicate interaction ID and discard private metadata',async()=>{
@@ -154,21 +156,22 @@ test('activity SQL bounds original event timestamps without deleting history',as
   assert.ok(!calls.some(([sql])=>/DELETE|UPDATE/i.test(sql)));
 });
 
-test('one trader fetch covers the 14-day seller window and the current 50/50 raffle',async()=>{
+test('one trader fetch covers the 30-day item window and the current 50/50 raffle',async()=>{
  const handlers={},calls=[];let time=2000000;
  const socket={on:(e,h)=>handlers[e]=h,guildSyncAuthenticated:true,guildSyncUser:{role:'viewer'}};
  registerCommunityStatisticsSocket(socket,{db:{execute:async(...args)=>{calls.push(args);return args[1]?.[0]==='eso_guild_id'?[[{value:'761817'}]]:[[]];}},loadBanking:async()=>[],now:()=>time});
  let result;await handlers['guildsync:request-community-statistics']({},r=>result=r);
  const query=()=>calls.filter(([sql])=>sql.includes('FROM guildsync_trader_entries')).at(-1);
- // A 50/50 raffle can span four to six weeks, so the fetch reaches back to its start.
- const expectedStart=Math.min(time-14*86400,buyerRaffleWindow(time).salesStart);
+ // A 50/50 raffle can span four to six weeks and the item card looks back 30 days, so
+ // the fetch reaches back to whichever starts first.
+ const expectedStart=Math.min(time-30*86400,buyerRaffleWindow(time).salesStart);
  assert.deepEqual(query()[1].slice(0,2),[expectedStart,time]);
  assert.equal(query()[1].at(-1),'761817','the fetch is scoped to the bound guild');
  assert.ok(query()[1][0]<=buyerRaffleWindow(time).salesStart,'the raffle start is always fetched');
  assert.match(query()[0],/buyer/);
  assert.ok(!calls.some(([sql])=>sql.includes('event_timestamp >=')),'the per-card windows are applied in the builder');
  time+=86400;await handlers['guildsync:request-community-statistics']({},r=>result=r);
- assert.deepEqual(query()[1].slice(0,2),[Math.min(time-14*86400,buyerRaffleWindow(time).salesStart),time]);
+ assert.deepEqual(query()[1].slice(0,2),[Math.min(time-30*86400,buyerRaffleWindow(time).salesStart),time]);
 });
 
 
@@ -188,6 +191,7 @@ test('the bonus card reports current-raffle bonus tickets and participation',()=
  assert.deepEqual(card.rows.map(r=>[r.name,r.value]),[['Bi-Weekly',3]]);
  assert.match(card.rows[0].detail,/2 of 2 buyers earned bonus tickets/);
  assert.equal(card.rows[0].enabled,true);
+ assert.equal(card.periodKey,'raffles:biweekly:30000000');
  const overview=Object.fromEntries(report.overview.map(item=>[item.label,item.value]));
  assert.equal(overview['Bi-Weekly tickets sold (incl. bonus)'],73);
 });
@@ -259,9 +263,10 @@ test('the Discord bot reads the viewer-safe report and never receives gold',asyn
  let result;await handlers['guildsync:request-community-statistics']({timeZone:'America/New_York'},value=>result=value);
  assert.equal(result.ok,true);
  const trader=result.report.highlights.filter(h=>h.id.startsWith('trader-'));
- assert.equal(trader.length,4);
- // The item card is quantity-only; the three gold cards must withhold their amounts.
- const goldCards=trader.filter(h=>h.id!=='trader-items');
+ assert.equal(trader.length,5);
+ // Both item cards are quantity-only; the three gold cards must withhold their amounts.
+ const itemCards=new Set(['trader-items','trader-top-items']);
+ const goldCards=trader.filter(h=>!itemCards.has(h.id));
  assert.equal(goldCards.length,3);
  assert.ok(goldCards.every(h=>h.hideValue===true),'the bot never receives amounts');
  assert.ok(goldCards.every(h=>h.rows.every(row=>!('value' in row))));

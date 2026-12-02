@@ -11,9 +11,18 @@ export function draftSetting(setting,changes){
  const override=!isDefaultValue(setting,value);
  return {value,override,source:override?'Overridden':'Default'};
 }
+const scheduleList=value=>{
+ try{const list=JSON.parse(String(value??'[]'));return Array.isArray(list)?list:[];}catch{return [];}
+};
 export function formatConfigurationValue(setting,value) {
  if(setting.type==='boolean')return value===true || String(value).toLowerCase()==='true'?'Enabled':'Disabled';
  if(setting.type==='select')return ({private_thread:'Private thread (public fallback)',channel:'Channel or thread'})[value] || String(value);
+ if(setting.type==='schedules'){
+  const list=scheduleList(value);
+  if(!list.length)return 'No schedules';
+  const active=list.filter(schedule=>schedule.enabled!==false).length;
+  return `${list.length} schedule${list.length===1?'':'s'}, ${active} enabled`;
+ }
  return value===undefined || value===null || value===''?'Not configured':String(value);
 }
 export function receiptPreview(template,{body=false,values={}}={}){
@@ -61,8 +70,40 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
   ${previews.length?`<label>Preview purchase<select data-config-preview-select>${previews.map((preview,index)=>`<option value="${index}" ${index===previewIndex?'selected':''}>${escape(preview.label)}</option>`).join('')}</select></label>`:''}
   ${previewError?`<p role="status">${escape(previewError)}</p>`:''}
  </div>`;
+ // One row per schedule. The values are held in the same draft/changes map as every
+ // other setting, so Save sends one JSON string and the backend validates it.
+ const scheduleEditor=(setting,draft)=>{
+  const list=scheduleList(draft.value);
+  const options=Array.isArray(setting.cardOptions)?setting.cardOptions:[];
+  const weekdayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const key=escape(setting.key);
+  const row=(schedule,index)=>{
+   const isEnabled=schedule.enabled!==false;
+   const frequency=['daily','weekly','monthly'].includes(schedule.frequency)?schedule.frequency:'weekly';
+   const selectedDays=Array.isArray(schedule.weekdays)?schedule.weekdays:[];
+   return `<div class="configuration-schedule">
+    <div class="configuration-schedule-top">
+     <label>Status<select data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="enabled"><option value="true" ${isEnabled?'selected':''}>Enabled</option><option value="false" ${isEnabled?'':'selected'}>Disabled</option></select></label>
+     <label>Channel ID<input data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="channelId" value="${escape(schedule.channelId||'')}" inputmode="numeric" placeholder="Discord channel ID"></label>
+     <button type="button" class="configuration-schedule-remove" data-schedule-key="${key}" data-schedule-remove="${index}">Remove</button>
+    </div>
+    <div class="configuration-schedule-grid">
+     <label>Card<select data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="card">${options.map(option=>`<option value="${escape(option.id)}" ${option.id===schedule.card?'selected':''}>${escape(option.label)}</option>`).join('')}</select></label>
+     <label>Repeat<select data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="frequency"><option value="daily" ${frequency==='daily'?'selected':''}>Daily</option><option value="weekly" ${frequency==='weekly'?'selected':''}>Weekly</option><option value="monthly" ${frequency==='monthly'?'selected':''}>Monthly</option></select></label>
+     <label>Eastern time<input type="time" data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="time" value="${escape(schedule.time||'18:00')}"></label>
+     ${frequency==='monthly'?`<label>Day of month<input type="number" min="1" max="31" data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-field="dayOfMonth" value="${Number(schedule.dayOfMonth)||1}"></label>`:''}
+    </div>
+    ${frequency==='weekly'?`<fieldset class="configuration-weekdays"><legend>Days (Eastern)</legend>${weekdayNames.map((name,day)=>`<label class="configuration-weekday"><input type="checkbox" data-schedule-key="${key}" data-schedule-index="${index}" data-schedule-weekday="${day}" ${selectedDays.includes(day)?'checked':''}> ${name}</label>`).join('')}</fieldset>`:''}
+   </div>`;
+  };
+  return `<div class="configuration-schedules" id="config-${key}" role="group" aria-describedby="config-help-${key}">
+   ${list.length?list.map(row).join(''):'<p class="configuration-schedules-empty">No schedules. Add one to post a card or the entire listing automatically.</p>'}
+   <button type="button" class="configuration-schedule-add" data-schedule-add="${key}">Add schedule</button>
+  </div>`;
+ };
  const input=(setting,draft)=>{
   if(!canEdit())return `<output class="configuration-readonly-value" id="config-${escape(setting.key)}" aria-describedby="config-help-${escape(setting.key)}">${escape(formatConfigurationValue(setting,draft.value))}</output>`;
+  if(setting.type==='schedules')return scheduleEditor(setting,draft);
   const attrs=`data-config-value="${escape(setting.key)}" id="config-${escape(setting.key)}" aria-describedby="config-help-${escape(setting.key)}" `;
   if(setting.type==='boolean' || setting.type==='select') {
    const options=setting.type==='boolean'?['true','false']:setting.options;
@@ -147,6 +188,55 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    const key=element.dataset.configValue;const setting=configuration.settings.find(s=>s.key===key);changes[key]=isDefaultValue(setting,element.value)?null:element.value;
    const source=document.querySelector(`[data-config-source="${key}"]`);if(source)source.textContent=draftSetting(setting,changes).source;
    const preview=document.querySelector(`[data-config-preview="${key}"]`);if(preview)preview.textContent=receiptPreview(element.value,{body:key.endsWith('BODY_TEMPLATE'),values:previewValues()});
+  });
+  const scheduleSetting=key=>configuration?.settings.find(setting=>setting.key===key);
+  const scheduleRows=setting=>scheduleList(draftSetting(setting,changes).value);
+  const commitSchedules=(setting,list)=>{
+   // Keep an explicit empty list; null would restore a non-empty .env default.
+   changes[setting.key]=JSON.stringify(list);
+   const source=document.querySelector(`[data-config-source="${setting.key}"]`);
+   if(source)source.textContent=draftSetting(setting,changes).source;
+  };
+  const editSchedule=(element,refresh)=>{
+   if(!canEdit())return;
+   const setting=scheduleSetting(element.dataset.scheduleKey);if(!setting)return;
+   const index=Number(element.dataset.scheduleIndex);const list=scheduleRows(setting);const row=list[index];if(!row)return;
+   if(element.dataset.scheduleField){
+    const field=element.dataset.scheduleField;
+    let value=element.type==='checkbox'?element.checked:element.value;
+    if(field==='enabled')value=element.value==='true';
+    if(field==='channelId')value=String(value).replace(/\D/g,'');
+    if(field==='dayOfMonth')value=Math.min(31,Math.max(1,Number(value)||1));
+    const next={...row,[field]:value};
+    if(field==='frequency'){
+     if(value==='weekly'&&(!Array.isArray(next.weekdays)||!next.weekdays.length))next.weekdays=[1];
+     if(value==='monthly'&&!Number.isInteger(Number(next.dayOfMonth)))next.dayOfMonth=1;
+    }
+    list[index]=next;
+   } else {
+    const day=Number(element.dataset.scheduleWeekday);const days=new Set(Array.isArray(row.weekdays)?row.weekdays:[]);
+    if(element.checked)days.add(day);else days.delete(day);
+    list[index]={...row,weekdays:[...days].sort((a,b)=>a-b)};
+   }
+   commitSchedules(setting,list);
+   if(refresh)rerender();
+  };
+  for(const element of document.querySelectorAll('[data-schedule-field],[data-schedule-weekday]')){
+   const refresh=element.dataset.scheduleWeekday!==undefined||element.dataset.scheduleField==='frequency';
+   element.addEventListener(element.type==='text'||element.type==='number'||element.type==='time'?'input':'change',()=>editSchedule(element,refresh));
+  }
+  for(const button of document.querySelectorAll('[data-schedule-add]'))button.addEventListener('click',()=>{
+   if(!canEdit())return;
+   const setting=scheduleSetting(button.dataset.scheduleAdd);if(!setting)return;
+   const list=scheduleRows(setting);const suffix=globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`;
+   list.push({id:suffix.toLowerCase(),enabled:true,channelId:'',card:'all',frequency:'weekly',time:'18:00',weekdays:[1]});
+   commitSchedules(setting,list);rerender();
+  });
+  for(const button of document.querySelectorAll('[data-schedule-remove]'))button.addEventListener('click',()=>{
+   if(!canEdit())return;
+   const setting=scheduleSetting(button.dataset.scheduleKey);if(!setting)return;
+   const list=scheduleRows(setting);list.splice(Number(button.dataset.scheduleRemove),1);
+   commitSchedules(setting,list);rerender();
   });
   for(const element of document.querySelectorAll('[data-config-default]'))element.addEventListener('click',()=>{if(!canEdit())return;changes[element.dataset.configDefault]=null;rerender();});
   const save=async()=>{

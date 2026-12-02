@@ -98,6 +98,25 @@ test('read-only configuration shows effective values and defaults without editin
  const html=panel.render();assert.match(html,/Read-only/);assert.match(html,/configuration-readonly-value[^>]*>36<\/output>/);assert.match(html,/<output>24<\/output>/);assert.match(html,/Refresh configuration/);assert.doesNotMatch(html,/data-config-default=|data-config-value=|type="submit"/);
 });
 
+test('schedule settings render channel, card, repeat and Eastern controls',async t=>{
+ const original=globalThis.document;t.after(()=>globalThis.document=original);
+ globalThis.document={getElementById:()=>null,querySelectorAll:()=>[]};
+ const setting={key:'GUILDSYNC_HIGHLIGHTS_SCHEDULES',group:'Community highlights',label:'Highlight posting schedules',type:'schedules',value:JSON.stringify([{id:'a1',enabled:true,channelId:'123456789012345678',card:'trader-top-items',frequency:'weekly',time:'18:00',weekdays:[1,3]}]),defaultValue:'[]',help:'Per-channel posting times for automatic highlights.',cardOptions:[{id:'all',label:'Entire listing'},{id:'trader-top-items',label:'Hot Cargo: best-selling items'}]};
+ const panel=createConfigurationPanel({canEdit:()=>true});let ready;const loaded=new Promise(resolve=>ready=resolve);
+ panel.wire({request:async()=>({ok:true,configuration:{revision:1,botDefaultsReported:true,settings:[setting]}}),rerender:ready});
+ await loaded;const html=panel.render();
+ assert.match(html,/data-schedule-add="GUILDSYNC_HIGHLIGHTS_SCHEDULES"/);
+ assert.match(html,/Discord channel ID/);assert.match(html,/Hot Cargo: best-selling items/);
+ assert.match(html,/type="time"/);assert.match(html,/value="18:00"/);
+ assert.match(html,/data-schedule-weekday="1" checked/);assert.match(html,/data-schedule-weekday="3" checked/);
+ assert.match(html,/id="config-GUILDSYNC_HIGHLIGHTS_SCHEDULES"/);
+});
+
+test('schedule values summarize without exposing raw JSON',()=>{
+ assert.equal(formatConfigurationValue({type:'schedules'},'[]'),'No schedules');
+ assert.equal(formatConfigurationValue({type:'schedules'},JSON.stringify([{enabled:true},{enabled:false}])),'2 schedules, 1 enabled');
+});
+
 test('a real purchase preview replaces the canned example numbers',()=>{
  const values={ticket_quantity:'7',bonus_percent:'10',bonus_bonus:'',bonus_tickets:'0',total_tickets:'7',
   bonus_block:'Early Purchase Bonus: 10% for buying before September 22, 2026 at 7:00 PM ET.'};

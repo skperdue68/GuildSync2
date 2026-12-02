@@ -1,5 +1,24 @@
 import {DEFAULT_MEMBERSHIP_DM} from './membership-dm-config.js';
 import {COMMUNITY_HIGHLIGHT_IDS} from './community-statistics.js';
+// The cards the Discord bot can post, with the labels shown in the schedule editor.
+// Membership and tenure cards stay panel-only, so they are deliberately absent.
+export const HIGHLIGHT_SCHEDULE_CARDS=[
+ {id:'all',label:'Entire listing'},
+ {id:'overview',label:'Overview: member counts'},
+ {id:'discord-busiest',label:'Busiest Discord Users'},
+ {id:'discord-posts',label:'Most Discord Posts'},
+ {id:'discord-reactions',label:'Most Discord Reactions Given'},
+ {id:'tickets-biweekly',label:'Bi-Weekly ticket purchasers'},
+ {id:'tickets-monthly',label:'50/50 ticket purchasers'},
+ {id:'raffle-bonus',label:'Bonus tickets awarded'},
+ {id:'raffle-spending',label:'Raffle spending, last 90 days'},
+ {id:'trader-sales',label:'Market Moguls: trader gold earned'},
+ {id:'trader-items',label:'Pack Mules: items sold'},
+ {id:'trader-top-items',label:'Hot Cargo: best-selling items'},
+ {id:'trader-member-buyers',label:'Guild Regulars: members buying'},
+ {id:'trader-visitor-buyers',label:'Window Shoppers: visitors buying'}
+];
+const HIGHLIGHT_SCHEDULE_CARD_IDS=new Set(HIGHLIGHT_SCHEDULE_CARDS.map(card=>card.id));
 // Only these operational settings may be displayed or overridden. Never accept arbitrary env keys.
 const configurationHelp={
  "GUILDSYNC_MEMBERSHIP_DM_ENABLED": {section:"Sending",help:"Allows an officer to start or resume the alphabetical Discord membership DM campaign. Turning this on alone does not start a campaign. Pause it with /membership-dm pause; one DM already in flight may finish."},
@@ -128,7 +147,7 @@ const configurationHelp={
  },
  "GUILDSYNC_COMMUNITY_TRADER_TOP_LIMIT": {
   "section": "",
-  "help": "Members listed on each guild trader card, from 1 to 25. The default is the top 5. Other highlights keep their own size."
+  "help": "Entries listed on each guild trader card, from 1 to 25. Members are listed on the seller and buyer cards; Hot Cargo lists items. The default is the top 5. Other highlights keep their own size."
  },
  "GUILDSYNC_COMMUNITY_TRADER_GOLD_VISIBILITY": {
   "section": "",
@@ -136,7 +155,19 @@ const configurationHelp={
  },
  "GUILDSYNC_COMMUNITY_HIDDEN_HIGHLIGHTS": {
   "section": "",
-  "help": "Card ids to remove from Community Highlights, comma separated, for example trader-visitor-buyers,guild-joins. Blank shows every card. Valid ids: guild-joins, discord-joins, longest-member, newest-member, discord-busiest, discord-posts, discord-reactions, tickets-biweekly, tickets-monthly, raffle-bonus, raffle-spending, trader-sales, trader-items, trader-member-buyers, trader-visitor-buyers."
+  "help": "Card ids to remove from Community Highlights, comma separated, for example trader-visitor-buyers,guild-joins. Blank shows every card. Valid ids: guild-joins, discord-joins, longest-member, newest-member, discord-busiest, discord-posts, discord-reactions, tickets-biweekly, tickets-monthly, raffle-bonus, raffle-spending, trader-sales, trader-items, trader-top-items, trader-member-buyers, trader-visitor-buyers."
+ },
+ "GUILDSYNC_HIGHLIGHTS_ENABLED": {
+  "section": "Scheduling",
+  "help": "Master switch for automatic public highlight posts. Nothing is posted on its own unless this is on and an enabled schedule below is due. Manual /highlights is unaffected. Defaults off."
+ },
+ "GUILDSYNC_HIGHLIGHTS_SCHEDULES": {
+  "section": "Scheduling",
+  "help": "Per-channel posting times. Each row picks a channel, one card or the entire listing, and a daily, weekly or monthly time in Eastern Time (EST/EDT). A new, edited or newly enabled schedule starts with its next occurrence; leave empty for no automatic posts."
+ },
+ "GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED": {
+  "section": "Movement",
+  "help": "Adds NEW, up and down markers to ranked cards, comparing each card with the last time it was posted publicly in that channel. The card also shows the Eastern date and time the comparison starts from. First posts and new raffle periods establish a fresh baseline."
  },
  "GUILDSYNC_COMMUNITY_BUYER_RAFFLE_LINGER_HOURS": {
   "section": "",
@@ -212,7 +243,7 @@ export const configurationCatalog=[
  define('backend','Spreadsheet automation','GUILDSYNC_GOOGLE_SHEETS_ROLLOVER_DELAY_HOURS','Rollover delay (hours)','number',4,{min:0,max:8760}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_BUYER_RAFFLE_LINGER_HOURS','Keep a closed 50/50 raffle on the buyer cards (hours)','number',1,{min:0,max:168}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_WINDOW','Trader card time base','select','raffle',{options:['raffle','14 days']}),
- define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_TOP_LIMIT','Members listed per trader card','number',5,{min:1,max:25}),
+ define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_TOP_LIMIT','Entries listed per trader card','number',5,{min:1,max:25}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_GOLD_VISIBILITY','Who sees trader gold','select','user',{options:['user','admin','never']}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_HIDDEN_HIGHLIGHTS','Hidden highlight cards (ids, comma separated)','cards',''),
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_ENABLED','Enable the auction and FFTG report','boolean',true),
@@ -220,6 +251,9 @@ export const configurationCatalog=[
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME','Auction sheet refresh time (Eastern)','time','00:00'),
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY','FFTG sheet refresh day','select','Monday',{options:['Off','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']}),
  define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME','FFTG sheet refresh time (Eastern)','time','00:00'),
+ define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_ENABLED','Enable automatic highlight posts','boolean',false),
+ define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_SCHEDULES','Highlight posting schedules','schedules','[]',{cardOptions:HIGHLIGHT_SCHEDULE_CARDS}),
+ define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED','Show ranking movement on posted cards','boolean',false),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED','Send the early-purchase nudge','boolean',true),
 define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE','Receipt subject','template','Raffle ticket deposit received',{maxLength:200,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']}),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BODY_TEMPLATE','Receipt body','template','Hi {recipient},\n\nThank you for supporting Alphabet Mafia!\n\nWe received your guild bank deposit of {amount} gold.\nTicket Credit Earned: {ticket_quantity}\n{bonus_note_block}\nTransaction ID: {event_id}\n\n-- Alphabet Mafia',{maxLength:10000,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']})
@@ -230,6 +264,58 @@ function typed(item,value){
  if(item.type==='boolean'){if(value===true||typeof value==='string'&&value.trim().toLowerCase()==='true')return true;if(value===false||typeof value==='string'&&value.trim().toLowerCase()==='false')return false;throw Error(item.label+' must be true or false.');}
  if(item.type==='number'){const n=Number(value);if(String(value).trim()===''||!Number.isFinite(n)||n<item.min||n>item.max || (item.key.endsWith('DELAY_HOURS')&&!Number.isSafeInteger(n*3600)))throw Error(item.label+' is outside its allowed range.');if(item.key.endsWith('THRESHOLD')&&!Number.isSafeInteger(n))throw Error(item.label+' must be a whole number.');
  if(item.key.endsWith('_SECONDS')&&!Number.isSafeInteger(n))throw Error(item.label+' must be whole seconds.');return n;}
+ if(item.type==='schedules'){
+  const raw=typeof value==='string'?value:JSON.stringify(value??[]);
+  let list;try{list=JSON.parse(raw||'[]');}catch{throw Error(item.label+' must contain valid schedule data.');}
+  if(!Array.isArray(list))throw Error(item.label+' must contain a list of schedules.');
+  if(list.length>50)throw Error(item.label+' can hold at most 50 schedules.');
+  const ids=new Set(),identities=new Set(),clean=list.map(entry=>{
+   if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error(item.label+' has an invalid schedule row.');
+   const id=String(entry.id||'').trim();
+   if(!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id))throw Error(item.label+' has an invalid schedule id.');
+   if(ids.has(id))throw Error(item.label+' has a duplicate schedule id.');
+   ids.add(id);
+   const channelId=String(entry.channelId||'').trim();
+   if(!/^[1-9]\d{0,31}$/.test(channelId))throw Error(item.label+' needs a Discord channel ID on every row.');
+   const card=String(entry.card||'').trim().toLowerCase();
+   if(!HIGHLIGHT_SCHEDULE_CARD_IDS.has(card))throw Error(item.label+' has an unknown card on a row.');
+   const frequency=['daily','weekly','monthly'].includes(entry.frequency)?entry.frequency:null;
+   if(!frequency)throw Error(item.label+' needs a daily, weekly or monthly frequency on every row.');
+   const time=String(entry.time||'').trim();
+   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error(item.label+' needs a 24-hour Eastern time on every row.');
+   const enabled=!(entry.enabled===false||String(entry.enabled??'').trim().toLowerCase()==='false');
+   const schedule={id,enabled,channelId,card,frequency,time};
+   if(frequency==='weekly'){
+    const weekdays=[...new Set((Array.isArray(entry.weekdays)?entry.weekdays:[]).map(Number))].sort((a,b)=>a-b);
+    if(!weekdays.length||weekdays.some(day=>!Number.isInteger(day)||day<0||day>6))throw Error(item.label+' needs one or more weekdays for a weekly row.');
+    schedule.weekdays=weekdays;
+   }
+   if(frequency==='monthly'){
+    const dayOfMonth=Number(entry.dayOfMonth);
+    if(!Number.isInteger(dayOfMonth)||dayOfMonth<1||dayOfMonth>31)throw Error(item.label+' needs a day of the month for a monthly row.');
+    schedule.dayOfMonth=dayOfMonth;
+   }
+   const identity=JSON.stringify([channelId,card,frequency,time,schedule.weekdays||[],schedule.dayOfMonth||null]);
+   if(identities.has(identity))throw Error(item.label+' has two schedules for the same channel, card and time.');
+   identities.add(identity);
+   return schedule;
+  });
+  // Two different rows can still fire the same card at the same moment: all plus
+  // one card, daily plus weekly, or weekly ranges that share a weekday. Reject the
+  // overlap here so the scheduler cannot post that card twice in one minute.
+  const cardsOverlap=(a,b)=>a.card==='all'||b.card==='all'||a.card===b.card;
+  const schedulesOverlap=(a,b)=>{
+   if(a.channelId!==b.channelId||a.time!==b.time||!cardsOverlap(a,b))return false;
+   if(a.frequency==='daily'||b.frequency==='daily')return true;
+   if(a.frequency==='weekly'&&b.frequency==='weekly')return a.weekdays.some(day=>b.weekdays.includes(day));
+   if(a.frequency==='monthly'&&b.frequency==='monthly')return a.dayOfMonth===b.dayOfMonth;
+   return true;
+  };
+  for(let i=0;i<clean.length;i++)for(let j=i+1;j<clean.length;j++){
+   if(schedulesOverlap(clean[i],clean[j]))throw Error(item.label+' has schedules that would post the same card at the same time.');
+  }
+  return JSON.stringify(clean);
+ }
  if(typeof value!=='string')throw Error(item.label+' must be text.');
  const text=item.type==='template'?value:value.trim();
  if(text.length>(item.maxLength || 2000))throw Error(item.label+' is too long.');

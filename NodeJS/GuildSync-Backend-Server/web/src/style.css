@@ -7968,3 +7968,17 @@ body {
   height: 15px;
   display: block;
 }
+
+/* Automatic highlight schedule editor. */
+.configuration-schedules { display:flex; flex-direction:column; gap:10px; }
+.configuration-schedules-empty { margin:0; color:#d3deed; }
+.configuration-schedule { display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid #42536d; border-radius:8px; background:#18212e; }
+.configuration-schedule-top,.configuration-schedule-grid { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+.configuration-schedule-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+.configuration-schedule label { display:flex; flex-direction:column; gap:3px; min-width:0; color:#d3deed; font-size:12px; }
+.configuration-schedule input:not([type="checkbox"]),.configuration-schedule select { width:100%; box-sizing:border-box; padding:8px; background:#202d40; color:#f3f5fa; border:1px solid #64748b; border-radius:5px; }
+.configuration-schedule-remove,.configuration-schedule-add { align-self:flex-start; }
+.configuration-weekdays { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; border:0; }
+.configuration-weekdays legend { color:#d3deed; font-size:12px; padding:0; }
+/* Two classes so the weekday chips beat the column layout of .configuration-schedule label. */
+.configuration-schedule .configuration-weekday { flex-direction:row; align-items:center; gap:4px; }

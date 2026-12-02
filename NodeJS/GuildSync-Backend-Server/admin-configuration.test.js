@@ -142,6 +142,54 @@ test('community highlight settings are live backend settings with guarded values
  await assert.rejects(fresh.save({revision:0,changes:{GUILDSYNC_COMMUNITY_TRADER_WINDOW:'weekly'}}),/Invalid/);
 });
 
+test('highlight schedules are admin-owned bot settings with validated Eastern rows',async()=>{
+ const service=createConfigurationService(memoryDB(),{env:{}});await service.initialize();
+ const item=key=>configurationCatalog.find(setting=>setting.key===key);
+ assert.equal(item('GUILDSYNC_HIGHLIGHTS_ENABLED').owner,'bot');
+ assert.equal(item('GUILDSYNC_HIGHLIGHTS_ENABLED').defaultValue,false);
+ assert.equal(item('GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED').defaultValue,false);
+ const schedules=item('GUILDSYNC_HIGHLIGHTS_SCHEDULES');
+ assert.equal(schedules.type,'schedules');assert.equal(schedules.defaultValue,'[]');
+ assert.ok(schedules.cardOptions.some(card=>card.id==='trader-top-items'));
+ assert.ok(schedules.cardOptions.some(card=>card.id==='all'));
+ const weekly={id:'monday-traders',enabled:true,channelId:'123456789012345678',card:'trader-top-items',frequency:'weekly',time:'18:00',weekdays:[1,3,1]};
+ let view=await service.save({revision:0,changes:{GUILDSYNC_HIGHLIGHTS_SCHEDULES:JSON.stringify([weekly])}});
+ assert.deepEqual(JSON.parse(view.settings.find(setting=>setting.key==='GUILDSYNC_HIGHLIGHTS_SCHEDULES').value),[{...weekly,weekdays:[1,3]}]);
+ assert.equal(JSON.parse((await service.botConfiguration()).overrides.GUILDSYNC_HIGHLIGHTS_SCHEDULES)[0].id,'monday-traders');
+ const reject=async changes=>assert.rejects(service.save({revision:service.view().revision,changes:{GUILDSYNC_HIGHLIGHTS_SCHEDULES:JSON.stringify(changes)}}),/schedules|schedule|channel|weekday|time|month|card|list/);
+ await reject('not a list');
+ await reject([{...weekly,time:'25:00'}]);
+ await reject([{...weekly,channelId:'abc'}]);
+ await reject([{...weekly,card:'not-a-card'}]);
+ await reject([{...weekly,weekdays:[]}]);
+ await reject([{...weekly,id:'duplicate'},{...weekly,id:'duplicate'}]);
+ await reject([{...weekly,id:'same-slot-a'},{...weekly,id:'same-slot-b'}]);
+ await reject([{...weekly,id:'monthly-1',frequency:'monthly',weekdays:undefined,dayOfMonth:32}]);
+ // Different rows that would still land on the same card and minute are rejected.
+ await reject([{...weekly,id:'all-1',card:'all'},{...weekly,id:'posts-1',card:'discord-posts'}]);
+ await reject([{...weekly,id:'daily-a',frequency:'daily'},{...weekly,id:'weekly-a',weekdays:[1]}]);
+ await reject([{...weekly,id:'monday-a',weekdays:[1]},{...weekly,id:'monday-b',weekdays:[1,3]}]);
+ // Different cards, or weekly rows on different days, may share a time.
+ const allowed=await service.save({revision:service.view().revision,changes:{GUILDSYNC_HIGHLIGHTS_SCHEDULES:JSON.stringify([
+  {...weekly,id:'monday-a',weekdays:[1]}, {...weekly,id:'friday-a',weekdays:[5]},
+  {...weekly,id:'posts-a',card:'discord-posts'}, {...weekly,id:'reactions-a',card:'discord-reactions'}
+ ])}});
+ assert.equal(JSON.parse(allowed.settings.find(setting=>setting.key==='GUILDSYNC_HIGHLIGHTS_SCHEDULES').value).length,4);
+ // A string false from the environment or API is still off.
+ const off=await service.save({revision:service.view().revision,changes:{GUILDSYNC_HIGHLIGHTS_SCHEDULES:JSON.stringify([{...weekly,enabled:'false'}])}});
+ assert.equal(JSON.parse(off.settings.find(setting=>setting.key==='GUILDSYNC_HIGHLIGHTS_SCHEDULES').value)[0].enabled,false);
+ // Daily and monthly rows drop fields that do not apply to them.
+ view=await service.save({revision:service.view().revision,changes:{GUILDSYNC_HIGHLIGHTS_SCHEDULES:JSON.stringify([
+     {...weekly,id:'daily-1',frequency:'daily',weekdays:[1]},
+   {...weekly,id:'monthly-1',frequency:'monthly',time:'19:00',weekdays:undefined,dayOfMonth:1}
+  ])}});
+ const saved=JSON.parse(view.settings.find(setting=>setting.key==='GUILDSYNC_HIGHLIGHTS_SCHEDULES').value);
+ assert.deepEqual(saved.map(row=>Object.keys(row)),[
+  ['id','enabled','channelId','card','frequency','time'],
+  ['id','enabled','channelId','card','frequency','time','dayOfMonth']
+ ]);
+});
+
 test('membership DM pacing is a live backend setting with a valid window',async()=>{
  const env={};const service=createConfigurationService(memoryDB(),{env});await service.initialize();
  const min=configurationCatalog.find(item=>item.key==='GUILDSYNC_MEMBERSHIP_DM_MIN_SECONDS');
