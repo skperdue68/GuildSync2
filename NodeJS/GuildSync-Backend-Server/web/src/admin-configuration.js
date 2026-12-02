@@ -60,7 +60,7 @@ function optionLabel(setting,value) {
  return formatConfigurationValue(setting,value)+(hasTwoOptions(setting) && isDefaultValue(setting,value)?' (Default)':'');
 }
 export function createConfigurationPanel({canEdit=()=>false}={}){
- let configuration=null,changes={},loading=false,message='',saving=false;
+ let configuration=null,changes={},loading=false,message='',saving=false,openGroups=new Set();
  // Real receipts for the preview: recent purchases rendered by the backend with the
  // current bonus policy, so the example shows actual tickets, dates and bonuses.
  let previews=[],previewIndex=0,previewError='',previewLoading=false;
@@ -110,7 +110,8 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    return `<select ${attrs}>${options.map(value=>`<option value="${escape(value)}" ${String(value)===String(draft.value)?'selected':''}>${escape(optionLabel(setting,value))}</option>`).join('')}</select>`;
   }
   if(setting.type==='template')return `<textarea ${attrs} rows="${setting.key.includes('BODY')?9:3}" maxlength="${setting.maxLength}">${escape(draft.value)}</textarea>`;
-  return `<input ${attrs} type="${setting.type==='number'?'number':'text'}" ${setting.type==='number'?`min="${setting.min}" max="${setting.max}" step="any"`:''} value="${escape(draft.value)}" placeholder="Not configured">`;
+  const inputType=setting.type==='number'?'number':setting.type==='time'?'time':'text';
+  return `<input ${attrs} type="${inputType}" ${setting.type==='number'?`min="${setting.min}" max="${setting.max}" step="any"`:''} value="${escape(draft.value)}" placeholder="Not configured">`;
  };
  const render=()=>{
   const editable=canEdit();
@@ -126,7 +127,10 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
     ${groups.map((group,groupIndex)=>{
      const settings=configuration.settings.filter(setting=>setting.group===group);
      const sections=[...new Set(settings.map(setting=>setting.section || ''))];
-     return `<fieldset class="configuration-group" ${saving?'disabled':''}><legend>${escape(group)}</legend>
+     const open=openGroups.has(group);
+     return `<details class="configuration-group" data-config-group="${escape(group)}"${open?' open':''}>
+      <summary>${escape(group)}<small class="configuration-group-count">${settings.length} ${settings.length===1?'setting':'settings'}</small></summary>
+      <div class="configuration-group-body">
       ${group==='Receipt messages'&&editable?previewControls():''}
       ${sections.map((section,index)=>`<section class="configuration-subgroup" ${section?`aria-labelledby="config-section-${groupIndex}-${index}"`:''}>
        ${section?`<h4 id="config-section-${groupIndex}-${index}">${escape(section)}</h4>`:''}
@@ -149,7 +153,7 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
        <button type="button" data-config-save="${escape(group)}" ${saving?'disabled':''}>${saving?'Saving...':'Save configuration'}</button>
        <button type="button" data-config-reload="${escape(group)}" ${saving?'disabled':''}>Discard edits and reload</button>
       </div>`:''}
-     </fieldset>`;
+     </div></details>`;
     }).join('')}
     <div class="configuration-actions">${editable?`<button type="submit" ${saving?'disabled':''}>${saving?'Saving...':'Save Configuration'}</button>`:''}<button type="button" id="reloadAdminConfiguration" ${saving?'disabled':''}>${editable?'Discard edits and reload':'Refresh configuration'}</button></div>
    </form>`}
@@ -159,6 +163,11 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
   const load=async()=>{if(loading)return;loading=true;message='';try{const response=await request('guildsync:request-admin-configuration',{});if(!response?.ok)throw Error(response?.message || 'Could not load configuration.');configuration=response.configuration;changes={};}catch(error){message=error.message;}finally{loading=false;rerender();}};
   if(!configuration&&!loading&&!message)void load();
   document.getElementById('reloadAdminConfiguration')?.addEventListener('click',()=>void load());
+  // A redraw replaces the groups, so the browser's open state is mirrored here;
+  // every later render restores it and the section being worked on stays open.
+  for(const group of document.querySelectorAll?.('details[data-config-group]')||[])group.addEventListener('toggle',()=>{
+   if(group.open)openGroups.add(group.dataset.configGroup);else openGroups.delete(group.dataset.configGroup);
+  });
   if(!canEdit())return;
   const loadPreviews=async()=>{
    if(previewLoading)return;previewLoading=true;previewError='';rerender();
@@ -250,5 +259,5 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    event.preventDefault();await save();
   });
  };
- return {render,wire,clear(){configuration=null;changes={};message='';previews=[];previewIndex=0;previewError='';previewLoading=false;}};
+ return {render,wire,clear(){configuration=null;changes={};message='';previews=[];previewIndex=0;previewError='';previewLoading=false;openGroups=new Set();}};
 }

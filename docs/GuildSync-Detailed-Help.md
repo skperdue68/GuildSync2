@@ -308,6 +308,15 @@ Core login requires an allowed GuildSync user record. The application's admin ro
 | `GUILDSYNC_GOOGLE_SHEETS_ROLLOVER_DELAY_HOURS` | Optional; `4` | Delay from cutoff; nonnegative hours resolving to whole seconds. Saved hold deadlines do not change mid-hold. |
 | `GUILDSYNC_GOOGLE_ARCHIVE_WEB_APP_URL` | Conditional for archive/historical load/update | Existing Apps Script deployment URL ending `/exec`, not `/dev`. |
 | `GUILDSYNC_GOOGLE_ARCHIVE_SECRET` | Conditional; secret | Must match Apps Script `ARCHIVE_SECRET`. |
+| `GUILDSYNC_FUNDRAISING_ENABLED` | Optional; `true` | Reads the auction and Fishing For The Guild workbooks for the Reports page. Public link-shared workbooks need no service account. |
+| `GUILDSYNC_FUNDRAISING_AUCTION_SHEET_ID` | Optional; this guild's auction workbook | Workbook ID of the auction totals and per-auction tabs. |
+| `GUILDSYNC_FUNDRAISING_FFTG_SHEET_ID` | Optional; this guild's FFTG workbook | Workbook ID of the FFTG totals and per-event tabs. |
+| `GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY` | Optional; `Monday` | Weekday the auction workbook is read, or `Off` for on-demand only. Live override. |
+| `GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME` | Optional; `00:00` | Auction refresh time in Eastern time (24-hour `HH:MM`). Live override. |
+| `GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY` | Optional; `Monday` | Weekday the FFTG workbook is read, or `Off` for on-demand only. Live override. |
+| `GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME` | Optional; `00:00` | FFTG refresh time in Eastern time (24-hour `HH:MM`). Live override. |
+
+Guild fundraising refresh slots are edited in Administrator Configuration under **Guild fundraising**; admins can also refresh both workbooks on demand from the Guild Fundraising section of Reports. See [guild fundraising](GuildSync-Guild-Fundraising.md).
 
 Share working/created files with the service account as Editor, including protected managed cells. Apps Script runs as the owner, uses the advanced Drive v3 service, and needs Script Properties **`SOURCE_SPREADSHEET_ID`**, **`ARCHIVE_FOLDER_ID`**, **`ARCHIVE_SECRET`**. These are Script Properties, not `.env` variables. Owner deployment must be callable by the backend without browser sign-in. Folder permissions affect archive access.
 

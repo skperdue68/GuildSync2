@@ -16,6 +16,22 @@ test('purchase announcement switch is grouped, defaults off, and restores config
  assert.equal(service.view().settings.find(item=>item.key===key).value,true);
 });
 
+test('guild fundraising refresh day and time are administrator settings',async()=>{
+ for(const key of ['GUILDSYNC_FUNDRAISING_ENABLED','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME']){
+  const item=configurationCatalog.find(setting=>setting.key===key);
+  assert.ok(item,key);assert.equal(item.owner,'backend');assert.equal(item.group,'Guild fundraising');
+ }
+ const day=configurationCatalog.find(setting=>setting.key==='GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY');
+ assert.equal(day.type,'select');assert.equal(day.defaultValue,'Monday');assert.ok(day.options.includes('Off'));assert.ok(day.options.includes('Sunday'));
+ const time=configurationCatalog.find(setting=>setting.key==='GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME');
+ assert.equal(time.type,'time');assert.equal(time.defaultValue,'00:00');
+ const env={};const service=createConfigurationService(memoryDB(),{env});await service.initialize();
+ await service.save({revision:0,changes:{GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY:'Off',GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME:'21:30'}});
+ assert.equal(env.GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME,'21:30','a saved slot reaches the scheduler without a restart');
+ await assert.rejects(service.save({revision:1,changes:{GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME:'25:00'}}),/24-hour/);
+ await assert.rejects(service.save({revision:1,changes:{GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY:'Funday'}}),/Invalid/);
+});
+
 test('the buyer-card raffle linger is a backend administrator setting defaulting to one hour',async()=>{
  const key='GUILDSYNC_COMMUNITY_BUYER_RAFFLE_LINGER_HOURS';
  const item=configurationCatalog.find(setting=>setting.key===key);
