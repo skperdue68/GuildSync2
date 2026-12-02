@@ -1,0 +1,68 @@
+# Centralized logging: backend and Discord bot
+
+This stage adds logging infrastructure to `feature/system-health-and-logging`. The System Health dashboard, administrator log viewer, and desktop/browser log collection remain later stages of the approved overall design.
+
+## Behavior
+
+Existing `Log(message)` calls remain valid and default to INFO. Both original import locations remain supported: the backend entrypoint exports Log, and the bot's `src/helper.js` exports Log. New explicit methods are `Log.trace`, `Log.debug`, `Log.info`, `Log.warn`, `Log.error`, and `Log.fatal`. Pass an Error and/or metadata as additional arguments, for example `Log.error('Upload failed.', error, {correlationId: requestId})`; do not stringify the Error or pass a credential/session ID as the correlation ID.
+
+Messages, Error stacks/causes, multiline text and structured metadata are retained within size limits. Legacy service prefixes remain in console output, with a host-local timestamp as before. Runtime console log/info/warn/error/debug/trace calls are captured once using saved original console methods; the logger's own console writes do not pass through the capture bridge again. Clear failures/warnings in the entrypoints are explicitly classified; unrelated legacy messages remain INFO. Discord client warn/error/debug events are connected to these levels. DEBUG and TRACE are opt-in through the minimum level.
+
+Every stored event carries a UUID, UTC occurrence timestamp, server UTC receipt timestamp, severity, service, process instance ID, hostname, message, and optional metadata/error stack/correlation ID/packaged version. Services are `backend` and `discord-bot`. The receiver binds bot submissions to the bot service regardless of the source name in the payload. Instance IDs and original event IDs remain stable during retry/replay, including after restarting from fallback files.
+
+`formatSystemLogTimestamp(timestamp, locale, timeZone)` is provided/tested for local-time rendering. Omit timeZone to use the administrator browser's local zone when the later viewer is implemented. This stage does not yet display central logs in the Admin interface.
+
+## Storage and delivery
+
+The backend lazily initializes `guildsync_system_logs` using the existing additive CREATE IF NOT EXISTS convention. The matching SQL reference is `NodeJS/GuildSync-Backend-Server/migrations/20261202_system_logs.sql`. No manual SQL application is required for a normal service startup with the existing schema privileges. If diagnostics schema setup fails, normal business processing continues and logs fall back locally.
+
+Central writes use a dedicated two-connection MariaDB pool with a two-request wait queue, acquisition/query deadlines and release/destroy cleanup. The application data pool is unchanged. Inserts are parameterized batches, never one awaited insert per Log call. Unique `(service, instance_id, event_id)` prevents repeated insertion after a lost acknowledgment or replay. Time, service/time, severity/time, service/severity/time, occurrence time and correlation indexes support the later viewer.
+
+The bot uses its existing authenticated Socket.IO connection and `guildsync:submit-system-logs`. Anonymous clients, ordinary human sessions and voice-only clients cannot submit to this stage's endpoint. There is no log-reading socket or public log broadcast. Batches are acknowledged only after persistence and retention work; failure or timeout leaves them eligible for retry. One upload runs per socket; shared bot ingestion has a 1,000-event/minute budget. The wire ceiling is 500 events / 128 KiB; the sender splits larger configured batches by byte size and uses one overall deadline.
+
+Retention uses the backend receive time, not a potentially wrong producer clock. Expired rows and rows beyond the configured cap are removed after successful batches and on a minute cleanup timer. Pruning or storage errors produce a failed attempt rather than stopping guild operations. Until a failed cleanup can recover, an interrupted batch may temporarily leave rows above the cap; retry is idempotent.
+
+## Configuration
+
+Set these in each service's `.env`; all changes require a restart. Backend and bot examples include the full list. No new credentials or direct bot database access are required.
+
+| Setting | Default | Meaning / validated bounds |
+| --- | --- | --- |
+| SYSTEM_LOG_ENABLED | true | Central persistence, buffering and fallback. Protected console output remains separately controlled. |
+| SYSTEM_LOG_LEVEL | INFO | Minimum TRACE, DEBUG, INFO, WARN, ERROR or FATAL. |
+| SYSTEM_LOG_RETENTION_DAYS | 30 | Backend expiry, 1–365 days. |
+| SYSTEM_LOG_MAX_ROWS | 500000 | Backend row cap, 100–5,000,000 rows. |
+| SYSTEM_LOG_BATCH_SIZE | 100 | Maximum records in a producer batch, 1–500. Wire byte limits may split it further. |
+| SYSTEM_LOG_FLUSH_INTERVAL_MS | 1000 | Background producer flush, 100–60,000 ms. |
+| SYSTEM_LOG_LIVE_ENABLED | true | Internal post-persistence callbacks only; this does not expose a browser/Discord stream. |
+| SYSTEM_LOG_CONSOLE_ENABLED | true | Keep sanitized host-level console output. |
+| SYSTEM_LOG_FILE_FALLBACK | true | Persist undelivered events to bounded local segments. |
+| SYSTEM_LOG_FALLBACK_DIR | logs/system-fallback | Relative to this service root or an absolute trusted, service-owned directory; do not share a spool between processes. |
+| SYSTEM_LOG_FALLBACK_FILE_BYTES | 1048576 | Per-segment ceiling, 32 KiB–10 MiB. |
+| SYSTEM_LOG_FALLBACK_FILES | 5 | Retained segments including active, 1–20; default fallback cap 5 MiB per service. |
+| SYSTEM_LOG_QUEUE_LIMIT | 1000 | In-memory event ceiling, 1–10,000. |
+| SYSTEM_LOG_QUEUE_BYTES | 4194304 | In-memory byte ceiling, 32 KiB–16 MiB. Either queue limit can drop an event. |
+| SYSTEM_LOG_WRITE_TIMEOUT_MS | 3000 | Sink/transport deadline, 50–10,000 ms. |
+| SYSTEM_LOG_SHUTDOWN_TIMEOUT_MS | 5000 | Overall graceful flush deadline, 100–15,000 ms. |
+
+Bad numbers fall back or clamp to the documented bounds; unknown levels use INFO. Logs have an 8 KiB message limit, bounded error/context serialization, and a maximum serialized event size of 32 KiB. Configuration limits restrict records independently of the existing larger SavedVariables socket upload allowance.
+
+## Outages, privacy and shutdown
+
+Log calls enqueue in bounded memory and keep running. Scheduled flushes drain existing fallback segments before newer memory entries. Failed batches are written to private JSONL segments using an atomic temporary-file rename. Recovery deletes a segment only after all its event batches are acknowledged; partial replay can resend previously written IDs safely. When storage is full, the oldest fallback segments are evicted and counted as dropped; memory overflow drops new events. Disk failure retains what fits in memory and increments failure counters. This is bounded best-effort delivery, not unlimited/lossless storage.
+
+`getSystemLogger().stats()` returns queued records/bytes, persisted delivery attempts, replayed events, failed attempts and dropped entries. Persisted counts include idempotent retry attempts; they are not a count of unique database rows. Database/file error paths do not call the failing sink recursively. A stuck underlying transport cannot spawn overlapping retry work. Error counters and local console remain useful when central storage is unavailable; the later health panel can surface them.
+
+Passwords, JWTs, Discord/bot/API tokens, authorization and cookie fields, session identifiers, private keys and known secret environment values are redacted before console output, disk writes and transmission. The backend validates/redacts received bot events again. Request body/payload fields and user-home path components are suppressed. Sanitization is bounded in depth, fields, nodes and text; oversized/cyclic/unserializable metadata is summarized. Do not deliberately log secrets or full SavedVariables, chat/DM bodies, or arbitrary request objects; pattern-based redaction is a defense, not permission to collect them.
+
+SIGINT/SIGTERM stop relevant producers and allow a bounded final logging flush before exiting. Fatal errors are recorded synchronously into a bounded local emergency segment, then exit nonzero; the application never resumes after an uncaught exception. An immediate exit handler suppresses Node's second, unredacted exception print. This also preserves the Node 24 default fatal unhandled-rejection policy; no listener is installed that swallows rejected promises. Business errors caught by the application continue through ordinary logging.
+
+Hard kills, power loss, native/runtime stderr and static import/parser failures before logger initialization cannot be guaranteed captured or sanitized by this in-process console bridge. Socket.IO's opt-in `debug` module can write directly to stderr; do not enable raw third-party debug with credentials in production. No systemd, journalctl or Event Viewer integration is needed.
+
+Existing `GUILDSYNC_GOOGLE_SHEETS_LOG_FILE` output remains available, now sanitized and rotated using the configured per-file/count limits. It is a separate diagnostic sink, not a central replay source, so its lines are not inserted twice. Writes are capped/background work; awaiting exportLog no longer waits on disk. Default separate Sheets diagnostic storage is at most another 5 MiB. Old pre-feature logs are not retroactively sanitized. Runtime fallback and diagnostic folders stay excluded from Git/release bundles.
+
+## Verification
+
+Automated tests cover all levels and legacy arguments, Error stacks/causes, multiline/metadata, known and unknown credentials (including Basic/Digest auth), byte/count limits, disk failures/rotation/restart replay, database failures, SQL-backed uniqueness/row retention, pool deadlines/late cleanup, authenticated local Socket.IO recovery, partial acknowledgments, process shutdown and a real fatal child process. SQL behavior is exercised with an in-memory SQLite dialect adapter, not a live MariaDB instance; a disposable MariaDB deployment test remains recommended before rollout.
+
+This stage changes no Go/Wails runtime or web UI behavior, sends no real Discord messages in tests, and deploys nothing. The later System Health/viewer stages remain in the [overall implementation plan](superpowers/plans/2026-12-02-system-health-and-logging.md).

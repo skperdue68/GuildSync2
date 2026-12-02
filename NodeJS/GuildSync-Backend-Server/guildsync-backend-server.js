@@ -1,3 +1,8 @@
+import {Log,captureSystemConsole,getSystemLogger} from './system-log.js';
+import {startSystemLogPersistence} from './system-log-runtime.js';
+import {registerSystemLogSocket} from './system-log-socket.js';
+import {installSystemLogLifecycle} from './system-log-lifecycle.js';
+import {flushProtectedLogFiles} from './system-log-file.js';
 import {startSheetsMoveRecovery,reconcileSheetsMovesBeforeArchive} from './sheets-move-queue.js';
 import {configureSheetsEntryResolver} from './google-sheets-banking-sync.js';
 import {initializeDiscordReminders,createDiscordReminders,registerDiscordReminderSocket,hasOfficerRole} from './discord-reminders.js';
@@ -118,6 +123,12 @@ import {
   parseGuildSyncApplicationsSavedVarsLua
 } from './guildsync-database-actions.js';
 
+captureSystemConsole();
+let systemLogPersistence;
+let stopLogProducers=async()=>{};
+const logBudget={at:Date.now(),count:0};
+installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:async()=>{await flushProtectedLogFiles();await systemLogPersistence?.stop();}});
+
 let discordBotConnected = false;
 let discordBotSocketId = null;
 let discordBotConnectedAt = null;
@@ -162,6 +173,7 @@ try {
 await initializeVoiceIdentitySchema(loginDB);
 voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SECRET});
   applicationDB = await openAppDataDB();
+  systemLogPersistence = startSystemLogPersistence();
   await initializeEsoGuildIdentity(applicationDB);
   await initializeDiscordReminders(applicationDB);
   await initializeMembershipDMs(applicationDB);
@@ -201,7 +213,8 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   });
   Log(`MariaDB database ready: ${GUILDSYNC_DB_NAME}`);
 } catch (error) {
-  Log('Failed to initialize MariaDB: '+error.message);
+  Log.fatal('Failed to initialize MariaDB.',error);
+  await getSystemLogger().close();
   process.exit(1);
 }
 
@@ -299,7 +312,7 @@ async function broadcastMafiaChatUpdate(detail = {}) {
       at: new Date().toISOString()
     });
   } catch (error) {
-    Log('Mafia guild chat update broadcast failed:', error.message);
+    Log.error('Mafia guild chat update broadcast failed:', error.message);
   }
 }
 
@@ -370,7 +383,7 @@ app.post('/api/auth/discord/desktop-token', async (req, res) => {
       message: `Logged in and authorized as ${guildSyncUser.display_name}.`
     });
   } catch (error) {
-    Log('Discord desktop-token error:', error);
+    Log.error('Discord desktop-token error:', error);
 
     return res.status(500).json({
       ok: false,
@@ -430,7 +443,7 @@ app.get('/api/auth/discord/web-callback', async (req, res) => {
       message: `Logged in and authorized as ${guildSyncUser.display_name}.`
     }));
   } catch (error) {
-    Log('Discord web-callback error:', error);
+    Log.error('Discord web-callback error:', error);
     return res.status(500).send(renderWebAuthResultPage({
       ok: false,
       message: error.message || 'Discord web authentication failed.'
@@ -455,7 +468,7 @@ app.get('/api/client-download', (req, res) => {
       download_file_name: download?.file_name || ''
     });
   } catch (error) {
-    Log(`Client download lookup failed for ${platform}: ${error.message}`);
+    Log.error(`Client download lookup failed for ${platform}: ${error.message}`, error);
     return res.status(404).json({
       ok: false,
       platform,
@@ -579,7 +592,7 @@ app.post('/api/guildsync/upload-savedvars/:kind', requireGuildSyncWebUser, async
 
     return res.status(400).json({ ok: false, message: 'Upload kind must be banking or roster.' });
   } catch (error) {
-    Log('SavedVariables upload failed:', error);
+    Log.error('SavedVariables upload failed:', error);
     return res.status(500).json({
       ok: false,
       message: error.message || 'SavedVariables upload failed.'
@@ -784,6 +797,7 @@ function broadcastGuildSyncPresence() {
 }
 
 function registerGuildSyncConnection(socket) {
+  registerSystemLogSocket(socket,{store:systemLogPersistence.store,settings:getSystemLogger().settings,budget:logBudget});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
   registerUserSwitchGuard(socket,{
@@ -1133,7 +1147,7 @@ function registerGuildSyncConnection(socket) {
         });
       }
     } catch (error) {
-      Log(`Raw SavedVariables upload failed: ${error.message}`);
+      Log.error(`Raw SavedVariables upload failed: ${error.message}`, error);
       sendSocketResponse(socket, 'guildsync:upload-savedvars-raw-result', callback, {
         ok: false,
         message: error.message || 'SavedVariables upload failed.'
@@ -1215,7 +1229,7 @@ function registerGuildSyncConnection(socket) {
         } else {
           failed += 1;
           failedAccounts.push(record.applicant_account);
-          Log(`Manual GSA application repost failed for ${record.applicant_account}: ${botResponse?.message || 'Unknown error'}`);
+          Log.error(`Manual GSA application repost failed for ${record.applicant_account}: ${botResponse?.message || 'Unknown error'}`);
         }
       }
 
@@ -1234,7 +1248,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log(`Manual GSA application repost failed: ${error.message}`);
+      Log.error(`Manual GSA application repost failed: ${error.message}`, error);
 
       sendSocketResponse(socket, 'guildsync:gsa-post-application-result', callback, {
         ok: false,
@@ -1309,7 +1323,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:eso-guild-application-message-result', callback, response);
     } catch (error) {
-      Log(`ESO guild application processing failed: ${error.message}`);
+      Log.error(`ESO guild application processing failed: ${error.message}`, error);
 
       sendSocketResponse(socket, 'guildsync:eso-guild-application-message-result', callback, {
         ok: false,
@@ -1347,7 +1361,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-roles-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:sending-discord-roles payload:', error);
+      Log.error('Failed to process guildsync:sending-discord-roles payload:', error);
 
       const response = {
         ok: false,
@@ -1394,7 +1408,7 @@ function registerGuildSyncConnection(socket) {
       await broadcastDiscordMemberDataUpdate();
       await broadcastMemberLinksUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:sending-discord-members payload:', error);
+      Log.error('Failed to process guildsync:sending-discord-members payload:', error);
 
       const response = {
         ok: false,
@@ -1442,7 +1456,7 @@ function registerGuildSyncConnection(socket) {
       await broadcastDiscordMemberDataUpdate();
       await broadcastMemberLinksUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:discord-member-upsert payload:', error);
+      Log.error('Failed to process guildsync:discord-member-upsert payload:', error);
 
       const response = {
         ok: false,
@@ -1490,7 +1504,7 @@ function registerGuildSyncConnection(socket) {
         await broadcastDiscordMemberDataUpdate();
       }
     } catch (error) {
-      Log('Failed to process guildsync:discord-member-last-seen payload:', error);
+      Log.error('Failed to process guildsync:discord-member-last-seen payload:', error);
 
       const response = {
         ok: false,
@@ -1503,7 +1517,7 @@ function registerGuildSyncConnection(socket) {
   });
 
   socket.on('guildsync:discord-historical-scan-status', async (payload = {}, callback) => {
-    Log(`Discord historical scan status request received from socket ${socket.id}. Auth type: ${socket.guildSyncAuthType || 'unknown'}.`);
+    Log.debug(`Discord historical scan status request received from socket ${socket.id}. Auth type: ${socket.guildSyncAuthType || 'unknown'}.`);
 
     if (socket.guildSyncAuthType !== 'discord-bot') {
       const response = {
@@ -1529,7 +1543,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:discord-historical-scan-status:', error);
+      Log.error('Failed to process guildsync:discord-historical-scan-status:', error);
 
       sendSocketResponse(socket, 'guildsync:discord-historical-scan-status-result', callback, {
         ok: false,
@@ -1571,7 +1585,7 @@ function registerGuildSyncConnection(socket) {
 
       await broadcastDiscordMemberDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:discord-historical-scan-complete:', error);
+      Log.error('Failed to process guildsync:discord-historical-scan-complete:', error);
 
       sendSocketResponse(socket, 'guildsync:discord-historical-scan-complete-result', callback, {
         ok: false,
@@ -1614,7 +1628,7 @@ function registerGuildSyncConnection(socket) {
 
       await broadcastDiscordMemberDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:discord-member-delete payload:', error);
+      Log.error('Failed to process guildsync:discord-member-delete payload:', error);
 
       const response = {
         ok: false,
@@ -1656,7 +1670,7 @@ function registerGuildSyncConnection(socket) {
 
       await broadcastDiscordMemberDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:discord-role-upsert payload:', error);
+      Log.error('Failed to process guildsync:discord-role-upsert payload:', error);
 
       const response = {
         ok: false,
@@ -1698,7 +1712,7 @@ function registerGuildSyncConnection(socket) {
 
       await broadcastDiscordMemberDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:discord-role-delete payload:', error);
+      Log.error('Failed to process guildsync:discord-role-delete payload:', error);
 
       const response = {
         ok: false,
@@ -1776,7 +1790,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:banking-data-result', callback, response);
     } catch (error) {
-      Log(`Banking data processing failed: ${error.message}`);
+      Log.error(`Banking data processing failed: ${error.message}`, error);
 
       const response = {
         ok: false,
@@ -1848,7 +1862,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log(`Trader data processing failed: ${error.message}`);
+      Log.error(`Trader data processing failed: ${error.message}`, error);
 
       sendSocketResponse(socket, 'guildsync:trader-data-result', callback, {
         ok: false,
@@ -1918,7 +1932,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log(`Guild chat processing failed: ${error.message}`);
+      Log.error(`Guild chat processing failed: ${error.message}`, error);
 
       sendSocketResponse(socket, 'guildsync:chat-data-result', callback, {
         ok: false,
@@ -1989,7 +2003,7 @@ function registerGuildSyncConnection(socket) {
       await broadcastRosterDataUpdate();
       await broadcastMemberLinksUpdate();
     } catch (error) {
-      Log(`Roster data processing failed: ${error.message}`);
+      Log.error(`Roster data processing failed: ${error.message}`, error);
 
       const response = {
         ok: false,
@@ -2113,7 +2127,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-data-refresh-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-data-refresh:', error);
+      Log.error('Failed to process guildsync:request-discord-data-refresh:', error);
 
       emitDiscordRefreshStatus(
         error.message || 'Discord data refresh failed.'
@@ -2143,7 +2157,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-data-date-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-data-date:', error);
+      Log.error('Failed to process guildsync:request-discord-data-date:', error);
 
       const response = {
         ok: false,
@@ -2182,7 +2196,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:banking-data-request-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-banking-data:', error);
+      Log.error('Failed to process guildsync:request-banking-data:', error);
 
       const response = {
         ok: false,
@@ -2275,7 +2289,7 @@ function registerGuildSyncConnection(socket) {
       sendSocketResponse(socket, 'guildsync:checkout-deposit-mail-result', callback, response);
       await broadcastBankingDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:checkout-deposit-mail:', error);
+      Log.error('Failed to process guildsync:checkout-deposit-mail:', error);
 
       const response = {
         ok: false,
@@ -2338,7 +2352,7 @@ function registerGuildSyncConnection(socket) {
       sendSocketResponse(socket, 'guildsync:mark-deposit-mail-written-to-eso-result', callback, response);
       await broadcastBankingDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:mark-deposit-mail-written-to-eso:', error);
+      Log.error('Failed to process guildsync:mark-deposit-mail-written-to-eso:', error);
 
       const response = {
         ok: false,
@@ -2404,7 +2418,7 @@ function registerGuildSyncConnection(socket) {
       sendSocketResponse(socket, 'guildsync:mark-deposit-mail-sent-result', callback, response);
       await broadcastBankingDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:mark-deposit-mail-sent:', error);
+      Log.error('Failed to process guildsync:mark-deposit-mail-sent:', error);
 
       const response = {
         ok: false,
@@ -2456,7 +2470,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:manual-biweekly-ticket-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:add-manual-biweekly-ticket-entry:', error);
+      Log.error('Failed to process guildsync:add-manual-biweekly-ticket-entry:', error);
 
       const response = {
         ok: false,
@@ -2508,7 +2522,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:move-banking-entry-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:move-banking-entry:', error);
+      Log.error('Failed to process guildsync:move-banking-entry:', error);
 
       const response = {
         ok: false,
@@ -2546,7 +2560,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:associate-ticket-report-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-associate-ticket-report:', error);
+      Log.error('Failed to process guildsync:request-associate-ticket-report:', error);
 
       const response = {
         ok: false,
@@ -2580,7 +2594,7 @@ function registerGuildSyncConnection(socket) {
       // account has left the roster is marked as not playing ESO, and a mark whose
       // account is back on the roster clears itself.
       try { await reconcileOffRosterMemberMarks(applicationDB); }
-      catch (error) { Log('Failed to reconcile off-roster membership marks:', error); }
+      catch (error) { Log.error('Failed to reconcile off-roster membership marks:', error); }
       const rows = await excludeOptedOutDiscordRankAuditRows(
         applicationDB,
         await getDiscordRankAuditReport(applicationDB)
@@ -2595,7 +2609,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-rank-audit-report-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-rank-audit-report:', error);
+      Log.error('Failed to process guildsync:request-discord-rank-audit-report:', error);
 
       const response = {
         ok: false,
@@ -2642,7 +2656,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:roster-data-request-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-roster-data:', error);
+      Log.error('Failed to process guildsync:request-roster-data:', error);
 
       const response = {
         ok: false,
@@ -2674,7 +2688,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:roster-member-notes-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-roster-member-notes:', error);
+      Log.error('Failed to process guildsync:request-roster-member-notes:', error);
 
       const response = {
         ok: false,
@@ -2718,7 +2732,7 @@ function registerGuildSyncConnection(socket) {
       sendSocketResponse(socket, 'guildsync:roster-member-note-added', callback, response);
       await broadcastRosterDataUpdate();
     } catch (error) {
-      Log('Failed to process guildsync:add-roster-member-note:', error);
+      Log.error('Failed to process guildsync:add-roster-member-note:', error);
 
       const response = {
         ok: false,
@@ -2758,7 +2772,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:banking-history-matches-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-banking-history-matches:', error);
+      Log.error('Failed to process guildsync:request-banking-history-matches:', error);
 
       const response = {
         ok: false,
@@ -2799,7 +2813,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:banking-history-records-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-banking-history-records:', error);
+      Log.error('Failed to process guildsync:request-banking-history-records:', error);
 
       const response = {
         ok: false,
@@ -2840,7 +2854,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:roster-rank-history-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-roster-rank-history:', error);
+      Log.error('Failed to process guildsync:request-roster-rank-history:', error);
 
       const response = {
         ok: false,
@@ -2880,7 +2894,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:roster-stream-history-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-roster-stream-history:', error);
+      Log.error('Failed to process guildsync:request-roster-stream-history:', error);
 
       const response = {
         ok: false,
@@ -2922,7 +2936,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-member-history-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-member-history:', error);
+      Log.error('Failed to process guildsync:request-discord-member-history:', error);
 
       const response = {
         ok: false,
@@ -2962,7 +2976,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-member-history-events-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-member-history-events:', error);
+      Log.error('Failed to process guildsync:request-discord-member-history-events:', error);
 
       const response = {
         ok: false,
@@ -2988,7 +3002,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:request-member-links:', error);
+      Log.error('Failed to process guildsync:request-member-links:', error);
       sendSocketResponse(socket, 'guildsync:member-links-result', callback, {
         ok: false,
         message: error.message || 'Failed to retrieve member links.',
@@ -3029,7 +3043,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:request-member-link-history:', error);
+      Log.error('Failed to process guildsync:request-member-link-history:', error);
       sendSocketResponse(socket, 'guildsync:member-link-history-result', callback, {
         ok: false,
         message: error.message || 'Failed to retrieve member link history.',
@@ -3059,7 +3073,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:request-member-link-diagnostics:', error);
+      Log.error('Failed to process guildsync:request-member-link-diagnostics:', error);
       sendSocketResponse(socket, 'guildsync:member-link-diagnostics-result', callback, {
         ok: false,
         message: error.message || 'Failed to retrieve match diagnostics.',
@@ -3089,7 +3103,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:request-member-link-options:', error);
+      Log.error('Failed to process guildsync:request-member-link-options:', error);
       sendSocketResponse(socket, 'guildsync:member-link-options-result', callback, {
         ok: false,
         message: error.message || 'Failed to retrieve member link options.',
@@ -3120,7 +3134,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:accept-member-link-candidate:', error);
+      Log.error('Failed to process guildsync:accept-member-link-candidate:', error);
       sendSocketResponse(socket, 'guildsync:member-link-update-result', callback, {
         ok: false,
         message: error.message || 'Failed to accept link candidate.',
@@ -3153,7 +3167,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:manual-link-member:', error);
+      Log.error('Failed to process guildsync:manual-link-member:', error);
       sendSocketResponse(socket, 'guildsync:member-link-update-result', callback, {
         ok: false,
         message: error.message || 'Failed to link members.',
@@ -3185,7 +3199,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:manual-unlink-member:', error);
+      Log.error('Failed to process guildsync:manual-unlink-member:', error);
       sendSocketResponse(socket, 'guildsync:member-link-update-result', callback, {
         ok: false,
         message: error.message || 'Failed to unlink members.',
@@ -3220,7 +3234,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:unblock-member-auto-link:', error);
+      Log.error('Failed to process guildsync:unblock-member-auto-link:', error);
       sendSocketResponse(socket, 'guildsync:member-link-update-result', callback, {
         ok: false,
         message: error.message || 'Failed to remove auto-link block.',
@@ -3251,7 +3265,7 @@ function registerGuildSyncConnection(socket) {
         at: new Date().toLocaleString()
       });
     } catch (error) {
-      Log('Failed to process guildsync:run-member-auto-linking:', error);
+      Log.error('Failed to process guildsync:run-member-auto-linking:', error);
       sendSocketResponse(socket, 'guildsync:member-auto-link-result', callback, {
         ok: false,
         message: error.message || 'Failed to run member auto-linking.',
@@ -3278,7 +3292,7 @@ function registerGuildSyncConnection(socket) {
 
       sendSocketResponse(socket, 'guildsync:discord-member-data-result', callback, response);
     } catch (error) {
-      Log('Failed to process guildsync:request-discord-member-data:', error);
+      Log.error('Failed to process guildsync:request-discord-member-data:', error);
 
       const response = {
         ok: false,
@@ -3338,20 +3352,25 @@ async function notifyTraderSaleSubscribers(entries = []) {
     for (const notice of notices) {
       botSocket.emit('guildsync:trader-sale-notice', notice, () => {
         markTraderSaleNoticesDelivered(applicationDB, notice.notice_ids)
-          .catch((error) => Log(`Trader sale delivery mark failed: ${error.message}`));
+          .catch((error) => Log.error(`Trader sale delivery mark failed: ${error.message}`, error));
       });
     }
     Log(`Trader sales: sent ${notices.length} Discord notification(s).`);
   } catch (error) {
-    Log(`Trader sale notifications failed: ${error.message}`);
+    Log.error(`Trader sale notifications failed: ${error.message}`, error);
   }
 }
 
 // Expired deposit mail leases return to the pool on their own, so an abandoned
 // checkout does not wait for a connected client to ask for banking data.
 depositMailSweep = startDepositMailSweep(applicationDB, {
-  notify: (released) => broadcastDepositMailAvailability(released)
+  notify: (released) => broadcastDepositMailAvailability(released),
+  log: message => Log.error(message)
 });
+
+stopLogProducers=async()=>{
+  depositMailSweep?.stop();fundraisingSync?.stop();sheetsMoveRecovery?.stop();sheetsExportRecovery?.stop();sheetsRuntime?.stop();
+};
 
 mafiaServer.listen(MAFIA_PORT, HOST, () => {
   Log(`Mafia guild chat site listening at http://${HOST}:${MAFIA_PORT}`);
@@ -3390,7 +3409,7 @@ async function broadcastBankingDataUpdate() {
     io.to('GuildSyncDiscordBot').emit('guildsync:raffle-purchases-updated');
     Log(`Broadcast banking data update to GuildSync clients. Entries: ${entries.length}`);
   } catch (error) {
-    Log('Failed to broadcast banking data update:', error);
+    Log.error('Failed to broadcast banking data update:', error);
   }
 }
 
@@ -3505,7 +3524,7 @@ async function broadcastPendingGuildSyncApplications() {
       sent += 1;
     } else {
       failed += 1;
-      Log(`ESO guild application Discord broadcast failed for ${record.applicant_account}: ${botResponse?.message || 'Unknown error'}`);
+      Log.error(`ESO guild application Discord broadcast failed for ${record.applicant_account}: ${botResponse?.message || 'Unknown error'}`);
     }
   }
 
@@ -3526,7 +3545,7 @@ async function broadcastMemberLinksUpdate(existingLinks = null) {
 
     Log(`Broadcast member link update to GuildSync clients. Links: ${links.length}`);
   } catch (error) {
-    Log('Failed to broadcast member link update:', error);
+    Log.error('Failed to broadcast member link update:', error);
   }
 }
 
@@ -3553,7 +3572,7 @@ async function broadcastRosterDataUpdate() {
 
     Log(`Broadcast roster data update to GuildSync clients. Members: ${members.length}`);
   } catch (error) {
-    Log('Failed to broadcast roster data update:', error);
+    Log.error('Failed to broadcast roster data update:', error);
   }
 }
 
@@ -3578,7 +3597,7 @@ async function broadcastDiscordMemberDataUpdate() {
     await broadcastRosterDataUpdate();
     Log(`Broadcast Discord member data update to GuildSync clients. Members: ${members.length}`);
   } catch (error) {
-    Log('Failed to broadcast Discord member data update:', error);
+    Log.error('Failed to broadcast Discord member data update:', error);
   }
 }
 
@@ -3973,7 +3992,7 @@ function requiredEnv(name) {
   const value = process.env[name];
 
   if (!value) {
-    Log(`Missing required environment variable: ${name}`);
+    getSystemLogger().emergency(new Error(`Missing required environment variable: ${name}`));
     Log('Copy .env.example to .env and fill in the values.');
     process.exit(1);
   }
@@ -3981,9 +4000,4 @@ function requiredEnv(name) {
   return value;
 }
 
-export function Log(message) {
-  const timestamp = new Date().toLocaleString();
-  console.log(`${timestamp} [GUILDSYNC-NODE] ${message}`);
-}
-
-
+export {Log};

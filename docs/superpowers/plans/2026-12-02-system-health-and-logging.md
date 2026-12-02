@@ -1,5 +1,18 @@
 # System Health and Centralized Logging Implementation Plan
 
+## Approved logging-stage checkpoint
+
+The user authorized the backend/bot centralized logging stage on December 2, 2026. Their latest requirements supersede the proposal's defaults: six levels including TRACE; INFO default; 30-day retention; 500,000 rows; batch 100; interval 1,000 ms; the SYSTEM_LOG_* names in both service examples. Dashboard, administrator log reading, health snapshots and desktop/browser producers are later stages, not part of this implementation commit. See [stage behavior and configuration](../../system-logging.md).
+
+- [x] Structured local logging, compatibility Log wrappers and direct-console capture.
+- [x] Batched database storage, additive schema, retention and bot-only ingestion.
+- [x] Bounded queues, fallback rotation/replay/dedup, counters and shutdown behavior.
+- [x] Tests for redaction, failures, pool timeouts, SQL behavior and authenticated wire recovery.
+- [x] Full-suite and packaging verification: 1,005 backend tests, 292 bot tests, packaging regression and real server ZIP creation passed.
+- [ ] Stage commit and GitHub branch push.
+
+Decisions relative to the initial proposal: use guarded console capture to include existing bypass calls exactly once while preserving sanitized host output; retain service-local mirrored protocol modules to avoid cross-service runtime dependencies; explicitly exit after the fatal monitor to prevent Node's duplicate unredacted fatal print. Local-time display is provided as a tested formatter for the later UI, not a completed administrator viewer. No live MariaDB, Discord guild or production environment is used by this stage.
+
 > **For agentic workers:** Use superpowers:executing-plans to implement this plan task-by-task after the proposal is approved. Steps use checkbox syntax for tracking. This document does not authorize implementation.
 
 **Goal:** Give GuildSync administrators a reliable cross-platform view of service/worker health and searchable, privacy-filtered operational logs.

@@ -6,6 +6,8 @@ Thumbs.db
 
 # Logs / env
 *.log
+/NodeJS/GuildSync-Backend-Server/logs/
+/NodeJS/GuildSync-Discord-Bot/logs/
 .env
 
 # Node
