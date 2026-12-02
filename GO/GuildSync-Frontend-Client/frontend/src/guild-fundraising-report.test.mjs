@@ -14,7 +14,11 @@ const report = {
       totalGold: 2335000,
       events: [{
         source: 'auction', eventKey: '2026-10-30', date: '2026-10-30', totalGold: 2335000,
-        rows: [{ title: 'Lot 1: Motif - Bows', donatedBy: 'Guild bank', winner: 'ThePurpleBox', bid: 300000, paid: '10/16/2026' }]
+        rows: [
+          { title: 'Lot 1: Motif - Bows', donatedBy: 'Guild bank', winner: 'ThePurpleBox', bid: 300000, paid: '10/16/2026' },
+          // The tab's footer repeats its total; it is not a lot.
+          { title: 'Auction total', winner: 'No winner', bid: 1732000 }
+        ]
       }]
     },
     fftg: {
@@ -26,14 +30,14 @@ const report = {
     }
   },
   traderTax: {
-    totalGold: 8900, error: '',
+    totalGold: 8900, latestAt: '2026-12-02T20:30:00.000Z', error: '',
     weeks: [{
       key: '2026-12-01', startDate: '2026-12-01', endDate: '2026-12-08', gold: 8900, sales: 3,
       rows: [{ date: '2026-12-02', time: '15:30', seller: '@Aldren', buyer: '@Mira', item: 'Motif - Bows', quantity: 1, price: 4000, tax: 8900 }]
     }]
   },
   raffle: {
-    totalGold: 2500,
+    totalGold: 2500, latestAt: '2026-12-02T23:12:00.000Z',
     raffles: [
       { date: '2026-12-02', gold: 2500, inProgress: false, deposits: 1, rows: [{ date: '2026-12-02', time: '18:12', account: '@Tobin', gold: 2500, tickets: 5 }] },
       { date: '2026-12-16', gold: 800, inProgress: true, deposits: 0, rows: [] }
@@ -122,6 +126,12 @@ test('only an admin is offered the full workbook re-read', async () => {
   const markup = admin.render();
   assert.match(markup, /data-fundraising-full-refresh/);
   assert.match(markup, /Re-read everything/);
+  // The two buttons say what each really does instead of looking interchangeable.
+  assert.match(markup, /Refresh latest/);
+  assert.match(markup, /title="Reads the Totals tab and each workbook's newest/);
+  assert.match(markup, /title="Re-reads every tab in both workbooks/);
+  assert.match(markup, /Refresh latest reads the Totals tab and each workbook's newest auction or FFTG tab/);
+  assert.match(markup, /Re-read everything reads every tab instead/);
   await admin.load(undefined, { refresh: true, full: true });
   assert.deepEqual(calls, [{ event: 'guildsync:request-fundraising', payload: { refresh: true, full: true } }]);
   assert.doesNotMatch(createGuildFundraisingPanel({ request: async () => ({ ok: true, report }) }).render(),
@@ -246,4 +256,32 @@ test('the pie and bar views share the same time frame', () => {
   // The chosen time frame still applies in the bars view.
   const empty = renderGuildFundraising(report, 'total', { view: 'bars', range: 'custom', start: '2027-01-01' });
   assert.match(empty, /No dated revenue is recorded in this time frame\./);
+});
+
+test('the auction footer total is hidden even when it is already stored', () => {
+  const html = renderGuildFundraising(report);
+  assert.doesNotMatch(html, /Auction total/);
+  assert.doesNotMatch(html, /1,732,000/);
+  assert.match(html, /1 lot/);
+});
+
+test('every auction and FFTG table fixes its column widths so weeks line up', () => {
+  const html = renderGuildFundraising(report);
+  assert.match(html, /<colgroup><col style="width:34%"><col style="width:17%"><col style="width:20%"><col style="width:15%"><col style="width:14%"><\/colgroup>/);
+  assert.match(html, /<colgroup><col style="width:22%"><col style="width:12%"><col style="width:16%"><col style="width:18%"><col style="width:32%"><\/colgroup>/);
+  assert.equal((html.match(/fundraising-table fundraising-table-fixed/g) || []).length, 2, 'only the two workbook tables are fixed');
+});
+
+test('each stream names its own source and time, above its detail', () => {
+  const html = renderGuildFundraising(report);
+  assert.equal((html.match(/Read from Google Sheets/g) || []).length, 2, 'only the two workbooks claim a sheet read');
+  assert.match(html, /From GuildSync's own trader records; latest sale /);
+  assert.match(html, /From GuildSync's own banking records; latest deposit /);
+  // The line sits with the stream's description, not under its events.
+  const auctionPanel = html.slice(html.indexOf('data-fundraising-panel="auction"'));
+  assert.ok(auctionPanel.indexOf('Read from Google Sheets') < auctionPanel.indexOf('<ul class="fundraising-events">'),
+    'the read time is above the auction detail');
+  const traderPanel = html.slice(html.indexOf('data-fundraising-panel="trader"'));
+  assert.doesNotMatch(traderPanel.slice(0, traderPanel.indexOf('<ul class="fundraising-events">')), /Google Sheets/,
+    'trader taxes never claim to be read from a sheet');
 });
