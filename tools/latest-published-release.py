@@ -10,9 +10,14 @@ def latest_tag(pages):
     for page in pages:
         for release in page:
             if not isinstance(release,dict):raise ValueError('Invalid release response')
-            if release.get('draft'):continue
+            if release.get('draft') or release.get('prerelease'):continue
             tag,published=release.get('tag_name'),release.get('published_at')
-            if not isinstance(tag,str) or not tag or not isinstance(published,str):
+            if not isinstance(tag,str) or not tag:
+                raise ValueError('Published release is missing tag or publication date')
+            # Beta builds go to testers; stable clients must keep being offered the
+            # newest non-beta release, even when the beta is newer on GitHub.
+            if '-beta' in tag.lower():continue
+            if not isinstance(published,str):
                 raise ValueError('Published release is missing tag or publication date')
             date=datetime.fromisoformat(published.replace('Z','+00:00'))
             if date.tzinfo is None:raise ValueError('Release publication date has no timezone')
