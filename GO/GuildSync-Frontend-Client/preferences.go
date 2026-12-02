@@ -30,8 +30,11 @@ func desktopPreferencesPath() (string, error) {
 }
 
 func defaultDesktopPreferences() DesktopPreferences {
-	// Hiding to the tray is the historical behaviour, so it stays the default.
-	return DesktopPreferences{CloseToTray: true, StartAtLogin: true, StartMinimized: true}
+	// A new install opens its window and quits when it is closed. Hiding to the
+	// tray and starting hidden were the historical behaviour, but a first-time
+	// user reads a missing window as a failed launch, so both stay off until
+	// they are chosen in the profile menu.
+	return DesktopPreferences{CloseToTray: false, StartAtLogin: true, StartMinimized: false}
 }
 
 func readDesktopPreferences() DesktopPreferences {
