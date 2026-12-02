@@ -15,7 +15,8 @@ export function createBotLogTransport(socket,timeoutMs=3000){
   for(const events of batches)await new Promise((resolve,reject)=>{
    const remaining=deadline-Date.now();if(remaining<=0)return reject(Error('Log transmission deadline reached.'));
    socket.timeout(remaining).emit('guildsync:submit-system-logs',{entries:events},(error,result)=>{
-    const ids=new Set(result?.ids || []);
+    if(!Array.isArray(result?.ids)||result.ids.length!==events.length)return reject(Error('Invalid log acknowledgement.'));
+    const ids=new Set(result.ids);
     if(error || result?.ok!==true || !events.every(e=>ids.has(e.id)))return reject(Error('Log batch was not acknowledged.'));
     resolve();
    });

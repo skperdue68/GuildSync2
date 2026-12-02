@@ -7,7 +7,7 @@ import {hostname as hostName} from 'node:os';
 import {randomUUID} from 'node:crypto';
 
 export const LOG_LEVELS = Object.freeze({TRACE:0, DEBUG:1, INFO:2, WARN:3, ERROR:4, FATAL:5});
-const secretKey = /password|passwd|secret|token|api.?key|authorization|cookie|credential|private.?key|session(?:.?id)?$|^jwt$/i;
+const secretKey = /password|passwd|secret|token|(?:api|bot|socket|access|client|signing|encryption)[_ -]?key|authorization|cookie|credential|private.?key|service[_ -]?account|session(?:.?id)?$|^jwt$/i;
 const privateBody = /^(?:body|payload|savedvariables|rawlua|chatcontent|dmcontent|receiptbody)$/i;
 const bounded = (v,n) => String(v ?? '').slice(0,n);
 const number = (v,f,min,max) => Number.isFinite(Number(v)) && String(v ?? '').trim()!=='' ? Math.min(max,Math.max(min,Math.floor(Number(v)))) : f;
@@ -41,7 +41,7 @@ export function redact(value, env=process.env) {
    .replace(/((?:proxy-)?authorization["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\r\n]+)/gi,'$1[redacted]')
    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[redacted JWT]')
    .replace(/\b(?:mfa\.[\w-]{20,}|[\w-]{23,28}\.[\w-]{6}\.[\w-]{20,})\b/g,'[redacted token]')
-   .replace(/((?:password|passwd|secret|token|api[ _-]?key|authorization|cookie|session[ _-]?id|session|client_secret)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;}]+)/gi,'$1[redacted]')
+   .replace(/((?:password|passwd|secret|token|(?:api|bot|socket|access|client|signing|encryption)[ _-]?key|authorization|cookie|session[ _-]?id|session|client_secret)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;}]+)/gi,'$1[redacted]')
    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi,'$1[redacted]@')
    .replace(/(?:[A-Z]:\\Users\\[^\s\\]+|\/(?:home|Users)\/[^\s/]+)/g,'[user-home]');
  };

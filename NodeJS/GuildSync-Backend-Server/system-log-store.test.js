@@ -79,3 +79,9 @@ test('failed database write, malformed event and concurrent floods never receive
  assert.equal(writes,1);
  assert.ok(!JSON.stringify(await submit({entries:[entry()]})).includes('private'));
 });
+
+test('an acknowledgement callback failure cannot reject the logging socket handler',async()=>{
+ const handlers={},socket={guildSyncAuthenticated:true,guildSyncAuthType:'discord-bot',on:(name,fn)=>handlers[name]=fn};
+ registerSystemLogSocket(socket,{store:{appendBatch:async(_s,entries)=>entries.map(e=>e.id)},settings:{enabled:true}});
+ await assert.doesNotReject(handlers['guildsync:submit-system-logs']({entries:[entry()]},()=>{throw Error('connection closed');}));
+});

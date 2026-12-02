@@ -8,8 +8,8 @@ The user authorized the backend/bot centralized logging stage on December 2, 202
 - [x] Batched database storage, additive schema, retention and bot-only ingestion.
 - [x] Bounded queues, fallback rotation/replay/dedup, counters and shutdown behavior.
 - [x] Tests for redaction, failures, pool timeouts, SQL behavior and authenticated wire recovery.
-- [x] Full-suite and packaging verification: 1,005 backend tests, 292 bot tests, packaging regression and real server ZIP creation passed.
-- [ ] Stage commit and GitHub branch push.
+- [x] Full-suite and packaging verification: 1,008 backend tests, 293 bot tests, 110 frontend tests, packaging regression and real server ZIP creation passed.
+- [x] Logging stage committed and published on feature/system-health-and-logging.
 
 Decisions relative to the initial proposal: use guarded console capture to include existing bypass calls exactly once while preserving sanitized host output; retain service-local mirrored protocol modules to avoid cross-service runtime dependencies; explicitly exit after the fatal monitor to prevent Node's duplicate unredacted fatal print. Local-time display is provided as a tested formatter for the later UI, not a completed administrator viewer. No live MariaDB, Discord guild or production environment is used by this stage.
 

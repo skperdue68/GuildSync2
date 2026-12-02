@@ -38,6 +38,12 @@ test('redacts quoted serialized credentials, partial private keys and session id
  assert.ok(!String(redact('-----BEGIN PRIVATE KEY-----\nprivate-key-material')).includes('private-key-material'));
 });
 
+test('GuildSync bot socket keys and service-account settings are recognized credentials',()=>{
+ const text=JSON.stringify(redact({message:'known-socket-value known-bot-value',botKey:'unknown-bot-value',socket_key:'unknown-socket-value',serviceAccountJson:'private-service-json'},
+  {GUILDSYNC_BOT_SOCKET_KEY:'known-socket-value',GUILDSYNC_BOT_KEY:'known-bot-value'}));
+ for(const secret of ['known-socket-value','known-bot-value','unknown-bot-value','unknown-socket-value','private-service-json'])assert.ok(!text.includes(secret));
+});
+
 test('all authorization schemes are redacted before console, storage and transport',async()=>{
  const printed=[],saved=[];const log=logger({settings:settings({consoleEnabled:true}),consoleObject:{log:(...args)=>printed.push(args)},writeBatch:async entries=>saved.push(...entries)});
  log.info('Authorization: Basic dXNlcjpwYXNzd29yZA==');log.info('Authorization: token ghp_unknown_secret_value');

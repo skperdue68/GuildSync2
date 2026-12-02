@@ -20,3 +20,8 @@ test('offline, timeout and partial acknowledgement retain logs for retry',async(
  await assert.rejects(createBotLogTransport(socket({error:Error('timeout')}))([entry()]));
  await assert.rejects(createBotLogTransport(socket({value:{ok:true,ids:[]}}))([entry()]));
 });
+
+test('a malformed asynchronous acknowledgement rejects the batch without an uncaught callback error',{timeout:1000},async()=>{
+ const socket={connected:true,timeout:()=>({emit:(_n,_p,cb)=>setImmediate(()=>cb(null,{ok:true,ids:{}}))})};
+ await assert.rejects(createBotLogTransport(socket)([entry()]));
+});
