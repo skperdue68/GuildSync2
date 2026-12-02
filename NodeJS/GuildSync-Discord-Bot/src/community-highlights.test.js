@@ -5,10 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadImage } from '@napi-rs/canvas';
 import {
-  requestCommunityHighlights, buildHighlightCards, highlightChoices, highlightMessages,
+  requestCommunityHighlights, buildHighlightCards, highlightChoices,
   selectHighlightCards, chunkHighlightCards, highlightMessagePayloads
 } from './community-highlights.js';
-import { highlightsDigestDue, startCommunityHighlightsAnnouncements } from './community-highlights-announcements.js';
+import { startCommunityHighlightsAnnouncements } from './community-highlights-announcements.js';
+import {
+  formatEasternStamp, latestScheduleOccurrence, parseHighlightsSchedules, scheduleFingerprint
+} from './community-highlights-schedules.js';
+import { configureHighlightsAutomation, prepareHighlightsPost } from './community-highlights-automation.js';
+import { createHighlightsState } from './community-highlights-state.js';
 
 const report = {
   overview: [{ label: 'Current ESO members', value: 120 }, { label: 'Discord members', value: 90 }],
@@ -25,6 +30,7 @@ const report = {
     { id: 'raffle-bonus', title: 'Bonus Tickets Awarded (current raffles)', unit: 'bonus tickets', rows: [{ name: 'Bi-Weekly', value: 0, enabled: false }, { name: '50/50', value: 4, enabled: true }] },
     { id: 'trader-sales', title: 'Market Moguls — this 50/50 raffle (Top 5)', unit: 'gold', hideValue: true, rows: [{ name: 'Alice' }, { name: 'Bob' }] },
     { id: 'trader-items', title: 'Pack Mules — this 50/50 raffle (Top 5)', unit: 'items', rows: [{ name: 'Bob', value: 40 }, { name: 'Alice', value: 7 }] },
+    { id: 'trader-top-items', title: 'Hot Cargo — last 30 days (Top 5)', unit: 'sold', rows: [{ name: 'Rubedite Sword', value: 11 }, { name: 'Gold Coast Trader Crate', value: 10 }] },
     { id: 'trader-member-buyers', title: 'Guild Regulars — this 50/50 raffle (Top 5)', unit: 'gold', hideValue: true, rows: [{ name: 'Bob' }] },
     { id: 'trader-visitor-buyers', title: 'Window Shoppers — this 50/50 raffle (Top 5)', unit: 'gold', hideValue: true, rows: [{ name: 'Carol' }] },
     { id: 'discord-posts-empty', title: 'Not a real card', unit: 'posts', rows: [{ name: 'Nobody', value: 1 }] }
@@ -35,6 +41,7 @@ const titles = cards => cards.map(card => card.title);
 const cardFor = (cards, shortName) => cards.find(card => card.shortName === shortName);
 const rowsOf = (cards, shortName) => cardFor(cards, shortName)?.rows;
 const isJpeg = buffer => Buffer.isBuffer(buffer) && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+const messagesFor = async (report, shortName) => highlightMessagePayloads(chunkHighlightCards(selectHighlightCards(buildHighlightCards(report), shortName)));
 
 test('the overview card carries the report numbers, shares included', () => {
   const [card] = buildHighlightCards({ overview: [
@@ -77,6 +84,11 @@ test('ranked cards number their rows, carry the unit, and withhold gold', () => 
     { label: 'Alice', value: '' },
     { label: 'Bob', value: '' }
   ]);
+  // The best-seller card ranks by gold but only publishes quantities.
+  assert.deepEqual(rowsOf(cards, 'cargo'), [
+    { label: 'Rubedite Sword', value: '11 sold' },
+    { label: 'Gold Coast Trader Crate', value: '10 sold' }
+  ]);
 });
 
 test('trader cards explain what they rank under the banner', () => {
@@ -85,6 +97,7 @@ test('trader cards explain what they rank under the banner', () => {
   assert.equal(cardFor(cards, 'mules').subtitle, 'Most items sold through the guild trader.');
   assert.equal(cardFor(cards, 'regulars').subtitle, 'Guild members who spent the most on items listed by other guild members.');
   assert.equal(cardFor(cards, 'shoppers').subtitle, 'Buyers from outside the guild who spent the most at the guild trader.');
+  assert.equal(cardFor(cards, 'cargo').subtitle, 'Items with 10+ sales, ranked by gold earned over 30 days.');
   assert.equal(cardFor(cards, 'posts').subtitle, '');
 });
 
@@ -110,7 +123,7 @@ test('short names pick one card and the menu offers each of them once', async ()
   assert.equal(new Set(values).size, values.length, 'no duplicate short names');
   for (const card of cards) assert.ok(values.includes(card.shortName), `${card.shortName} is selectable`);
 
-  const justPosts = await highlightMessages(report, 'posts');
+  const justPosts = await messagesFor(report, 'posts');
   assert.equal(justPosts.length, 1);
   assert.equal(justPosts[0].embeds.length, 1);
   assert.deepEqual(justPosts[0].files.map(file => file.name), ['highlights-posts.jpg']);
@@ -120,7 +133,7 @@ test('short names pick one card and the menu offers each of them once', async ()
 });
 
 test('a card is posted as one painted image with its group colour and short name', async () => {
-  const [message] = await highlightMessages(report, 'posts');
+  const [message] = await messagesFor(report, 'posts');
   const [embed] = message.embeds;
   const [file] = message.files;
 
@@ -143,13 +156,13 @@ test('the group decides the colour, banner and emblem of each card', async () =>
     moguls: { color: 0x57f287, file: 'highlights-moguls.jpg' }
   };
   for (const [shortName, want] of Object.entries(expected)) {
-    const [message] = await highlightMessages(report, shortName);
+    const [message] = await messagesFor(report, shortName);
     assert.equal(message.embeds[0].color, want.color, shortName);
     assert.equal(message.embeds[0].image.url, `attachment://${want.file}`, shortName);
     assert.deepEqual(message.files.map(file => file.name), [want.file], shortName);
   }
   // Different groups paint different cards, not the same artwork recoloured.
-  const [overview, posts] = await Promise.all([highlightMessages(report, 'overview'), highlightMessages(report, 'posts')]);
+  const [overview, posts] = await Promise.all([messagesFor(report, 'overview'), messagesFor(report, 'posts')]);
   assert.notDeepEqual(overview[0].files[0].attachment, posts[0].files[0].attachment);
   assert.notEqual(overview[0].files[0].attachment.length, posts[0].files[0].attachment.length);
 });
@@ -157,6 +170,20 @@ test('the group decides the colour, banner and emblem of each card', async () =>
 test('card images stay inside the box Discord renders them in', async () => {
   const overview = Array.from({ length: 10 }, (_, index) => ({ label: 'Metric ' + index, value: index * 1000 }));
   const [message] = await highlightMessagePayloads([[buildHighlightCards({ overview })[0]]]);
+  const image = await loadImage(message.files[0].attachment);
+  assert.equal(image.width, 520);
+  assert.ok(image.height <= 400, `card height ${image.height} fits Discord's 400px limit`);
+});
+
+test('movement markers and the since line stay inside the card', async () => {
+  const rows = Array.from({ length: 5 }, (_, index) => ({
+    label: 'Member ' + index,
+    value: `${5 - index} posts`,
+    movement: index === 0 ? { kind: 'new' } : { kind: index === 1 ? 'up' : 'down', places: 1 }
+  }));
+  const [message] = await highlightMessagePayloads([[
+    { shortName: 'posts', group: 'discord', title: 'Most Discord Posts', subtitle: '', rows, numbered: true, sinceLabel: 'Jan 15, 2026, 3:00 PM EST' }
+  ]]);
   const image = await loadImage(message.files[0].attachment);
   assert.equal(image.width, 520);
   assert.ok(image.height <= 400, `card height ${image.height} fits Discord's 400px limit`);
@@ -170,7 +197,7 @@ test('the digest is split into messages Discord accepts', () => {
 });
 
 test('each message carries exactly the card images its embeds reference', async () => {
-  const messages = await highlightMessages(report);
+  const messages = await messagesFor(report);
   for (const payload of messages) {
     assert.ok(payload.embeds.length <= 10);
     assert.ok(payload.files.length <= 10);
@@ -195,57 +222,354 @@ test('a highlights request needs a connected socket and an accepted report', asy
     assert.equal(payload.timeZone, 'America/New_York');
     callback(null, { ok: true, report });
   } }) };
-  assert.equal((await requestCommunityHighlights(ok)).highlights.length, 14);
+  assert.equal((await requestCommunityHighlights(ok)).highlights.length, 15);
 });
 
-test('the digest becomes due once the configured interval has passed', () => {
-  const now = 1_800_000_000_000;
-  assert.equal(highlightsDigestDue({ now, lastPostedAt: 0 }), true);
-  assert.equal(highlightsDigestDue({ now, lastPostedAt: now - 3600_000 }), false);
-  assert.equal(highlightsDigestDue({ now, lastPostedAt: now - 7 * 24 * 3600_000 }), true);
-  assert.equal(highlightsDigestDue({ now, lastPostedAt: now - 2 * 3600_000, intervalHours: 1 }), true);
-  assert.equal(highlightsDigestDue({ now, lastPostedAt: now, intervalHours: 0 }), false);
+test('Eastern schedule times resolve to the latest daily, weekly and monthly occurrence', () => {
+  // 2026-01-15 is a Thursday. 23:00 UTC is 6:00 PM EST.
+  const thursdayEvening = Date.UTC(2026, 0, 15, 23, 0);
+  const daily = { frequency: 'daily', time: '18:00' };
+  assert.equal(latestScheduleOccurrence(daily, thursdayEvening).key, '2026-01-15T18:00');
+  // At 5:59 PM the latest daily slot is still yesterday's.
+  assert.equal(latestScheduleOccurrence(daily, Date.UTC(2026, 0, 15, 22, 59)).key, '2026-01-14T18:00');
+  // Monday-only schedule: the latest Monday before Thursday is January 12.
+  const weekly = { frequency: 'weekly', time: '18:00', weekdays: [1] };
+  assert.equal(latestScheduleOccurrence(weekly, thursdayEvening).key, '2026-01-12T18:00');
+  // Before Monday's time, the latest Monday-only occurrence is the previous Monday.
+  assert.equal(latestScheduleOccurrence(weekly, Date.UTC(2026, 0, 12, 22, 59)).key, '2026-01-05T18:00');
+  // Day 31 skips months that do not have it.
+  const monthly = { frequency: 'monthly', time: '18:00', dayOfMonth: 31 };
+  assert.equal(latestScheduleOccurrence(monthly, thursdayEvening).key, '2025-12-31T18:00');
+  assert.equal(latestScheduleOccurrence(monthly, Date.UTC(2026, 0, 31, 23, 30)).key, '2026-01-31T18:00');
 });
 
-test('a due digest posts its cards once and remembers when it went out', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-'));
-  const statePath = path.join(dir, 'state.json');
-  const sent = [];
+test('schedule labels use Eastern standard and daylight time', () => {
+  assert.match(formatEasternStamp(Date.UTC(2026, 0, 15, 20, 0)), /Jan 15, 2026, 3:00\sPM\sEST/);
+  assert.match(formatEasternStamp(Date.UTC(2026, 6, 15, 22, 0)), /Jul 15, 2026, 6:00\sPM\sEDT/);
+  assert.equal(formatEasternStamp(NaN), '');
+});
+
+test('saved schedules are normalized and malformed rows are ignored', () => {
+  const parsed = parseHighlightsSchedules(JSON.stringify([
+    { id: 'daily-1', enabled: true, channelId: '123456789012345678', card: 'overview', frequency: 'daily', time: '09:15' },
+    { id: 'weekly-1', channelId: '123456789012345678', card: 'trader-top-items', frequency: 'weekly', time: '18:00', weekdays: [5, 1, 1] },
+    { id: 'monthly-1', channelId: '123456789012345678', card: 'all', frequency: 'monthly', time: '12:00', dayOfMonth: 1 },
+    { id: 'bad-time', channelId: '123456789012345678', card: 'all', frequency: 'daily', time: '25:00' },
+    { id: 'bad-weekly', channelId: '123456789012345678', card: 'all', frequency: 'weekly', time: '12:00', weekdays: [] },
+    { id: 'bad-channel', channelId: 'abc', card: 'all', frequency: 'daily', time: '12:00' }
+  ]));
+  assert.deepEqual(parsed.map(schedule => schedule.id), ['daily-1', 'weekly-1', 'monthly-1']);
+  assert.deepEqual(parsed[1].weekdays, [1, 5]);
+  assert.equal(parsed[0].enabled, true);
+  const disabled = parseHighlightsSchedules(JSON.stringify([{ ...parsed[0], enabled: 'false' }]));
+  assert.equal(disabled[0].enabled, false, 'a string false from .env stays off');
+  // Two rows that would fire the same card at the same moment collapse to one.
+  const duplicate = parseHighlightsSchedules(JSON.stringify([parsed[0], { ...parsed[0], id: 'daily-2' }]));
+  assert.equal(duplicate.length, 1);
+  assert.deepEqual(parseHighlightsSchedules('not json'), []);
+});
+
+const waitFor = async (predicate, timeout = 4000) => {
+  const start = Date.now();
+  while (!(await predicate())) {
+    if (Date.now() - start > timeout) throw new Error('timed out waiting for the highlight worker');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+};
+
+const schedulerFixture = async ({
+  scheduleEnabled = true, master = true, storedFingerprint, card = 'discord-posts', failAt = null,
+  checkIntervalMs, failureRetryMs, ambiguousAt = null, statePath: existingStatePath,
+  delivery: existingDelivery, blockStateWrites = false, log = () => {}
+} = {}) => {
+  const dir = existingStatePath ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-schedule-'));
+  const statePath = existingStatePath || path.join(dir, 'state.json');
+  const schedule = { id: 'sched-1', enabled: scheduleEnabled, channelId: '123456789012345678', card, frequency: 'daily', time: '00:00' };
+  if (!existingStatePath) {
+    await fs.writeFile(statePath, JSON.stringify({
+      version: 2,
+      schedules: { 'sched-1': {
+        key: '2000-01-01T00:00', fingerprint: storedFingerprint ?? scheduleFingerprint(schedule), complete: true
+      } },
+      baselines: {}
+    }));
+    // A directory where the atomic write expects its temporary file fails every save.
+    if (blockStateWrites) await fs.mkdir(`${statePath}.tmp`, { recursive: true });
+  }
+  const delivery = existingDelivery || { messages: new Map(), sent: [] };
+  const sent = delivery.sent;
+  let attempts = 0;
   const channel = {
     isTextBased: () => true,
     guildId: 'guild',
     permissionsFor: () => ({ has: () => true }),
-    send: async payload => sent.push(payload)
+    send: async payload => {
+      attempts++;
+      if (payload.enforceNonce && payload.nonce && delivery.messages.has(payload.nonce)) {
+        return delivery.messages.get(payload.nonce);
+      }
+      if (attempts === failAt) throw new Error('temporary Discord failure');
+      const message = { id: `message-${attempts}`, nonce: payload.nonce };
+      delivery.messages.set(payload.nonce, message);
+      sent.push(payload);
+      if (attempts === ambiguousAt) throw new Error('temporary Discord response failure');
+      return message;
+    }
   };
-  let listener;
   const socket = {
     connected: true,
-    on: (event, handler) => { if (event === 'connect') listener = handler; },
+    on: () => {},
     off: () => {},
     timeout: () => ({ emit: (event, payload, callback) => callback(null, { ok: true, report }) })
   };
   const client = { isReady: () => true, user: { id: 'bot' }, channels: { fetch: async () => channel } };
-  const stop = startCommunityHighlightsAnnouncements(client, socket, () => {}, {
-    GUILDSYNC_HIGHLIGHTS_CHANNEL_ID: 'channel', DISCORD_GUILD_ID: 'guild', GUILDSYNC_HIGHLIGHTS_STATE_FILE: statePath
+  const stop = startCommunityHighlightsAnnouncements(client, socket, log, {
+    GUILDSYNC_HIGHLIGHTS_ENABLED: master ? 'true' : 'false',
+    GUILDSYNC_HIGHLIGHTS_SCHEDULES: JSON.stringify([schedule]),
+    GUILDSYNC_HIGHLIGHTS_STATE_FILE: statePath,
+    GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: 'false',
+    DISCORD_GUILD_ID: 'guild'
+  }, { checkIntervalMs, failureRetryMs });
+  return { dir, statePath, sent, stop, schedule, attempts: () => attempts, delivery };
+};
+
+test('an enabled schedule posts one card to its channel and records the occurrence', async () => {
+  const { dir, statePath, sent, stop } = await schedulerFixture();
+  await waitFor(() => sent.length > 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].embeds.length, 1);
+  assert.equal(sent[0].files[0].name, 'highlights-posts.jpg');
+  assert.equal(sent[0].embeds[0].footer.text, '/highlights posts');
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
+    return saved.schedules['sched-1']?.complete
+      && saved.baselines['123456789012345678|discord-posts']?.postedAt > 0;
   });
-  await new Promise(resolve => setTimeout(resolve, 1500));
-  assert.equal(sent.length, 1, 'the first digest posts');
-  assert.ok(sent[0].embeds.length > 0, 'the digest posts embeds');
-  assert.ok(sent[0].files.length > 0, 'the digest carries its card images');
-  await listener();
-  assert.equal(sent.length, 1, 'a reconnect inside the interval does not repeat it');
   const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
-  assert.ok(saved.lastPostedAt > 0);
+  assert.equal(saved.schedules['sched-1'].complete, true);
+  assert.ok(saved.baselines['123456789012345678|discord-posts'].postedAt > 0);
   await stop();
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test('no digest is attempted without a configured channel', async () => {
-  const sent = [];
-  const socket = { connected: true, on: () => {}, off: () => {} };
-  const client = { isReady: () => true, channels: { fetch: async () => { sent.push('fetched'); } } };
-  const stop = startCommunityHighlightsAnnouncements(client, socket, () => {}, {});
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(sent, []);
+test('a retry after a partial digest sends only the unsent messages', async () => {
+  const { dir, statePath, sent, stop, attempts } = await schedulerFixture({
+    card: 'all', failAt: 2, checkIntervalMs: 15, failureRetryMs: 20
+  });
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8')).schedules['sched-1'];
+    return saved?.complete && sent.length === 2;
+  });
+  assert.equal(attempts(), 3, 'the failed second message is retried once');
+  assert.equal(sent.length, 2, 'the first message is not sent again');
+  assert.equal(sent[0].files.length, 10);
+  assert.equal(sent[1].files.length, 1);
+  assert.notEqual(sent[0].files[0].name, sent[1].files[0].name);
   await stop();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a restart after an ambiguous send resumes with the same nonce and does not duplicate', async () => {
+  const first = await schedulerFixture({
+    card: 'all', ambiguousAt: 1, checkIntervalMs: 100000, failureRetryMs: 100000
+  });
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(first.statePath, 'utf8')).schedules['sched-1'];
+    return saved?.pending === 0 && first.sent.length === 1;
+  });
+  await first.stop();
+
+  const second = await schedulerFixture({
+    card: 'all', statePath: first.statePath, delivery: first.delivery,
+    checkIntervalMs: 15, failureRetryMs: 20
+  });
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(second.statePath, 'utf8')).schedules['sched-1'];
+    return saved?.complete && second.sent.length === 2;
+  });
+  assert.equal(second.sent.length, 2, 'the ambiguous first message is not duplicated');
+  assert.equal(second.delivery.messages.size, 2, 'both messages have distinct delivery nonces');
+  assert.equal(second.sent[0], first.sent[0], 'the existing first message is reused');
+  assert.notEqual(second.sent[1].nonce, first.sent[0].nonce);
+  await second.stop();
+  await fs.rm(first.dir, { recursive: true, force: true });
+});
+
+test('an unresolved old delivery stops visibly instead of resending blindly', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-pending-'));
+  const statePath = path.join(dir, 'state.json');
+  const schedule = { id: 'sched-1', enabled: true, channelId: '123456789012345678', card: 'all', frequency: 'daily', time: '00:00' };
+  const occurrence = latestScheduleOccurrence(schedule);
+  await fs.writeFile(statePath, JSON.stringify({
+    version: 2,
+    schedules: { 'sched-1': {
+      key: occurrence.key, fingerprint: scheduleFingerprint(schedule), complete: false,
+      sent: 0, pending: 0, pendingAt: Date.now() - 6 * 60 * 1000
+    } },
+    baselines: {}
+  }));
+  const logs = [];
+  const fixture = await schedulerFixture({
+    card: 'all', statePath, log: message => logs.push(message), checkIntervalMs: 15
+  });
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8')).schedules['sched-1'];
+    return saved?.complete && saved?.interrupted;
+  });
+  assert.deepEqual(fixture.sent, [], 'no message was sent after the safe retry window');
+  assert.match(logs.join('\n'), /older than Discord's nonce-deduplication window/);
+  await fixture.stop();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a failed state save is logged and rejected instead of being ignored', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-state-failure-'));
+  const blockedParent = path.join(dir, 'blocked');
+  await fs.writeFile(blockedParent, 'not a directory');
+  const logs = [];
+  const state = createHighlightsState(path.join(blockedParent, 'state.json'), { log: message => logs.push(message) });
+  state.setSchedule('sched-1', { key: 'now' });
+  await assert.rejects(() => state.save());
+  assert.match(logs.join('\n'), /could not be saved/);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a failed state save before a send logs and sends nothing', async () => {
+  const logs = [];
+  const fixture = await schedulerFixture({
+    blockStateWrites: true, log: message => logs.push(message),
+    checkIntervalMs: 15, failureRetryMs: 100000
+  });
+  await waitFor(() => logs.some(message => /sched-1 failed/.test(message)));
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.deepEqual(fixture.sent, [], 'no message is sent without a durable delivery record');
+  assert.equal(fixture.attempts(), 0);
+  assert.match(logs.join('\n'), /Community highlights state could not be saved/);
+  // The occurrence stays unhandled on disk, so a working save still posts it later.
+  const saved = JSON.parse(await fs.readFile(fixture.statePath, 'utf8')).schedules['sched-1'];
+  assert.equal(saved.key, '2000-01-01T00:00');
+  assert.notEqual(saved.key, latestScheduleOccurrence(fixture.schedule).key);
+  await fixture.stop();
+  await fs.rm(fixture.dir, { recursive: true, force: true });
+});
+
+test('a transient replace error is retried while a permanent one fails at once', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-retry-'));
+  const statePath = path.join(dir, 'state.json');
+  const logs = [];
+  const transientError = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+
+  let replaceAttempts = 0;
+  const flaky = async (from, to) => {
+    // Windows antivirus and the search indexer lock a fresh file briefly, then release it.
+    if (++replaceAttempts <= 2) throw transientError();
+    return fs.rename(from, to);
+  };
+  const state = createHighlightsState(statePath, { log: message => logs.push(message), rename: flaky });
+  state.setSchedule('sched-1', { key: 'now' });
+  await state.save();
+  assert.equal(replaceAttempts, 3, 'the replace is retried until the lock is gone');
+  assert.equal(JSON.parse(await fs.readFile(statePath, 'utf8')).schedules['sched-1'].key, 'now');
+  assert.deepEqual(logs, [], 'a recovered replace is not reported as a failure');
+
+  const permanentError = () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  let permanentAttempts = 0;
+  const broken = createHighlightsState(path.join(dir, 'other.json'), {
+    log: message => logs.push(message),
+    rename: async () => { permanentAttempts++; throw permanentError(); }
+  });
+  broken.setSchedule('sched-2', { key: 'now' });
+  await assert.rejects(() => broken.save(), /no space left on device/);
+  assert.equal(permanentAttempts, 1, 'a non-transient error is not retried');
+  assert.match(logs.join('\n'), /could not be saved: ENOSPC/);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('editing a schedule adopts the latest slot instead of posting a catch-up', async () => {
+  const { dir, statePath, sent, stop } = await schedulerFixture({ storedFingerprint: 'old-channel-or-time' });
+  await waitFor(async () => {
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8')).schedules['sched-1'];
+    return saved?.fingerprint !== 'old-channel-or-time' && saved?.key !== '2000-01-01T00:00';
+  });
+  assert.deepEqual(sent, [], 'the edited schedule waits for its next occurrence');
+  await stop();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('nothing posts without the master switch or an enabled schedule', async () => {
+  for (const options of [{ master: false }, { scheduleEnabled: false, master: true }]) {
+    const { dir, statePath, sent, stop } = await schedulerFixture(options);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.deepEqual(sent, [], JSON.stringify(options));
+    // A disabled schedule's occurrence is consumed so enabling it later waits for the next slot.
+    const saved = JSON.parse(await fs.readFile(statePath, 'utf8'));
+    if (options.master) assert.notEqual(saved.schedules['sched-1']?.key, '2000-01-01T00:00');
+    await stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('movement compares with the last public post and private replies never move it', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-movement-'));
+  const statePath = path.join(dir, 'state.json');
+  await fs.writeFile(statePath, JSON.stringify({
+    version: 2,
+    schedules: {},
+    baselines: {
+      'channel|trader-top-items': {
+        postedAt: Date.UTC(2026, 0, 15, 20, 0),
+        periodKey: '',
+        rows: [{ label: 'B', value: '9 sold' }, { label: 'A', value: '10 sold' }]
+      }
+    }
+  }));
+  const moverReport = {
+    highlights: [{
+      id: 'trader-top-items', title: 'Hot Cargo — last 30 days (Top 5)', unit: 'sold',
+      rows: [{ name: 'A', value: 10 }, { name: 'B', value: 9 }, { name: 'C', value: 8 }]
+    }]
+  };
+  configureHighlightsAutomation({
+    env: { GUILDSYNC_HIGHLIGHTS_STATE_FILE: statePath, GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: 'true' }
+  });
+  const prepared = await prepareHighlightsPost(moverReport, 'cargo', { channelId: 'channel', public: true });
+  const description = prepared.messages[0].files[0].description;
+  assert.match(description, /A \(moved up 1 place\): 10 sold/);
+  assert.match(description, /B \(moved down 1 place\): 9 sold/);
+  assert.match(description, /C \(new entry\): 8 sold/);
+  assert.match(description, /Movement since Jan 15, 2026, 3:00\sPM\sEST/);
+  await prepared.record();
+
+  // The next post compares against the just-recorded order and has no markers.
+  const next = await prepareHighlightsPost(moverReport, 'cargo', { channelId: 'channel', public: true });
+  assert.doesNotMatch(next.messages[0].files[0].description, /moved |new entry/);
+  assert.match(next.messages[0].files[0].description, /Movement since /);
+
+  // A private reply shows no movement and must not replace the baseline.
+  const before = JSON.parse(await fs.readFile(statePath, 'utf8')).baselines['channel|trader-top-items'];
+  const privatePost = await prepareHighlightsPost(moverReport, 'cargo', { channelId: 'channel', public: false });
+  assert.doesNotMatch(privatePost.messages[0].files[0].description, /Movement since|moved |new entry/);
+  await privatePost.record();
+  const after = JSON.parse(await fs.readFile(statePath, 'utf8')).baselines['channel|trader-top-items'];
+  assert.equal(after.postedAt, before.postedAt);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('movement resets when a card enters a new raffle period', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'highlights-period-'));
+  const statePath = path.join(dir, 'state.json');
+  await fs.writeFile(statePath, JSON.stringify({
+    version: 2,
+    schedules: {},
+    baselines: {
+      'channel|tickets-biweekly': { postedAt: Date.UTC(2026, 0, 15, 20, 0), periodKey: 'raffle:biweekly:100', rows: [{ label: 'Frank', value: '10 tickets' }] }
+    }
+  }));
+  configureHighlightsAutomation({ env: { GUILDSYNC_HIGHLIGHTS_STATE_FILE: statePath, GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED: 'true' } });
+  const raffleReport = {
+    highlights: [{ id: 'tickets-biweekly', title: 'Current Bi-weekly ticket purchasers (Top 5)', unit: 'tickets', periodKey: 'raffle:biweekly:200', rows: [{ name: 'Frank', value: 10 }, { name: 'Gina', value: 4 }] }]
+  };
+  const prepared = await prepareHighlightsPost(raffleReport, 'biweekly', { channelId: 'channel', public: true });
+  assert.doesNotMatch(prepared.messages[0].files[0].description, /Movement since|moved |new entry/);
+  await fs.rm(dir, { recursive: true, force: true });
 });

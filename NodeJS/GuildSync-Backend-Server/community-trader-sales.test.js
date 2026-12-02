@@ -35,6 +35,41 @@ test('trader cards can rank the last 14 days and never publish gold totals',()=>
  assert.deepEqual(report.highlights.slice(-2).map(h=>h.id),['guild-joins','discord-joins']);
 });
 
+test('the hot cargo card ranks 30-day items by gold and needs ten sales',()=>{
+ const now=RAFFLE_END-3600, window=30*86400;
+ const sale=(item,quantity,net,timestamp=now)=>({seller:'Seller',buyer:'Buyer',item_name:item,quantity,net,event_timestamp:timestamp});
+ const traderSales=[
+  ...Array.from({length:10},()=>sale('Gold Coast Trader Crate',1,500)),
+  // A lowercase repeat proves the item is grouped by name, not by case.
+  ...Array.from({length:10},()=>sale('Rubedite Sword',1,100)),
+  sale('rubedite sword',1,100),
+  // Ten cheap sales qualify but rank below the higher-gold stock.
+  ...Array.from({length:10},()=>sale('Boundary Stock',1,50,now-window)),
+  // Nine sales, however valuable, fall under the ten-sale floor.
+  ...Array.from({length:9},()=>sale('Aetherial Dust',1,10000)),
+  ...Array.from({length:10},()=>sale('Old Stock',1,9000,now-window-1)),
+  ...Array.from({length:10},()=>sale('Future Stock',1,9000,now+1))
+ ];
+ const card=buildCommunityStatistics({now,traderSales}).highlights.find(h=>h.id==='trader-top-items');
+ assert.equal(card.title,'Hot Cargo — last 30 days (Top 5)');
+ assert.equal(card.unit,'sold');
+ assert.match(card.description,/last 30 days/);
+ assert.match(card.description,/at least 10 recorded sales/);
+ assert.match(card.description,/Valid as of /);
+ assert.deepEqual(card.rows.map(r=>[r.name,r.value]),[
+  ['Gold Coast Trader Crate',10],
+  ['Rubedite Sword',11],
+  ['Boundary Stock',10]
+ ]);
+ // Gold only decides the order; no amount is carried on the card.
+ assert.doesNotMatch(JSON.stringify(card),/gold"|net"|price"/);
+ const top=buildCommunityStatistics({now,traderSales,env:{GUILDSYNC_COMMUNITY_TRADER_TOP_LIMIT:'2'}})
+  .highlights.find(h=>h.id==='trader-top-items');
+ assert.deepEqual(top.rows.map(r=>r.name),['Gold Coast Trader Crate','Rubedite Sword']);
+ assert.match(top.title,/Top 2/);
+ assert.equal(top.periodKey,undefined,'the rolling 30-day card is not tied to a raffle period');
+});
+
 test('buyer rankings count the current 50/50 raffle and split current members from non-members',()=>{
  const now=RAFFLE_END-3600;
  const {salesStart}=buyerRaffleWindow(now);
@@ -71,6 +106,8 @@ test('buyer rankings count the current 50/50 raffle and split current members fr
  // A viewer role (the default here) gets no gold or per-sale amounts in any field.
  const privateCards=report.highlights.filter(h=>['trader-sales','trader-member-buyers','trader-visitor-buyers'].includes(h.id));
  assert.doesNotMatch(JSON.stringify(privateCards),/"(value|price|net|tax)":/);
+ assert.equal(members.periodKey,'raffle:'+buyerRaffleWindow(now).salesEnd);
+ assert.equal(visitors.periodKey,members.periodKey);
  const ids=report.highlights.map(h=>h.id);
  assert.ok(ids.indexOf('trader-items')<ids.indexOf('trader-member-buyers'));
  assert.ok(ids.indexOf('trader-member-buyers')<ids.indexOf('trader-visitor-buyers'));
@@ -177,7 +214,7 @@ test('buyer cards stop exactly at the draw boundaries',()=>{
  assert.deepEqual(cardAt(RAFFLE_END+2*3600).rows.map(r=>r.name),['After']);
 });
 
-test('all four trader cards share the raffle span by default',()=>{
+test('the raffle trader cards share its span by default',()=>{
  const now=RAFFLE_END-3600;
  const roster=[{account_name:'Seller',in_roster:1},{account_name:'Alice',in_roster:1}];
  const {salesStart,salesEnd}=buyerRaffleWindow(now);
