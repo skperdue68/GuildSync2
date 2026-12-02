@@ -2707,6 +2707,26 @@ body {
 .community-highlight li strong small { display:inline; }
 .community-coverage { margin-top:14px; color:#94A3B8; }
 .community-coverage ul { padding-left:18px; margin:6px 0 0; }
+.fundraising-card { display:block; }
+.fundraising-card .report-option-copy { width:100%; min-width:0; }
+.fundraising-sources { display:grid; gap:14px; margin-top:14px; }
+.fundraising-source h4 { margin:0 0 5px; color:#F8FAFC; font-size:15px; }
+.fundraising-source .fundraising-note { margin:0; color:#94A3B8; font-size:12px; }
+.fundraising-events { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+.fundraising-event { border:1px solid rgba(148,163,184,.2); border-radius:8px; background:rgba(15,23,42,.35); }
+.fundraising-event summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; padding:10px 12px; cursor:pointer; }
+.fundraising-event summary::-webkit-details-marker { display:none; }
+.fundraising-date { color:#F8FAFC; font-weight:700; }
+.fundraising-total { color:#BFDBFE; font-size:13px; }
+.fundraising-count { margin-left:auto; color:#94A3B8; font-size:12px; }
+.fundraising-price { margin:0; padding:0 12px 8px; color:#94A3B8; font-size:12px; }
+.fundraising-table-wrap { overflow-x:auto; padding:0 12px 12px; }
+.fundraising-table { width:100%; border-collapse:collapse; font-size:12px; }
+.fundraising-table th,.fundraising-table td { padding:6px 8px; text-align:left; border-bottom:1px solid rgba(148,163,184,.15); overflow-wrap:anywhere; }
+.fundraising-table th { color:#CBD5E1; font-weight:600; }
+.fundraising-period { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; padding:9px 12px; }
+.fundraising-period .fundraising-count { margin-left:auto; }
+.community-overview dd small { display:block; margin-top:2px; color:#94A3B8; font-size:12px; font-weight:400; }
 .raffle-bonus-card form { display: grid; gap: 14px; margin-top: 14px; }
 .raffle-bonus-tiers { border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px; padding: 12px; }
 .raffle-bonus-tiers legend { font-weight: 700; padding: 0 6px; }

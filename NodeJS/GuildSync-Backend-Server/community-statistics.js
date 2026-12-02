@@ -250,7 +250,7 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
 // promptly and long enough to stay stable while someone quotes a card.
 const TRADER_SNAPSHOT_SECONDS=300;
 const traderSnapshots=new WeakMap();
-async function boundEsoGuildId(db){
+export async function boundEsoGuildId(db){
  try {
   const [rows]=await db.execute('SELECT value FROM guildsync_settings WHERE setting_key = ?',['eso_guild_id']);
   const guildId=String(rows?.[0]?.value||'').trim();

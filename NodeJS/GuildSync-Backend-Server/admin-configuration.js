@@ -142,6 +142,26 @@ const configurationHelp={
   "section": "",
   "help": "Hours a closed 50/50 raffle stays on the Guild Regulars and Window Shoppers cards after its draw so its buyer standings can still be quoted. After that, the next community statistics refresh shows the new raffle. A draw is one hour after ticket sales close. Set 0 to switch at the draw itself. The default is 1 hour; enter 0 to 168."
  },
+ "GUILDSYNC_FUNDRAISING_ENABLED": {
+  "section": "Weekly refresh",
+  "help": "Reads the auction and Fishing For The Guild Google Sheets for the Guild Fundraising section of Reports. The startup read fills the report; each workbook then refreshes on its own day and time below, and an admin can refresh both on demand from Reports."
+ },
+ "GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY": {
+  "section": "Weekly refresh",
+  "help": "Weekday the auction workbook is read again. Choose Off to refresh it only from the Reports page. Auctions are still being scheduled, so this starts on the same slot as FFTG."
+ },
+ "GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME": {
+  "section": "Weekly refresh",
+  "help": "Time of day in Eastern time for the auction refresh, written as 24-hour HH:MM. Daylight saving time is handled automatically. The default is 00:00, which is midnight at the start of the chosen day."
+ },
+ "GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY": {
+  "section": "Weekly refresh",
+  "help": "Weekday the FFTG workbook is read again. FFTG runs on Sunday, so Monday is the default and picks up Sunday's event. Choose Off to refresh it only from the Reports page."
+ },
+ "GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME": {
+  "section": "Weekly refresh",
+  "help": "Time of day in Eastern time for the FFTG refresh, written as 24-hour HH:MM. Daylight saving time is handled automatically. The default is 00:00, which is midnight at the start of the chosen day."
+ },
  "GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE": {
   "section": "",
   "help": "Subject used for ESO raffle deposit receipt mail. Use the placeholders below to include purchase or raffle details."
@@ -195,6 +215,11 @@ export const configurationCatalog=[
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_TOP_LIMIT','Members listed per trader card','number',5,{min:1,max:25}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_TRADER_GOLD_VISIBILITY','Who sees trader gold','select','user',{options:['user','admin','never']}),
  define('backend','Community highlights','GUILDSYNC_COMMUNITY_HIDDEN_HIGHLIGHTS','Hidden highlight cards (ids, comma separated)','cards',''),
+ define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_ENABLED','Enable the auction and FFTG report','boolean',true),
+ define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY','Auction sheet refresh day','select','Monday',{options:['Off','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']}),
+ define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME','Auction sheet refresh time (Eastern)','time','00:00'),
+ define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY','FFTG sheet refresh day','select','Monday',{options:['Off','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']}),
+ define('backend','Guild fundraising','GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME','FFTG sheet refresh time (Eastern)','time','00:00'),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED','Send the early-purchase nudge','boolean',true),
 define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE','Receipt subject','template','Raffle ticket deposit received',{maxLength:200,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']}),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BODY_TEMPLATE','Receipt body','template','Hi {recipient},\n\nThank you for supporting Alphabet Mafia!\n\nWe received your guild bank deposit of {amount} gold.\nTicket Credit Earned: {ticket_quantity}\n{bonus_note_block}\nTransaction ID: {event_id}\n\n-- Alphabet Mafia',{maxLength:10000,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']})
@@ -214,6 +239,7 @@ function typed(item,value){
  if(item.type==='roles' && text && text.split(',').some(ref=>!ref.trim()||/[\x00-\x1f\x7f]/.test(ref)||ref.trim().startsWith('@')||ref.includes('<@')))throw Error(item.label+' must contain comma-separated role names or IDs without @.');
  if(item.type==='hours' && (!text || text.split(',').some(v=>!v.trim() || !Number.isFinite(Number(v))||Number(v)<=0||Number(v)>8760)))throw Error(item.label+' must contain positive hours.');
  if(item.type==='cards' && text && text.split(',').some(id=>!COMMUNITY_HIGHLIGHT_IDS.includes(id.trim().toLowerCase())))throw Error(item.label+' must contain comma-separated card ids.');
+ if(item.type==='time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(text))throw Error(item.label+' must be a 24-hour time like 00:00.');
  if(item.type==='select'&&!item.options.includes(text))throw Error('Invalid '+item.label+'.');
  if(item.type==='template'&&!text.trim())throw Error(item.label+' cannot be blank; use the .env default instead.');
  if(item.type==='template')for(const match of text.matchAll(/\{([^{}]+)\}/g))if(!item.placeholders.includes(match[1]))throw Error('Unknown placeholder: '+match[1]);

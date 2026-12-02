@@ -9,6 +9,7 @@ import {createUserSwitches,initializeUserSwitchSchema,registerUserSwitchSocket,r
 import {registerApplicationHistorySocket} from './application-history.js';
 import {createRosterNoteAccess} from './roster-note-access.js';
 import {registerCommunityStatisticsSocket} from './community-statistics.js';
+import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler} from './guild-fundraising.js';
 import {registerUserSettingsSocket} from './user-settings.js';
 import {startSheetsExportRecovery} from './sheets-export-queue.js';
 import {initializeVoiceIdentitySchema,createVoiceIdentityService,registerVoiceIdentityRoutes,registerVoiceOnlyConnection,authorizeVoiceRequester,authenticateVoiceSocket} from './voice-auth.js';
@@ -149,6 +150,7 @@ let sheetsRuntime;
 let sheetsExportRecovery;
 let sheetsMoveRecovery;
 let depositMailSweep;
+let fundraisingSync;
 let configurationService;
 let voiceIdentityService;
 
@@ -161,6 +163,7 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   await initializeEsoGuildIdentity(applicationDB);
   await initializeDiscordReminders(applicationDB);
   await initializeMembershipDMs(applicationDB);
+  await initializeFundraisingSchema(applicationDB);
   Log(ESO_GUILD_CONFIGURATION.strict ? `ESO imports restricted to guild ${ESO_GUILD_CONFIGURATION.guildId}.` : 'ESO guild isolation: legacy mode; set GUILDSYNC_ESO_GUILD_ID after updating add-ons to enforce guild identity.');
   configurationService = createConfigurationService(applicationDB,{applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
   await configurationService.initialize();
@@ -186,6 +189,7 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
     }
   });
 
+  fundraisingSync = startFundraisingScheduler(applicationDB, { log: async message => Log(message) });
   Log(`MariaDB database ready: ${GUILDSYNC_DB_NAME}`);
 } catch (error) {
   Log('Failed to initialize MariaDB: '+error.message);
@@ -786,6 +790,20 @@ function registerGuildSyncConnection(socket) {
       const role=roleViews.effective(current.guildSyncRoleViewId,rows[0]?.role)||rows[0]?.role;
       // Return the role that was just read, so a report cannot reuse a stale socket role.
       return Number(rows[0]?.allowed)===1 && ['viewer','user','admin'].includes(role) ? role : false;
+    }
+  });
+  registerFundraisingSocket(socket,{
+    db:applicationDB,
+    log: async message=>Log(message),
+    authorizeViewer:async current=>{
+      const [rows]=await loginDB.execute('SELECT role,allowed FROM guildsync_users WHERE discord_user_id=? LIMIT 1',[current.guildSyncUser.discord_user_id]);
+      const role=roleViews.effective(current.guildSyncRoleViewId,rows[0]?.role)||rows[0]?.role;
+      return Number(rows[0]?.allowed)===1 && ['viewer','user','admin'].includes(role) ? role : false;
+    },
+    authorizeAdmin:async current=>{
+      const [rows]=await loginDB.execute('SELECT role,allowed FROM guildsync_users WHERE discord_user_id=? LIMIT 1',[current.guildSyncUser.discord_user_id]);
+      const role=roleViews.effective(current.guildSyncRoleViewId,rows[0]?.role)||rows[0]?.role;
+      return Number(rows[0]?.allowed)===1 && role==='admin';
     }
   });
   registerUserSettingsSocket(socket,{db:loginDB,authorizeUser:async id=>{
