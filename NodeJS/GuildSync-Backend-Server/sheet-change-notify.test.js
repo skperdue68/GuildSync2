@@ -112,10 +112,12 @@ test('the registered Express route accepts a real POST', async t => {
   const app = express();
   app.use(express.json());
   let scheduled = null;
+  const logs = [];
   registerSheetChangeRoute(app, {
     notify: change => { scheduled = change; return {source: change.source, dueAt: 1750000000000, sheets: [change.sheet]}; },
     secret: 'shared-secret',
-    settings: () => settings
+    settings: () => settings,
+    log: async message => logs.push(message)
   });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
@@ -132,6 +134,9 @@ test('the registered Express route accepts a real POST', async t => {
   assert.equal(body.source, 'auction');
   assert.deepEqual(body.sheets, ['Totals']);
   assert.deepEqual(scheduled, {source: 'auction', sheet: 'Totals'});
+  // The POST is logged as it arrives, before the wait ends.
+  assert.ok(logs.some(message => /Sheet change notification: auction worksheet "Totals" received; 1 worksheet waiting, read due /.test(message)),
+    'the arrival names the workbook source and worksheet');
 });
 
 test('the endpoint rejects unconfigured, wrong-secret, incomplete and unknown requests', async () => {
