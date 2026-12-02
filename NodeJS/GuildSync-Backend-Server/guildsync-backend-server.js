@@ -799,11 +799,6 @@ function registerGuildSyncConnection(socket) {
       const [rows]=await loginDB.execute('SELECT role,allowed FROM guildsync_users WHERE discord_user_id=? LIMIT 1',[current.guildSyncUser.discord_user_id]);
       const role=roleViews.effective(current.guildSyncRoleViewId,rows[0]?.role)||rows[0]?.role;
       return Number(rows[0]?.allowed)===1 && ['viewer','user','admin'].includes(role) ? role : false;
-    },
-    authorizeAdmin:async current=>{
-      const [rows]=await loginDB.execute('SELECT role,allowed FROM guildsync_users WHERE discord_user_id=? LIMIT 1',[current.guildSyncUser.discord_user_id]);
-      const role=roleViews.effective(current.guildSyncRoleViewId,rows[0]?.role)||rows[0]?.role;
-      return Number(rows[0]?.allowed)===1 && role==='admin';
     }
   });
   registerUserSettingsSocket(socket,{db:loginDB,authorizeUser:async id=>{

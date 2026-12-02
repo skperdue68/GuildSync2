@@ -76,15 +76,15 @@ export function renderGuildFundraising(report){
  <div class="community-coverage">${stamp(report.lastSyncAt)?`<p>Read from Google Sheets ${escape(stamp(report.lastSyncAt))}.</p>`:'<p>These figures have not been read from Google Sheets yet.</p>'}${report.lastSyncError?`<p>The last read failed: ${escape(report.lastSyncError)}</p>`:''}</div>`;
 }
 
-export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'}){
- let report=null,loading=false,refreshing=false,error='',warning='',sessionKey=getSessionKey(),generation=0;
+export function createGuildFundraisingPanel({request,getSessionKey=()=>'default',canEdit=()=>false}){
+ let report=null,loading=false,refreshing=false,fullRead=false,error='',warning='',sessionKey=getSessionKey(),generation=0;
  const wired=new WeakSet();
- const ensureSession=()=>{const key=getSessionKey();if(key!==sessionKey){sessionKey=key;generation++;report=null;loading=false;error='';warning='';}return key;};
- const message=()=>loading?(refreshing?'Reading both Google Sheets workbooks… this can take up to a minute.':'Loading guild fundraising…'):(error||warning);
+ const ensureSession=()=>{const key=getSessionKey();if(key!==sessionKey){sessionKey=key;generation++;report=null;loading=false;fullRead=false;error='';warning='';}return key;};
+ const message=()=>loading?(fullRead?'Re-reading every tab of both Google Sheets workbooks… this can take a few minutes.':refreshing?'Reading both Google Sheets workbooks… this can take up to a minute.':'Loading guild fundraising…'):(error||warning);
  const render=()=>{ensureSession();return `<article class="report-option-card fundraising-card" data-fundraising-card><div class="report-option-copy">
   <h3><button type="button" class="report-section-toggle" data-report-toggle="fundraising" data-fundraising-toggle aria-expanded="false" aria-controls="fundraisingContent">Guild Fundraising <span aria-hidden="true">▾</span></button></h3>
   <div id="fundraisingContent" class="report-section-content" inert><div class="report-section-inner">
-  <div class="community-toolbar"><p>Revenue by date from auctions, Fishing For The Guild, trader taxes and raffles. Read-only for all approved roles.</p><button type="button" class="refresh-discord-button" data-fundraising-refresh ${loading?'disabled':''}>Refresh</button></div>
+  <div class="community-toolbar"><p>Revenue by date from auctions, Fishing For The Guild, trader taxes and raffles. Read-only for all approved roles.</p><button type="button" class="refresh-discord-button" data-fundraising-refresh ${loading?'disabled':''}>Refresh</button>${canEdit()?`<button type="button" class="refresh-discord-button" data-fundraising-full-refresh ${loading?'disabled':''}>Re-read everything</button>`:''}</div>
   <p class="community-status" role="status" aria-live="polite" data-fundraising-status>${escape(message())}</p>
   <div data-fundraising-results aria-busy="${loading}">${renderGuildFundraising(report)}</div>
   </div></div></div></article>`;};
@@ -92,19 +92,19 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
   const card=root?.querySelector('[data-fundraising-card]');if(!card)return;
   const scroll=card.closest('.reports-scroll-area'),top=scroll?.scrollTop,left=scroll?.scrollLeft;
   const results=card.querySelector('[data-fundraising-results]');results.innerHTML=renderGuildFundraising(report);results.setAttribute?.('aria-busy',String(loading));
-  card.querySelector('[data-fundraising-status]').textContent=message();card.querySelector('[data-fundraising-refresh]').disabled=loading;
+  card.querySelector('[data-fundraising-status]').textContent=message();card.querySelector('[data-fundraising-refresh]').disabled=loading;const fullButton=card.querySelector('[data-fundraising-full-refresh]');if(fullButton)fullButton.disabled=loading;
   if(scroll){scroll.scrollTop=top;scroll.scrollLeft=left;}
  };
- const load=async(root,{refresh=false}={})=>{
+ const load=async(root,{refresh=false,full=false}={})=>{
   if(!ensureSession()||loading)return;
-  const requestGeneration=generation;loading=true;refreshing=refresh;error='';warning='';update(root);
+  const requestGeneration=generation;loading=true;refreshing=refresh;fullRead=full;error='';warning='';update(root);
   try{
-   const response=await request('guildsync:request-fundraising',{refresh});
+   const response=await request('guildsync:request-fundraising',{refresh,full});
    ensureSession();if(requestGeneration!==generation)return;
    if(!response?.ok)throw new Error(response?.message || 'Could not load guild fundraising. Please refresh to retry.');
    report=response.report||null;warning=String(response.warning||'');
   }catch(cause){ensureSession();if(requestGeneration===generation)error=cause?.message || 'Could not load guild fundraising. Please refresh to retry.';}
-  finally{ensureSession();if(requestGeneration===generation){loading=false;refreshing=false;update(root);}}
+  finally{ensureSession();if(requestGeneration===generation){loading=false;refreshing=false;fullRead=false;update(root);}}
  };
  const wire=(root=document)=>{
   ensureSession();
@@ -112,7 +112,7 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
   const toggle=card.querySelector('[data-fundraising-toggle]');
   const isOpen=()=>toggle.getAttribute('aria-expanded')==='true';
   toggle.addEventListener('click',()=>{if(isOpen())return load(root);});
-  card.querySelector('[data-fundraising-refresh]').addEventListener('click',()=>load(root,{refresh:true}));
+  card.querySelector('[data-fundraising-refresh]').addEventListener('click',()=>load(root,{refresh:true}));card.querySelector('[data-fundraising-full-refresh]')?.addEventListener('click',()=>load(root,{refresh:true,full:true}));
   if(isOpen())return load(root);
  };
  return {render,wire,load};

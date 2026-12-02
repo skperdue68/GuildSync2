@@ -517,12 +517,12 @@ export async function syncSource(db, { source, settings = fundraisingSettings(),
   });
 }
 
-export async function syncFundraising(db, { fetchImpl = fetch, settings = fundraisingSettings(), log = async () => {}, timeoutMs = 20000 } = {}) {
+export async function syncFundraising(db, { fetchImpl = fetch, settings = fundraisingSettings(), log = async () => {}, timeoutMs = 20000, full } = {}) {
   if (!settings.enabled) return { skipped: true, sources: [] };
   const results = [];
   for (const source of SOURCES) {
     try {
-      results.push(await syncSource(db, { source, settings, fetchImpl, log, timeoutMs }));
+      results.push(await syncSource(db, { source, settings, fetchImpl, log, timeoutMs, full }));
     } catch (error) {
       // One workbook failing keeps the other's cached figures visible.
       await log(`Guild fundraising ${source} sync failed: ${error.message}`);
@@ -685,7 +685,7 @@ export async function buildFundraisingReport(db, { now = Math.floor(Date.now() /
 
 // A socket that stays open keeps the role it authenticated with, so the stored
 // role is checked again on every request, exactly like community highlights.
-export function registerFundraisingSocket(socket, { db, sync = syncFundraising, authorizeViewer, authorizeAdmin, log = async () => {} }) {
+export function registerFundraisingSocket(socket, { db, sync = syncFundraising, authorizeViewer, log = async () => {} }) {
   const reply = (callback, event, response) => typeof callback === 'function'
     ? callback(response) : socket.emit(event, response);
 
@@ -704,7 +704,9 @@ export function registerFundraisingSocket(socket, { db, sync = syncFundraising, 
       let warning = '';
       if (request.refresh) {
         if (role === 'admin') {
-          try { await sync(db); } catch (error) {
+          // An admin can force a full read of every detail tab, so a stale or
+          // missed tab is rebuilt without editing the database.
+          try { await sync(db, request.full ? { full: true } : {}); } catch (error) {
             warning = `Google Sheets could not be read (${error.message}); showing the saved figures.`;
             await log(`Guild fundraising refresh failed: ${error.message}`);
           }
@@ -714,20 +716,6 @@ export function registerFundraisingSocket(socket, { db, sync = syncFundraising, 
     } catch (error) {
       await log(`Guild fundraising report failed: ${error.message}`);
       reply(callback, 'guildsync:fundraising-report', { ok: false, message: 'Guild fundraising could not be loaded.' });
-    }
-  });
-
-  socket.on('guildsync:refresh-fundraising', async (payload, callback) => {
-    if (typeof payload === 'function') { callback = payload; payload = {}; }
-    const approved = socket.guildSyncAuthenticated && authorizeAdmin
-      ? await Promise.resolve(authorizeAdmin(socket)).catch(() => false) : false;
-    if (!approved) return reply(callback, 'guildsync:fundraising-refresh', { ok: false, message: 'Only admins can refresh guild fundraising.' });
-    try {
-      const result = await sync(db);
-      reply(callback, 'guildsync:fundraising-refresh', { ok: true, result, report: await buildFundraisingReport(db) });
-    } catch (error) {
-      await log(`Guild fundraising refresh failed: ${error.message}`);
-      reply(callback, 'guildsync:fundraising-refresh', { ok: false, message: `Guild fundraising refresh failed: ${error.message}` });
     }
   });
 }

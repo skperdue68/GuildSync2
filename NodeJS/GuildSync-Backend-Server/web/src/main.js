@@ -289,7 +289,7 @@ let raffleBonusDraft = null;
 let bonusResetToDefaults = false;
 const reportsAccordion=createAccordionState();
 const communityStatisticsPanel=createCommunityStatisticsPanel({request:(event,payload)=>emitSocketWithAck(event,payload,30000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:''});
-const guildFundraisingPanel=createGuildFundraisingPanel({request:(event,payload)=>emitSocketWithAck(event,payload,180000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:''});
+const guildFundraisingPanel=createGuildFundraisingPanel({request:(event,payload)=>emitSocketWithAck(event,payload,180000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const adminConfigurationPanel=createConfigurationPanel({canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 let raffleBonusRaffles = [];
 let selectedBonusRaffle = '';

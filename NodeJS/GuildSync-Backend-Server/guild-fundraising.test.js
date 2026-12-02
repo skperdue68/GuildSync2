@@ -266,6 +266,25 @@ test('a refresh reads a detail tab without stored detail, logs it, and skips the
   assert.equal(insert.params[6], 2);
 });
 
+test('a forced full read takes every detail tab of both workbooks', async () => {
+  const settings = { enabled: true, auctionSheetId: AUCTION_SHEET, fftgSheetId: '1_YvIgkIaUurFoQweYEBQ-O9RR84EhHljQ2UIMCsJl1w' };
+  const fetched = [];
+  const fetchImpl = async url => {
+    const auction = url.includes(AUCTION_SHEET);
+    const tabs = auction
+      ? [{ name: 'Totals', gid: '1' }, { name: '10.30.26', gid: '2' }, { name: '1.24.26', gid: '3' }]
+      : [{ name: 'Event Date', gid: '1' }, { name: 'Wins', gid: '2' }, { name: '11.22.26', gid: '3' }, { name: '11.15.26', gid: '4' }];
+    if (url.includes('htmlview')) return { ok: true, status: 200, text: async () => htmlView(tabs) };
+    const gid = url.match(/gid=(\d+)/)[1];
+    fetched.push(`${auction ? 'auction' : 'fftg'}:${gid}`);
+    const csv = gid === '1' ? (auction ? AUCTION_TOTALS : FFTG_TOTALS) : (auction ? AUCTION_LOTS : FFTG_EVENT);
+    return { ok: true, status: 200, text: async () => csv };
+  };
+  const result = await syncFundraising(recordingDB(), { fetchImpl, settings, full: true });
+  assert.deepEqual([...fetched].sort(), ['auction:1', 'auction:2', 'auction:3', 'fftg:1', 'fftg:3', 'fftg:4'].sort());
+  assert.deepEqual(Object.fromEntries(result.sources.map(source => [source.source, source.detailTabs])), { auction: 2, fftg: 2 });
+});
+
 test('an FFTG tab date beats a stale title date', async () => {
   const db = recordingDB();
   const title = `"Alphabet Mafia's Fishing For The Guild Event - January 7, 2023 - Week 73",,\n"Player\nName","Total\nFish","Total Fish\nDonation","Fish Sales\n Total"\nAngler,3,300,275,`;
@@ -343,11 +362,10 @@ test('only approved viewers get the report, and only admins refresh', async () =
     'FROM guildsync_fundraising_rows': [[], []],
     'FROM guildsync_fundraising_metadata': [[], []]
   });
-  let syncs = 0;
+  let syncs = 0, syncOptions = null;
   registerFundraisingSocket(socket, {
-    db, sync: async () => { syncs++; },
-    authorizeViewer: async current => current.guildSyncUser?.role || false,
-    authorizeAdmin: async current => current.guildSyncUser?.role === 'admin'
+    db, sync: async (_, options) => { syncs++; syncOptions = options; },
+    authorizeViewer: async current => current.guildSyncUser?.role || false
   });
   const ask = payload => new Promise(resolve => handlers.get('guildsync:request-fundraising')(payload, resolve));
   assert.equal((await ask({})).ok, false);
@@ -360,10 +378,10 @@ test('only approved viewers get the report, and only admins refresh', async () =
   socket.guildSyncUser = { role: 'admin' };
   await ask({ refresh: true });
   assert.equal(syncs, 1);
-  const refresh = payload => new Promise(resolve => handlers.get('guildsync:refresh-fundraising')(payload, resolve));
-  assert.equal((await refresh({})).ok, true);
-  socket.guildSyncUser = { role: 'viewer' };
-  assert.equal((await refresh({})).ok, false);
+  assert.deepEqual(syncOptions, {}, 'a normal refresh stays incremental');
+  await ask({ refresh: true, full: true });
+  assert.equal(syncs, 2);
+  assert.deepEqual(syncOptions, { full: true }, 'the admin full re-read reads every tab of both workbooks');
 });
 
 // traderWeekStart takes unix seconds, like the stored event timestamps.

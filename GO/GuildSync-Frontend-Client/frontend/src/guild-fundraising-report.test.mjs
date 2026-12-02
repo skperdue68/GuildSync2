@@ -105,3 +105,18 @@ test('the panel renders collapsed and loads when its section opens', async () =>
   assert.match(markup, /Open this section to load guild fundraising/);
   assert.equal(requests.length, 0);
 });
+
+test('only an admin is offered the full workbook re-read', async () => {
+  const calls = [];
+  const admin = createGuildFundraisingPanel({
+    request: async (event, payload) => { calls.push({ event, payload }); return { ok: true, report }; },
+    canEdit: () => true
+  });
+  const markup = admin.render();
+  assert.match(markup, /data-fundraising-full-refresh/);
+  assert.match(markup, /Re-read everything/);
+  await admin.load(undefined, { refresh: true, full: true });
+  assert.deepEqual(calls, [{ event: 'guildsync:request-fundraising', payload: { refresh: true, full: true } }]);
+  assert.doesNotMatch(createGuildFundraisingPanel({ request: async () => ({ ok: true, report }) }).render(),
+    /data-fundraising-full-refresh/);
+});

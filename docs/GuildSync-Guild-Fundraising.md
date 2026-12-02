@@ -55,7 +55,12 @@ keeps an FFTG refresh to a handful of requests instead of one per event. Events
 already in the database keep their stored lots or anglers when only the newest
 tab is read. Every other detail tab is still compared with the stored detail as
 a cheap guard: a tab whose date has no stored detail yet is read after all and
-logged, so an event filed below the newest tab is not silently missed. Both slots default to **Monday at 00:00**, because FFTG runs
+logged, so an event filed below the newest tab is not silently missed.
+
+An admin also has **Re-read everything** in the panel toolbar. It forces a full
+read of every detail tab in both workbooks, so a stale or missed tab can be
+rebuilt without editing the database. It takes longer than a normal refresh, so
+the panel says it is reading every tab while it runs. Both slots default to **Monday at 00:00**, because FFTG runs
 on Sunday and the auction schedule is still being settled. Change either slot in
 Administrator Configuration under **Guild fundraising**:
 
