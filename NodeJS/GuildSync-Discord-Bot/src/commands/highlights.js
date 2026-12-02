@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
-import { requestCommunityHighlights, highlightChoices, highlightMessages } from '../community-highlights.js';
+import { requestCommunityHighlights, highlightChoices } from '../community-highlights.js';
+import { prepareHighlightsPost } from '../community-highlights-automation.js';
 import { Log } from '../helper.js';
 
 export const data = new SlashCommandBuilder()
@@ -25,10 +26,13 @@ export async function execute(interaction, guildSyncSocket, log = Log) {
   try {
     // The bot has no member identity, so the report is read-only and never includes gold.
     const report = await requestCommunityHighlights(guildSyncSocket);
-    const [first, ...rest] = await highlightMessages(report, card);
+    const prepared = await prepareHighlightsPost(report, card, { channelId: interaction.channelId, public: isPublic });
+    const [first, ...rest] = prepared.messages;
     if (!first) throw new Error(card ? 'That highlight card has no records yet.' : 'No community highlights are available yet.');
     await interaction.editReply({ ...first, allowedMentions: { parse: [] } });
     for (const payload of rest) await interaction.followUp({ ...payload, allowedMentions: { parse: [] } });
+    // Only a public post is a new "last shown" point; a private reply must not move it.
+    await prepared.record();
   } catch (error) {
     log(`Community highlights failed: ${error.message}`);
     await interaction.editReply({ content: error.message, allowedMentions: { parse: [] } });

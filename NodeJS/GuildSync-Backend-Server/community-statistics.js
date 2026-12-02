@@ -3,6 +3,11 @@ import {monthlySalesEndAtOrAfter, previousMonthlySalesEnd} from './raffle-schedu
 
 const LEADERBOARD_LIMIT=5;
 const TRADER_WINDOW_SECONDS=14*24*60*60;
+// The item card always looks back a full 30 days, whichever seller window the guild picks,
+// so a best seller does not disappear the moment a new 50/50 raffle starts.
+const TRADER_ITEM_WINDOW_SECONDS=30*24*60*60;
+// An item needs a real track record before it can claim a best-seller place.
+const TRADER_ITEM_MIN_SALES=10;
 // A closed 50/50 raffle keeps its buyer standings on the cards until the configured
 // linger passes after its draw, so they can still be quoted; the next refresh after
 // that shows the new raffle. Administrators change this live; one hour is the default.
@@ -35,7 +40,7 @@ export function traderGoldVisibility(env=process.env){
  const raw=String(env?.GUILDSYNC_COMMUNITY_TRADER_GOLD_VISIBILITY||'').trim().toLowerCase();
  return ['user','admin','never'].includes(raw)?raw:'user';
 }
-export const COMMUNITY_HIGHLIGHT_IDS=['guild-joins','discord-joins','longest-member','newest-member','discord-busiest','discord-posts','discord-reactions','tickets-biweekly','tickets-monthly','raffle-bonus','raffle-spending','trader-sales','trader-items','trader-member-buyers','trader-visitor-buyers'];
+export const COMMUNITY_HIGHLIGHT_IDS=['guild-joins','discord-joins','longest-member','newest-member','discord-busiest','discord-posts','discord-reactions','tickets-biweekly','tickets-monthly','raffle-bonus','raffle-spending','trader-sales','trader-items','trader-top-items','trader-member-buyers','trader-visitor-buyers'];
 export function hiddenHighlights(env=process.env){
  return new Set(String(env?.GUILDSYNC_COMMUNITY_HIDDEN_HIGHLIGHTS||'')
   .split(',').map(id=>id.trim().toLowerCase()).filter(Boolean));
@@ -75,6 +80,7 @@ const nameKey=value=>bareName(value).toLowerCase();
 const EMPTY_TEXT={
  'trader-sales':'No guild trader sales in this span yet.',
  'trader-items':'No guild trader sales in this span yet.',
+ 'trader-top-items':'No guild trader sales in the last 30 days yet.',
  'trader-member-buyers':'No member-to-member trader sales in this raffle yet.',
  'trader-visitor-buyers':'No visiting buyers at the guild trader in this raffle yet.',
  'raffle-bonus':'No ticket purchases in the current raffles yet.',
@@ -146,7 +152,7 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  add('discord-posts','Most Posts','New Discord posts recorded in the last 30 days; bots and system messages excluded.','posts',leaders(recordedActivity.filter(r=>r.activity_type==='post'),r=>r.discord_id,r=>positive(r.activity_count)));
  add('discord-reactions','Most Reactions Given','Emoji reactions given in the last 30 days, including likes. Each member/message/emoji counts once; removing a reaction does not subtract it.','reactions',leaders(recordedActivity.filter(r=>r.activity_type==='reaction'),r=>r.discord_id,r=>positive(r.activity_count)));
  const purchases=banking.filter(r=>typeOf(r.type)&&positive(r.purchasedTickets)>0&&Number(r.time)>0&&Number(r.time)<=now).map(r=>({...r,account_name:r.displayName}));
- for(const w of windows){const rows=purchases.filter(r=>typeOf(r.type)===w.type&&Number(r.time)>=w.salesStart&&Number(r.time)<=w.salesEnd);add('tickets-'+w.type,'Current '+(w.type==='monthly'?'50/50':'Bi-weekly')+' ticket purchasers (Top '+LEADERBOARD_LIMIT+')','Purchased tickets only; bonus tickets excluded.','tickets',leaders(rows,r=>r.displayName,r=>positive(r.purchasedTickets)));}
+ for(const w of windows){const rows=purchases.filter(r=>typeOf(r.type)===w.type&&Number(r.time)>=w.salesStart&&Number(r.time)<=w.salesEnd);add('tickets-'+w.type,'Current '+(w.type==='monthly'?'50/50':'Bi-weekly')+' ticket purchasers (Top '+LEADERBOARD_LIMIT+')','Purchased tickets only; bonus tickets excluded.','tickets',leaders(rows,r=>r.displayName,r=>positive(r.purchasedTickets)),{periodKey:'raffle:'+w.type+':'+w.salesEnd});}
  // Bonus tickets actually earned in the raffles currently on sale: participation and
  // the bonus cost, scored with the same per-purchase policy the receipts use. Manual
  // ticket entries already carry a discretionary count and are left out.
@@ -176,7 +182,7 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
    ? `${earning.size} of ${buyers.size} buyers earned bonus tickets`
    : 'No ticket buyers yet in this raffle'};
  });
- if(bonusRows.length)add('raffle-bonus','Bonus Tickets Awarded (current raffles)','Early-purchase bonus tickets earned in each raffle currently on sale, scored with the bonus settings in force when each purchase was made. Manual ticket entries are excluded.','bonus tickets',bonusRows);
+ if(bonusRows.length)add('raffle-bonus','Bonus Tickets Awarded (current raffles)','Early-purchase bonus tickets earned in each raffle currently on sale, scored with the bonus settings in force when each purchase was made. Manual ticket entries are excluded.','bonus tickets',bonusRows,{periodKey:'raffles:'+windows.map(w=>w.type+':'+w.salesEnd).join('|')});
  const spending=r=>{const n=positive(r.amount),digit=Math.trunc(n)%10;return [1,3].includes(digit)&&n>digit?n-digit:n;};
  const recentPurchases=purchases.filter(r=>Number(r.time)>=now-90*86400);
  add('raffle-spending','Raffle spending (last 90 days, Top '+LEADERBOARD_LIMIT+')','Recorded ticket purchases in the last 90 days across both raffles, excluding +1/+3 markers; retained banking history only.','gold',leaders(recentPurchases,r=>r.displayName,spending));
@@ -192,8 +198,8 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  // The newest recorded sale makes a stale import visible instead of silently shrinking totals.
  const latestTraderAt=traderSales.reduce((latest,row)=>Math.max(latest,Number(row.event_timestamp)||0),0);
  const freshness=!traderScoped?'Trader sales are not listed because this installation is not bound to one ESO guild.':latestTraderAt>0?`Valid as of ${clockStamp(latestTraderAt,zone)}.`:'No trader sales recorded yet.';
- // All four trader cards share the raffle span by default; the rolling 14-day seller
- // window stays available for guilds that prefer it.
+ // The seller and buyer cards share the raffle span by default; the rolling 14-day
+ // seller window stays available for guilds that prefer it. Hot Cargo always uses 30 days.
  const raffleWindow=buyerRaffleWindow(now,env);
  const raffleEnd=Math.min(now,raffleWindow.salesEnd);
  const raffleWindowMode=traderWindowSetting!=='14 days';
@@ -209,8 +215,29 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  const describe=(...parts)=>parts.filter(Boolean).join(' ');
  // Card titles carry a little guild-market flavour; each description still spells out
  // exactly what is counted, so the theme never replaces the meaning.
- add('trader-sales',traderTitle('Market Moguls'),describe(`Highest gold earned on guild trader sales ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,withGold(leaders(sellerRows,r=>r.account_name,earned,traderTop)),showTraderGold?{}:{hideValue:true});
- add('trader-items',traderTitle('Pack Mules'),describe(`Most items sold through the guild trader ${spanRange}.`,freshness),'items',leaders(sellerRows,r=>r.account_name,r=>positive(r.quantity),traderTop));
+ add('trader-sales',traderTitle('Market Moguls'),describe(`Highest gold earned on guild trader sales ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,withGold(leaders(sellerRows,r=>r.account_name,earned,traderTop)),{...(showTraderGold?{}:{hideValue:true}),...(raffleWindowMode?{periodKey:'raffle:'+raffleWindow.salesEnd}:{})});
+ add('trader-items',traderTitle('Pack Mules'),describe(`Most items sold through the guild trader ${spanRange}.`,freshness),'items',leaders(sellerRows,r=>r.account_name,r=>positive(r.quantity),traderTop),raffleWindowMode?{periodKey:'raffle:'+raffleWindow.salesEnd}:{});
+ // The item-level card is weighted by gold earned, which is what the trader actually
+ // makes, but it is quantity-only: the bot and viewers never receive a gold total. A
+ // minimum sale count keeps a single lucky drop from topping the chart.
+ const hotItemStart=now-TRADER_ITEM_WINDOW_SECONDS;
+ const hotItems=new Map();
+ for(const row of traderSales){
+  const itemName=String(row.item_name||'').trim().replace(/\s+/g,' ');
+  const soldAt=Number(row.event_timestamp);
+  if(!itemName||!(positive(row.quantity)>0)||!(soldAt>=hotItemStart&&soldAt<=now))continue;
+  const key=itemName.toLowerCase();
+  const item=hotItems.get(key)||{name:itemName,quantity:0,sales:0,gold:0};
+  item.quantity+=positive(row.quantity);
+  item.sales+=1;
+  item.gold+=earned(row);
+  hotItems.set(key,item);
+ }
+ const hotRows=[...hotItems.values()].filter(item=>item.sales>=TRADER_ITEM_MIN_SALES)
+  .sort((a,b)=>b.gold-a.gold||b.quantity-a.quantity||a.name.localeCompare(b.name))
+  .slice(0,traderTop)
+  .map(item=>({name:item.name,value:item.quantity}));
+ add('trader-top-items',`Hot Cargo — last 30 days (Top ${traderTop})`,describe(`Items ranked by total gold earned on guild trader sales in the last 30 days; only items with at least ${TRADER_ITEM_MIN_SALES} recorded sales are listed.`,freshness),'sold',hotRows);
  // Buyer rankings over the 50/50 raffle period: members are matched on both sides, outsiders by buyer only.
  const members=new Set(current.map(r=>nameKey(r.account_name)).filter(Boolean));
  const isMember=name=>members.has(nameKey(name));
@@ -218,8 +245,8 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  const buyerSales=traderSales.filter(r=>Number(r.event_timestamp)>=raffleWindow.salesStart&&Number(r.event_timestamp)<=raffleEnd);
  // Rank by what the buyer paid (price), not the seller's post-tax proceeds.
  const topBuyers=rows=>withGold(leaders(nameAs(rows,'buyer'),r=>r.account_name,r=>positive(r.price),traderTop));
- add('trader-member-buyers',traderTitle('Guild Regulars'),describe(`Gold spent by guild members on items listed by another guild member ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,topBuyers(buyerSales.filter(r=>isMember(r.seller)&&isMember(buyerOf(r)))),showTraderGold?{}:{hideValue:true});
- add('trader-visitor-buyers',traderTitle('Window Shoppers'),describe(`Gold spent at the guild trader by buyers outside the guild ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,topBuyers(buyerSales.filter(r=>!isMember(buyerOf(r)))),showTraderGold?{}:{hideValue:true});
+ add('trader-member-buyers',traderTitle('Guild Regulars'),describe(`Gold spent by guild members on items listed by another guild member ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,topBuyers(buyerSales.filter(r=>isMember(r.seller)&&isMember(buyerOf(r)))),{...(showTraderGold?{}:{hideValue:true}),periodKey:'raffle:'+raffleWindow.salesEnd});
+ add('trader-visitor-buyers',traderTitle('Window Shoppers'),describe(`Gold spent at the guild trader by buyers outside the guild ${spanRange}.`,goldNote(showTraderGold),freshness),goldUnit,topBuyers(buyerSales.filter(r=>!isMember(buyerOf(r)))),{...(showTraderGold?{}:{hideValue:true}),periodKey:'raffle:'+raffleWindow.salesEnd});
  return {
   generatedAt:new Date(now*1000).toISOString(),
   trackingSince,
@@ -264,7 +291,7 @@ async function loadTraderSales(db,{guildId,start,end,cacheKey}){
  const cached=traderSnapshots.get(db);
  if(cached?.key===cacheKey)return cached.rows;
  const args=[start,end];
- let sql='SELECT seller, buyer, buyer_original, quantity, net, price, event_timestamp FROM guildsync_trader_entries WHERE event_datetime >= FROM_UNIXTIME(?) AND event_datetime <= FROM_UNIXTIME(?)';
+ let sql='SELECT seller, buyer, buyer_original, quantity, net, price, event_timestamp, item_name FROM guildsync_trader_entries WHERE event_datetime >= FROM_UNIXTIME(?) AND event_datetime <= FROM_UNIXTIME(?)';
  if(guildId){sql+=' AND guild_id = ?';args.push(guildId);}
  const [rows]=await db.execute(sql,args);
  traderSnapshots.set(db,{key:cacheKey,rows});
@@ -318,13 +345,14 @@ export function registerCommunityStatisticsSocket(socket, {
       `);
       // One fetch covers every trader card; event_datetime is the indexed pre-filter and
       // the builder applies each card's window on event_timestamp. The buyer cards span a
-      // whole 50/50 raffle, which can be longer than the 14-day seller window.
+      // whole 50/50 raffle and the item card looks back 30 days, either of which can be
+      // longer than the 14-day seller window.
       const raffleWindow = buyerRaffleWindow(time);
       // Fail closed: without a readable binding no sales are read at all, rather than
       // showing another guild's trader activity under this guild's cards.
       let guildId = null;
       try { guildId = await boundEsoGuildId(db); } catch { guildId = null; }
-      const traderFetchStart = Math.min(time - TRADER_WINDOW_SECONDS, raffleWindow.salesStart);
+      const traderFetchStart = Math.min(time - TRADER_ITEM_WINDOW_SECONDS, raffleWindow.salesStart);
       const traderCacheKey = `${raffleWindow.salesStart}:${raffleWindow.salesEnd}:${Math.floor(time/TRADER_SNAPSHOT_SECONDS)}:${guildId||''}`;
       const [banking, windows, traderSales, bonus] = await Promise.all([
         loadBanking(db), loadWindows(db, time),
