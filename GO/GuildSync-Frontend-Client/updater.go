@@ -116,6 +116,12 @@ func (status *UpdateStatus) applyRelease(release updateRelease, current string) 
 		status.PageURL = updatePageURL
 	}
 	status.Notes = strings.TrimSpace(release.Body)
+	// GitHub's /releases/latest skips releases marked as pre-releases, but a beta
+	// published without that flag must not replace the stable download either.
+	if strings.Contains(status.Latest, "-") {
+		status.Message = fmt.Sprintf("GuildSync %s is up to date.", current)
+		return
+	}
 	suffix := installerSuffix(runtime.GOOS)
 	for _, asset := range release.Assets {
 		if suffix != "" && strings.HasSuffix(asset.Name, suffix) {
