@@ -83,7 +83,7 @@ The backend reads both workbooks shortly after startup, so the report is
 populated on a fresh install, and then refreshes each workbook on its own weekly
 slot in Eastern time. The first read takes every detail tab, because that is the
 only time the workbook's history has to be copied; every later refresh — the
-weekly slot and the panel's **Refresh** button alike — reads only the newest
+weekly slot and the panel's **Refresh latest** button alike — reads only the newest
 detail tab, since the older tabs are finished history and do not change. That
 keeps an FFTG refresh to a handful of requests instead of one per event. Events
 already in the database keep their stored lots or anglers when only the newest

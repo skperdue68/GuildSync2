@@ -323,3 +323,34 @@ test('an open panel refetches in place, and a closed one does not', async () => 
   await panel.refreshInPlace(root);
   assert.equal(calls.length, 2, 'a closed section is not refetched in the background');
 });
+
+test('a successful automatic refetch clears an earlier refresh error', async () => {
+  const results = { innerHTML: '', querySelectorAll: () => [], setAttribute() {} };
+  const status = { textContent: '' };
+  const card = {
+    closest: () => null,
+    querySelector(selector) {
+      if (selector === '[data-fundraising-results]') return results;
+      if (selector === '[data-fundraising-status]') return status;
+      if (selector === '[data-fundraising-refresh]') return { disabled: false };
+      if (selector === '[data-fundraising-full-refresh]') return null;
+      if (selector === '[data-fundraising-toggle]') return { getAttribute: () => 'true' };
+      return null;
+    }
+  };
+  const root = { querySelector: () => card };
+  const answers = [
+    { ok: true, report },
+    { ok: false, message: 'Google Sheets could not be read (timeout).' },
+    { ok: true, report }
+  ];
+  const panel = createGuildFundraisingPanel({ request: async () => answers.shift() });
+  await panel.load(root);
+  await panel.load(root, { refresh: true });
+  assert.match(status.textContent, /Google Sheets could not be read/, 'a failed manual refresh says so');
+  // The backend then reports new data and the refetch succeeds, so the older
+  // failure is no longer what the panel is showing.
+  await panel.refreshInPlace(root);
+  assert.doesNotMatch(status.textContent, /Google Sheets could not be read/);
+  assert.match(status.textContent, /^Updated /);
+});
