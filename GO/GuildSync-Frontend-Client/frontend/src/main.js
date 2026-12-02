@@ -10652,6 +10652,10 @@ function connectSocket() {
     handleBankingDataUpdated(payload);
   });
 
+  // The fundraising report mixes the workbooks, banking and trader tables, so the
+  // backend says when any of them changed and the open panel refetches in place.
+  onCurrentSocket('guildsync:fundraising-updated', () => guildFundraisingPanel.scheduleRefresh());
+
   onCurrentSocket('guildsync:deposit-mail-availability-changed', () => {
     void refreshDepositMailAvailabilityFromBackend();
   });

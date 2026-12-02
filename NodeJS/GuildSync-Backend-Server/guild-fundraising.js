@@ -871,7 +871,9 @@ export function registerFundraisingSocket(socket, { db, sync = syncFundraising, 
 export function startFundraisingScheduler(db, {
   env = process.env, fetchImpl = fetch, log = async () => {}, schedule = true,
   initialDelayMs = 15000, tickMs = 30000, now = () => Date.now(), clock = easternClock,
-  sync = syncSource
+  sync = syncSource,
+  // Called after a read lands, so connected clients can refetch in place.
+  onSynced = async () => {}
 } = {}) {
   let stopped = false;
   let busy = false;
@@ -892,6 +894,7 @@ export function startFundraisingScheduler(db, {
         await recordScheduledRun(db, source, occurrence);
         await recordFundraisingSync(db);
         refreshed.push(source);
+        await onSynced({ source });
       } catch (error) {
         await log(`Guild fundraising ${source} scheduled refresh failed: ${error.message}`);
       } finally {
@@ -901,6 +904,10 @@ export function startFundraisingScheduler(db, {
     return refreshed;
   };
   const startup = () => syncFundraising(db, { fetchImpl, settings: fundraisingSettings(env), log })
+    .then(async result => {
+      await onSynced({ source: 'startup' });
+      return result;
+    })
     .catch(error => log(`Guild fundraising startup read failed: ${error.message}`));
   if (schedule) {
     timer = setInterval(() => { void tick(); }, tickMs);

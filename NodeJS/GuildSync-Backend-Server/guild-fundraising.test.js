@@ -738,6 +738,18 @@ test('a failed scheduled read retries instead of marking the slot done', async (
   assert.match(logs[0], /sheets down/);
 });
 
+test('a scheduled read tells connected clients it landed', async () => {
+  const db = scheduleDB();
+  const synced = [];
+  const worker = startFundraisingScheduler(db, {
+    schedule: false, env: {}, clock: () => ({ weekday: 1, dateKey: '2026-12-07', hour: 0, minute: 0, minutes: 0 }),
+    sync: async () => {},
+    onSynced: async event => { synced.push(event.source); }
+  });
+  await worker.tick();
+  assert.deepEqual(synced, ['auction', 'fftg'], 'one notice per workbook that was read');
+});
+
 test('the master switch stops scheduled refreshes', async () => {
   const db = scheduleDB();
   const worker = startFundraisingScheduler(db, {
