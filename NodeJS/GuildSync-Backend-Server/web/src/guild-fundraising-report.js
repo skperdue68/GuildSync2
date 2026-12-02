@@ -440,7 +440,9 @@ export function createGuildFundraisingPanel({request,getSessionKey=()=>'default'
    const response=await request('guildsync:request-fundraising',{refresh:false,full:false});
    ensureSession();
    if(requestGeneration!==generation||loading||!response?.ok)return;
-   report=response.report||report;warning=String(response.warning||'');
+   // The refetch worked, so a failure from an earlier manual refresh is no longer
+   // what the panel is showing.
+   report=response.report||report;warning=String(response.warning||'');error='';
    update(root);
   }catch{/* the last good report stays on screen */}
   finally{quieting=false;}
