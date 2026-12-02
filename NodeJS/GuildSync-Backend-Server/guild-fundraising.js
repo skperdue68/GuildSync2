@@ -473,7 +473,15 @@ export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetc
   // did not read instead of pruning the workbook's history away.
   // A refresh and a sheet-edit read both take a subset of the tabs, so they keep
   // the stored detail of every tab they did not read. Only a full read prunes.
-  await writeSourceEvents(db, source, stored, incremental || wanted ? { replaceRows: visited, prune: false } : {});
+  // The exception is a worksheet the edit named that is gone from the workbook:
+  // its event and rows are dropped, so a deleted auction stops counting.
+  const goneTabs = wanted
+    ? [...wanted].filter(name => !detailTabs.some(tab => String(tab.name).trim().toLowerCase() === name)) : [];
+  const dropKeys = await deletedEventKeys(db, source, goneTabs, new Set(stored.map(event => event.eventKey)));
+  if (dropKeys.length) {
+    await log(`Guild fundraising ${source}: dropped ${dropKeys.length} stored event${dropKeys.length === 1 ? '' : 's'} whose worksheet no longer exists (${goneTabs.join(', ')}).`);
+  }
+  await writeSourceEvents(db, source, stored, incremental || wanted ? { replaceRows: visited, prune: false, dropKeys } : { dropKeys });
   await log(`Guild fundraising ${source}: ${stored.length} event(s) from ${tabCount} detail tab(s).`);
   return { source, events: stored.length, detailTabs: tabCount };
 }
@@ -503,8 +511,27 @@ export async function initializeFundraisingSchema(db) {
   ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
 }
 
-export async function writeSourceEvents(db, source, events, { replaceRows = null, prune = true } = {}) {
+// An edit names a worksheet; the stored event remembers its tab. Only keys this
+// pass did not rebuild are dropped, so a renamed tab that keeps its date — and so
+// is rebuilt from the Totals tab — survives.
+async function deletedEventKeys(db, source, tabNames, kept) {
+  if (!tabNames.length) return [];
+  const names = new Set(tabNames);
+  const [rows] = await db.execute('SELECT event_key, tab_name FROM guildsync_fundraising_events WHERE source = ?', [source]);
+  return (rows || [])
+    .filter(row => names.has(String(row.tab_name || '').trim().toLowerCase()) && !kept.has(String(row.event_key)))
+    .map(row => String(row.event_key));
+}
+
+export async function writeSourceEvents(db, source, events, { replaceRows = null, prune = true, dropKeys = [] } = {}) {
   const keys = events.map(event => event.eventKey);
+  // Events whose worksheet was deleted: the rows go first so no orphan detail is
+  // left behind if the second statement never runs.
+  if (dropKeys.length) {
+    const marks = dropKeys.map(() => '?').join(',');
+    await db.execute(`DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key IN (${marks})`, [source, ...dropKeys]);
+    await db.execute(`DELETE FROM guildsync_fundraising_events WHERE source = ? AND event_key IN (${marks})`, [source, ...dropKeys]);
+  }
   if (prune && keys.length) {
     await db.execute(`DELETE FROM guildsync_fundraising_events WHERE source = ? AND event_key NOT IN (${keys.map(() => '?').join(',')})`, [source, ...keys]);
     await db.execute(`DELETE FROM guildsync_fundraising_rows WHERE source = ? AND event_key NOT IN (${keys.map(() => '?').join(',')})`, [source, ...keys]);
