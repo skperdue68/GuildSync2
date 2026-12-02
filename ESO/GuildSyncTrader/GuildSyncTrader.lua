@@ -213,13 +213,18 @@ local function GST_ItemIdFromLink(itemLink)
   return tonumber(itemLink:match("|H1:item:(%d+)")) or 0
 end
 
+local function GST_CleanItemName(value)
+  local name = tostring(value or ""):gsub("%^%w+", "")
+  return GST_Trim(name)
+end
+
 local function GST_ItemNameFromLink(itemLink)
   if itemLink == "" then
     return ""
   end
 
   if GetItemLinkName then
-    local itemName = GST_Trim(GetItemLinkName(itemLink))
+    local itemName = GST_CleanItemName(GetItemLinkName(itemLink))
 
     if itemName ~= "" then
       return itemName

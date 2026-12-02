@@ -6,6 +6,7 @@ import {initializeCommunityStatisticsSchema} from './community-statistics.js';
 import {initializeUserSettingsSchema} from './user-settings.js';
 import {initializeSheetsExportQueue, enqueueSheetsExports, createSheetsExportStore} from './sheets-export-queue.js';
 import { notifyDiscordConfirmedLink } from './discord-onboarding.js';
+import { cleanItemName, normalizeStoredTraderItemNames } from './trader-item-name.js';
 import { clearMembershipContactForConfirmedLink, isConfirmedMemberLink, reconcileOffRosterMemberMarks } from './membership-dms.js';
 import {validateEsoGuildImport} from './eso-guild-origin.js';
 import { normalizeRaffleDate } from './raffle-date.js';
@@ -398,6 +399,9 @@ async function createAndInitializePool() {
   });
 
   await initializeSchema(pool);
+  // Sales recorded before the addon stripped ESO's name codes keep them; clean them once.
+  try { await normalizeStoredTraderItemNames(pool, { log: message => console.log(message) }); }
+  catch (error) { console.warn('Could not normalise stored trader item names: ' + error.message); }
 
   return pool;
 }
@@ -4575,7 +4579,7 @@ async function insertTraderEntriesUnlocked(applicationDB, payload = {}) {
       const buyer = await resolveName(buyerOriginal);
       const itemLink = String(entry.itemLink ?? entry.item_link ?? '').trim();
       const itemId = Number(entry.itemId ?? entry.item_id) || 0;
-      const itemName = String(entry.itemName ?? entry.item_name ?? '').trim().slice(0, 255) || null;
+      const itemName = cleanItemName(entry.itemName ?? entry.item_name).slice(0, 255) || null;
       const quantity = Number(entry.quantity) || 0;
       const price = Number(entry.price) || 0;
       const unitPrice = Number(entry.unitPrice ?? entry.unit_price) || (quantity > 0 ? Math.floor(price / quantity) : 0);

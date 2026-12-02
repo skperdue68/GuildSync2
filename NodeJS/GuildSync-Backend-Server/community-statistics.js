@@ -1,5 +1,6 @@
 import {calculateRaffleBonus, selectPurchasePolicy, selectRafflePolicy} from './raffle-bonus.js';
 import {monthlySalesEndAtOrAfter, previousMonthlySalesEnd} from './raffle-schedule.js';
+import {cleanItemName} from './trader-item-name.js';
 
 const LEADERBOARD_LIMIT=5;
 const TRADER_WINDOW_SECONDS=14*24*60*60;
@@ -223,7 +224,7 @@ export function buildCommunityStatistics({now=Math.floor(Date.now()/1000),tracki
  const hotItemStart=now-TRADER_ITEM_WINDOW_SECONDS;
  const hotItems=new Map();
  for(const row of traderSales){
-  const itemName=String(row.item_name||'').trim().replace(/\s+/g,' ');
+  const itemName=cleanItemName(row.item_name);
   const soldAt=Number(row.event_timestamp);
   if(!itemName||!(positive(row.quantity)>0)||!(soldAt>=hotItemStart&&soldAt<=now))continue;
   const key=itemName.toLowerCase();

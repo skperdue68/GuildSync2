@@ -1,5 +1,6 @@
 import {biweeklySalesEndAtOrAfter, easternParts, shiftRaffleSalesEnd} from './raffle-schedule.js';
 import {boundEsoGuildId} from './community-statistics.js';
+import {cleanItemName} from './trader-item-name.js';
 
 // Two public Google Sheets record the guild's fundraising: the auction workbook
 // (one tab per auction, plus a Totals tab with the raised gold for each date)
@@ -740,7 +741,7 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
         ...easternDateTime(at),
         seller: String(row.seller || ''),
         buyer: String(row.buyer || ''),
-        item: String(row.item_name || ''),
+        item: cleanItemName(row.item_name),
         quantity: Number(row.quantity) || 0,
         price: Number(row.price) || 0,
         tax
