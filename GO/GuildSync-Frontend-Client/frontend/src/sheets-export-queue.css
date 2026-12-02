@@ -1,0 +1,7 @@
+.sheets-export-inner{display:grid;gap:12px}
+.sheets-export-inner .community-toolbar{align-items:center}
+.sheets-export-id{display:block;font-size:11px;opacity:.65}
+.sheets-export-error{max-width:240px;overflow-wrap:anywhere}
+.sheets-export-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.sheets-export-actions .refresh-discord-button{padding:5px 10px;font-size:12px}
+.sheets-export-inner .discord-reminder-table td{vertical-align:top}

@@ -12,7 +12,7 @@ import {registerCommunityStatisticsSocket} from './community-statistics.js';
 import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler,syncChangedTabs,syncFundraising} from './guild-fundraising.js';
 import {createSheetChangeSync,debounceMinutesFrom,registerSheetChangeRoute} from './sheet-change-notify.js';
 import {registerUserSettingsSocket} from './user-settings.js';
-import {startSheetsExportRecovery} from './sheets-export-queue.js';
+import {registerSheetsExportQueueSocket,startSheetsExportRecovery} from './sheets-export-queue.js';
 import {createFundraisingUpdates} from './fundraising-updates.js';
 import {initializeVoiceIdentitySchema,createVoiceIdentityService,registerVoiceIdentityRoutes,registerVoiceOnlyConnection,authorizeVoiceRequester,authenticateVoiceSocket} from './voice-auth.js';
 import {esoGuildConfiguration, initializeEsoGuildIdentity, validateEsoGuildImport} from './eso-guild-origin.js';
@@ -875,12 +875,14 @@ function registerGuildSyncConnection(socket) {
   });
   registerUserAdministrationSocket(socket,userAdministration);
   void sendCurrentAccountProfile(socket);
+  const authorizeAdminUser = async id => {const [rows]=await loginDB.execute('SELECT role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows[0]?.role==='admin';};
   registerConfigurationSocket(socket,configurationService,{
     authorizeViewer: async id => {const [rows]=await loginDB.execute('SELECT discord_user_id FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows.length>0;},
-    authorizeAdmin: async id => {const [rows]=await loginDB.execute('SELECT role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows[0]?.role==='admin';},
+    authorizeAdmin: authorizeAdminUser,
     broadcast: (configuration,payload) => {io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');},
     receiptPreviews: payload => getDepositMailPreviewExamples(applicationDB, {limit: payload?.limit})
   });
+  registerSheetsExportQueueSocket(socket, applicationDB, {authorizeAdmin: authorizeAdminUser});
   registerDiscordOnboardingSocket(socket, onboardingService);
   registerMembershipDMSocket(socket,membershipDMService,{guildId:socket.guildSyncBot?.guild_id,
     onLinked:()=>Promise.allSettled([broadcastMemberLinksUpdate(),broadcastRosterDataUpdate()])});

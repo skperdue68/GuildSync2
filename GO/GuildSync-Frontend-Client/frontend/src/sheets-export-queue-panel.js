@@ -1,0 +1,109 @@
+const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+const stamp = seconds => {
+  const value = Number(seconds);
+  return Number.isFinite(value) && value > 0 ? new Date(value * 1000).toLocaleString() : '';
+};
+const count = value => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toLocaleString() : '—';
+};
+
+export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
+  let rows = [];
+  let loading = false;
+  let busy = false;
+  let message = '';
+  let messageError = false;
+  const wired = new WeakSet();
+  const summary = () => rows.length ? `${rows.length} purchase${rows.length === 1 ? '' : 's'} waiting` : 'Nothing waiting';
+  const status = () => loading ? 'Loading the spreadsheet export queue…' : message;
+  const table = () => rows.length ? `<div class="discord-reminder-table-shell"><table class="discord-member-table discord-reminder-table">
+    <thead><tr><th>Member</th><th>Purchased</th><th>Gold</th><th>Tickets</th><th>Attempts</th><th>Next retry</th><th>Last error</th><th>Actions</th></tr></thead>
+    <tbody>${rows.map(row => `<tr>
+      <td>${escape(row.accountName || 'Unknown member')}<small class="sheets-export-id">Transaction ${escape(row.eventId)}</small></td>
+      <td>${escape(stamp(row.purchasedAt) || 'Unknown')}</td>
+      <td>${escape(count(row.amount))}</td>
+      <td>${escape(row.tickets === null ? '—' : count(row.tickets))}</td>
+      <td>${escape(count(row.attempts))}</td>
+      <td>${escape(stamp(row.nextAttemptAt) || 'Next scan')}</td>
+      <td class="sheets-export-error">${escape(row.lastError || 'Waiting for the sheet to reach this purchase')}</td>
+      <td><div class="sheets-export-actions">
+        <button type="button" class="refresh-discord-button" data-sheets-export-action="retry" data-sheets-export-event="${escape(row.eventId)}" data-sheets-export-spreadsheet="${escape(row.spreadsheetId)}" ${busy ? 'disabled' : ''}>Retry now</button>
+        <button type="button" class="refresh-discord-button" data-sheets-export-action="stop" data-sheets-export-event="${escape(row.eventId)}" data-sheets-export-spreadsheet="${escape(row.spreadsheetId)}" ${busy ? 'disabled' : ''}>Stop retrying</button>
+      </div></td>
+    </tr>`).join('')}</tbody>
+  </table></div>` : '<p class="discord-reminder-empty">Nothing is waiting to be exported.</p>';
+
+  const render = () => {
+    if(!canAdmin()) return '';
+    return `<article class="report-option-card discord-reminder-card" data-sheets-export-card>
+      <div class="report-option-copy">
+        <h3><button type="button" class="report-section-toggle" data-report-toggle="sheets-export" data-sheets-export-toggle aria-expanded="false" aria-controls="sheetsExportQueueContent">Google Sheets export queue <span aria-hidden="true">▾</span></button></h3>
+        <div id="sheetsExportQueueContent" class="report-section-content" inert>
+          <div class="report-section-inner sheets-export-inner">
+            <p class="discord-reminder-lede">Purchases GuildSync has not written to the live spreadsheet yet. They stay in GuildSync and in the database, and GuildSync retries them automatically. <strong>Stop retrying</strong> keeps a purchase in GuildSync only; <strong>Retry now</strong> asks for it again on the next scan.</p>
+            <div class="community-toolbar"><p data-sheets-export-summary>${escape(summary())}</p><button type="button" class="refresh-discord-button" data-sheets-export-refresh ${loading || busy ? 'disabled' : ''}>Refresh</button></div>
+            <p class="discord-reminder-status${messageError ? ' discord-data-error' : ''}" role="status" aria-live="polite" data-sheets-export-status>${escape(status())}</p>
+            <div data-sheets-export-results>${table()}</div>
+          </div>
+        </div>
+      </div>
+    </article>`;
+  };
+
+  const update = root => {
+    const card = root?.querySelector?.('[data-sheets-export-card]');
+    if(!card) return;
+    const results = card.querySelector('[data-sheets-export-results]');
+    if(results) results.innerHTML = table();
+    const label = card.querySelector('[data-sheets-export-summary]');
+    if(label) label.textContent = summary();
+    const line = card.querySelector('[data-sheets-export-status]');
+    if(line) line.textContent = status();
+    const refresh = card.querySelector('[data-sheets-export-refresh]');
+    if(refresh) refresh.disabled = loading || busy;
+  };
+
+  const accept = response => {
+    if(!response?.ok) throw Error(response?.message || 'The spreadsheet export queue could not be updated.');
+    rows = Array.isArray(response.exports) ? response.exports : [];
+  };
+
+  const load = async (root = document) => {
+    if(!canAdmin() || loading || busy) return;
+    loading = true;message = '';messageError = false;update(root);
+    try{accept(await request('guildsync:request-sheets-export-queue', {}));}
+    catch(error){messageError = true;message = error.message;}
+    finally{loading = false;update(root);}
+  };
+
+  const act = async (root, row, action) => {
+    if(!canAdmin() || loading || busy) return;
+    busy = true;message = '';messageError = false;update(root);
+    try{
+      accept(await request('guildsync:sheets-export-queue-action', {action, eventId: row.eventId, spreadsheetId: row.spreadsheetId}));
+      message = action === 'stop' ? `Stopped retrying transaction ${row.eventId}. It stays in GuildSync and in the database.` : `Transaction ${row.eventId} will be retried on the next scan.`;
+    }catch(error){messageError = true;message = error.message;}
+    finally{busy = false;update(root);}
+  };
+
+  const wire = (root = document) => {
+    if(!canAdmin()) return;
+    const card = root?.querySelector?.('[data-sheets-export-card]');
+    if(!card || wired.has(card)) return;
+    wired.add(card);
+    const toggle = card.querySelector('[data-sheets-export-toggle]');
+    card.querySelector('[data-sheets-export-refresh]')?.addEventListener('click', () => void load(root));
+    toggle?.addEventListener('click', () => {if(toggle.getAttribute('aria-expanded') === 'true') void load(root);});
+    card.addEventListener('click', event => {
+      const button = event.target?.closest?.('[data-sheets-export-action]');
+      if(!button) return;
+      const row = rows.find(item => item.eventId === button.dataset.sheetsExportEvent && item.spreadsheetId === button.dataset.sheetsExportSpreadsheet);
+      if(row) void act(root, row, button.dataset.sheetsExportAction);
+    });
+    // The card only exists for administrators, so an already-open section can load itself.
+    if(toggle?.getAttribute('aria-expanded') === 'true') void load(root);
+  };
+
+  return {render, wire, load, clear(){rows = [];loading = false;busy = false;message = '';messageError = false;}};
+}

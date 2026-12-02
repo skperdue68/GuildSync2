@@ -5,7 +5,8 @@ export const canManageGuildSyncLinksRole = canEditGuildSyncRole;
 
 const adminEvents = new Set([
   'guildsync:request-users','guildsync:request-pending-users','guildsync:change-user',
-  'guildsync:save-admin-configuration','guildsync:save-raffle-bonus-settings'
+  'guildsync:save-admin-configuration','guildsync:save-raffle-bonus-settings',
+  'guildsync:request-sheets-export-queue','guildsync:sheets-export-queue-action'
 ]);
 // Every approved account owns its own preferences, so a viewer can keep a SavedVariables
 // folder ready for a later promotion without gaining any data-editing rights.
