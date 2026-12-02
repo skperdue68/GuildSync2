@@ -109,8 +109,15 @@ a read failure are.
   the report's Refresh button are unchanged.
 - A notification only narrows the read. The Totals tab is always read, because it
   is one small request and it carries each event's total.
-- A worksheet that no longer exists (renamed or deleted) is logged and skipped;
-  the Totals tab is still refreshed.
+- Every read compares the stored events' worksheet names with the workbook's
+  current worksheets. An event whose worksheet is gone — deleted or renamed — is
+  logged and its detail rows are dropped, so a deleted auction stops counting
+  towards the total. This does not depend on a notification: deleting a worksheet
+  sends none, and the next edit, refresh or weekly slot catches it. An event the
+  Totals tab still carries keeps its figure.
+- Deleting a row inside an edited worksheet removes it too: that worksheet's
+  stored detail is replaced whole on the next read, so a removed lot, angler or
+  deposit does not survive in the database.
 - The endpoint rejects every other spreadsheet ID, so the secret alone cannot make
   GuildSync read arbitrary workbooks.
 - Nothing is written back to either workbook; the Apps Script only sends the
