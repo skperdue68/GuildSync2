@@ -5664,13 +5664,14 @@ body {
   background: rgba(15, 23, 42, 0.78);
 }
 
-/* GuildSync mobile web layout refinement.
-   Hides desktop-only web functions on mobile, changes fixed desktop panels into
+/* GuildSync mobile layout refinement.
+   Hides desktop-only functions on a phone or tablet, changes fixed panels into
    scrollable mobile cards, and keeps all data reachable on small screens.
    Every coarse pointer qualifies, not only narrow viewports: a phone browsing in
    "desktop site" mode reports roughly 980px, and tablets sit at or above that
    width. Capping the query at a width sent those devices the desktop shell,
-   which pins the page to 100vh with overflow hidden so nothing could scroll. */
+   which pins the surface to 100vh with overflow hidden so nothing could scroll.
+   The desktop client runs the same fixed shell, so both sheets use this rule. */
 @media (max-width: 760px), (pointer: coarse) {
   html,
   body,
@@ -6303,6 +6304,32 @@ body {
   .manual-ticket-dialog .roster-history-content {
     max-height: none !important;
     overflow: visible !important;
+  }
+}
+
+/* A wide window with a coarse pointer (a tablet in landscape, a touch laptop) gets
+   the mobile cards above as well. Edge-to-edge cards leave a long empty gap
+   between each label and its value at that width, so cap every band of the
+   column — app header, bottom tab strip, tab headers, report cards and the card
+   tables — and centre it. Phones sit below the query, so their cards still fill
+   the screen. */
+@media (min-width: 1000px) and (pointer: coarse) {
+  .compact-app-header,
+  .guildsync-tabs,
+  .discord-member-table-shell,
+  .eso-roster-table-shell,
+  .bank-deposit-table-shell,
+  .report-result-table-shell,
+  .member-links-table-shell,
+  .discord-data-header,
+  .reports-header,
+  .reports-list,
+  .report-option-card {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
   }
 }
 

@@ -5667,10 +5667,15 @@ body {
   background: rgba(15, 23, 42, 0.78);
 }
 
-/* GuildSync mobile web layout refinement.
-   Hides desktop-only web functions on mobile, changes fixed desktop panels into
-   scrollable mobile cards, and keeps all data reachable on small screens. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 920px) {
+/* GuildSync mobile layout refinement.
+   Hides desktop-only functions on a phone or tablet, changes fixed panels into
+   scrollable mobile cards, and keeps all data reachable on small screens.
+   Every coarse pointer qualifies, not only narrow viewports: a phone browsing in
+   "desktop site" mode reports roughly 980px, and tablets sit at or above that
+   width. Capping the query at a width sent those devices the desktop shell,
+   which pins the surface to 100vh with overflow hidden so nothing could scroll.
+   The desktop client runs the same fixed shell, so both sheets use this rule. */
+@media (max-width: 760px), (pointer: coarse) {
   html,
   body,
   #app {
@@ -6302,6 +6307,32 @@ body {
   .manual-ticket-dialog .roster-history-content {
     max-height: none !important;
     overflow: visible !important;
+  }
+}
+
+/* A wide window with a coarse pointer (a tablet in landscape, a touch laptop) gets
+   the mobile cards above as well. Edge-to-edge cards leave a long empty gap
+   between each label and its value at that width, so cap every band of the
+   column — app header, bottom tab strip, tab headers, report cards and the card
+   tables — and centre it. Phones sit below the query, so their cards still fill
+   the screen. */
+@media (min-width: 1000px) and (pointer: coarse) {
+  .compact-app-header,
+  .guildsync-tabs,
+  .discord-member-table-shell,
+  .eso-roster-table-shell,
+  .bank-deposit-table-shell,
+  .report-result-table-shell,
+  .member-links-table-shell,
+  .discord-data-header,
+  .reports-header,
+  .reports-list,
+  .report-option-card {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
   }
 }
 
@@ -7494,7 +7525,7 @@ body {
 .guild-chat-toolbar h2 { margin: 0; color: #f8fafc; font-size: 18px; }
 .guild-chat-external-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
 .guild-chat-frame { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 0; border: 0; background: #0f172a; }
-@media (max-width: 760px), (pointer: coarse) and (max-width: 920px) {
+@media (max-width: 760px), (pointer: coarse) {
   .main-surface.guild-chat-active { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .guildsync-tab-content.guild-chat-active { flex: 1 1 0; height: 0; min-height: 0; overflow: hidden; }
   .guild-chat-toolbar { padding: 8px; }
@@ -7509,7 +7540,7 @@ body {
   background: linear-gradient(180deg, #2864d8, #1946a6);
   border-color: rgba(96,165,250,.65); box-shadow: 0 6px 18px rgba(37,99,235,.2);
 }
-@media (max-width: 760px), (pointer: coarse) and (max-width: 920px) {
+@media (max-width: 760px), (pointer: coarse) {
   .guildsync-tab-label-wide { display: none; }
   .guildsync-tab-label-compact { display: inline; }
   .main-surface.guild-chat-active { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
