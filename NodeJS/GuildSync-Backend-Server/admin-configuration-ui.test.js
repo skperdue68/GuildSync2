@@ -140,10 +140,26 @@ test('each settings group collapses, shows its count, and stays open across redr
  const html=panel.render();
  assert.equal((html.match(/<details class="configuration-group"/g)||[]).length,2);
  assert.doesNotMatch(html,/<details class="configuration-group"[^>]* open>/,'groups start collapsed so the list stays short');
- assert.match(html,/<summary>Alpha<small class="configuration-group-count">1 setting<\/small><\/summary>/);
+ assert.match(html,/<summary><span class="configuration-group-title">Alpha<\/span><small class="configuration-group-count">1 setting<\/small><\/summary>/);
+ assert.doesNotMatch(html,/configuration-group-help/,'a group with no description adds no line');
  assert.doesNotMatch(html,/<fieldset|<legend>/);
  group.open=true;handlers.toggle();wire();
  const reopened=panel.render();
  assert.match(reopened,/<details class="configuration-group" data-config-group="Alpha" open>/,'an opened group survives the next redraw');
  assert.match(reopened,/<details class="configuration-group" data-config-group="Beta">/);
+});
+
+test('collapsed settings groups carry a one-line description',async t=>{
+ const original=globalThis.document;t.after(()=>globalThis.document=original);
+ const settings=[
+  {key:'fund',group:'Guild fundraising',label:'Refresh weekday',type:'select',value:'mon',defaultValue:'mon',options:['mon','off'],help:'Weekday the workbook is read again.'},
+  {key:'mute',group:'Voice channel mute',label:'Enable',type:'boolean',value:false,defaultValue:false,help:'Enable the hotkey.'}
+ ];
+ globalThis.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[]};
+ const panel=createConfigurationPanel({canEdit:()=>true});let ready;const loaded=new Promise(resolve=>ready=resolve);
+ panel.wire({request:async()=>({ok:true,configuration:{revision:1,botDefaultsReported:true,settings}}),rerender:ready});
+ await loaded;const html=panel.render();
+ assert.match(html,/configuration-group-help">Keeps auction and FFTG fundraising totals current/);
+ assert.match(html,/configuration-group-help">Lets chosen roles hold a desktop hotkey/);
+ assert.equal((html.match(/class="configuration-group-help"/g)||[]).length,2,'one description per group');
 });

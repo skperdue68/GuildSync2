@@ -9,7 +9,8 @@ import {createUserSwitches,initializeUserSwitchSchema,registerUserSwitchSocket,r
 import {registerApplicationHistorySocket} from './application-history.js';
 import {createRosterNoteAccess} from './roster-note-access.js';
 import {registerCommunityStatisticsSocket} from './community-statistics.js';
-import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler} from './guild-fundraising.js';
+import {initializeFundraisingSchema,registerFundraisingSocket,startFundraisingScheduler,syncChangedTabs} from './guild-fundraising.js';
+import {createSheetChangeSync,debounceMinutesFrom,registerSheetChangeRoute} from './sheet-change-notify.js';
 import {registerUserSettingsSocket} from './user-settings.js';
 import {startSheetsExportRecovery} from './sheets-export-queue.js';
 import {initializeVoiceIdentitySchema,createVoiceIdentityService,registerVoiceIdentityRoutes,registerVoiceOnlyConnection,authorizeVoiceRequester,authenticateVoiceSocket} from './voice-auth.js';
@@ -151,6 +152,7 @@ let sheetsExportRecovery;
 let sheetsMoveRecovery;
 let depositMailSweep;
 let fundraisingSync;
+let sheetChangeSync;
 let configurationService;
 let voiceIdentityService;
 
@@ -190,6 +192,13 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   });
 
   fundraisingSync = startFundraisingScheduler(applicationDB, { log: async message => Log(message) });
+  // Workbook edits arrive from each workbook's Apps Script, wait out the
+  // administrator-set debounce, then read only the worksheets that changed.
+  sheetChangeSync = createSheetChangeSync({
+    debounceMs:()=>debounceMinutesFrom(configurationService.view().settings)*60000,
+    sync:({source,tabNames})=>syncChangedTabs(applicationDB,{source,tabNames,log:async message=>Log(message)}),
+    log: async message => Log(message)
+  });
   Log(`MariaDB database ready: ${GUILDSYNC_DB_NAME}`);
 } catch (error) {
   Log('Failed to initialize MariaDB: '+error.message);
@@ -296,6 +305,7 @@ async function broadcastMafiaChatUpdate(detail = {}) {
 
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
+registerSheetChangeRoute(app,{notify:change=>sheetChangeSync.notify(change),secret:process.env.GUILDSYNC_SHEETS_NOTIFY_SECRET||'',log:async message=>Log(message)});
 
 registerVoiceIdentityRoutes(app,{service:voiceIdentityService,exchangeCode:exchangeCodeWithDiscord,fetchUser:fetchDiscordUser,redirectURI:DISCORD_REDIRECT_URI,disconnect:id=>{for(const socket of io.sockets.sockets.values())if(socket.guildSyncAuthType==='voice-mute'&&socket.guildSyncSessionId===id)socket.disconnect(true);}});
 

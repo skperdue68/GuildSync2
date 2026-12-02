@@ -8,10 +8,29 @@ from each revenue stream, by date:
 | Auction | The auction's date | Auction workbook `Totals` tab, with each auction's lots as the detail |
 | Fishing For The Guild | The event's date | FFTG workbook first tab, with each event's anglers as the detail |
 | Trader taxes | Trader week: Tuesday 15:00 Eastern to the following Tuesday 14:59:59 | `guildsync_trader_entries.tax` |
-| Raffle | The biweekly raffle's draw date, every fourteen days | `guildsync_banking_entries` biweekly deposits |
+| Raffle | Both raffles' deposits, in fourteen-day periods by draw date | `guildsync_banking_entries` biweekly and 50/50 (monthly) deposits |
 
-The first four figures on the panel are the totals of those streams, each with
-how many auctions, events, weeks or completed raffles it covers. Both workbook
+The first figure is the **Total**: all four streams together, and it is selected
+when the section opens. Its panel is a line chart of every dated record from the
+four streams, oldest on the left, with revenue up the side. Auctions and FFTG are
+in the millions while trader taxes and raffles are in the thousands, so the chart
+carries two vertical axes: the left for Auction and FFTG, the right for Trader
+taxes and Raffle, and the legend says which series reads on which. The chart has
+its own time frame — 4 weeks, 12 weeks, 6 months, all records, or a custom
+From/To range — measured back from the newest record, so a stalled workbook
+still shows its last window rather than an empty frame. A View switch turns the
+same data into a line, a pie of each source's share of the frame, or monthly
+stacked bars measured on their own axes: Auction and FFTG in the bar body, and
+Trader taxes and Raffle in a strip beneath, because they are too small for the
+main scale. Switching a tab, the time frame or the view re-renders from the
+report already in the panel and never re-reads Google Sheets. The next four
+figures are each stream's total, with how many auctions, events, weeks or
+completed raffles it covers; clicking one shows only that stream's dated
+breakdown underneath. Every dated row opens the same way: an
+auction or FFTG event shows its lots or anglers, a trader week shows each taxed
+sale (seller, buyer, item, quantity, price and tax), and a raffle shows each
+ticket deposit (buyer, gold and tickets). A period with more than 100 records
+keeps the 100 most recent and says how many it is showing. Both workbook
 streams are read from the officers' own Google Sheets and copied into GuildSync's
 database; the trader-tax and raffle figures are read from the database when the
 report is opened. The desktop client and the web app render the same panel from
@@ -22,15 +41,26 @@ report is opened. The desktop client and the web app render the same panel from
 | Source | Workbook | Tabs used |
 | --- | --- | --- |
 | Auction | `1DCmcT5d6CyBjYZIhO16xV-q4IDESWQBqxzCkAgClwVE` | First tab (`Totals`: `Date`, `Amount`) and every later tab, one per auction with `Lot #`, `Lot Title`, `Lot items`, `Donated by`, `Winner`, `Winning Bid`, `Paid`, `Delivered`, `Deposited in Guild Bank`, `Notes` |
-| FFTG | `1_YvIgkIaUurFoQweYEBQ-O9RR84EhHljQ2UIMCsJl1w` | First tab (`Event Date`, `Gold (V47)`, `Price of Fish`), the second tab is skipped, and every later tab is one event: an `Alphabet Mafia's Fishing For The Guild Event - <date> - Week N` title row, then one row per angler with `Total Fish`, `Median Value`, `Total Fish Donation`, `Less House Cut` and `Fish Sales Total` |
+| FFTG | `1_YvIgkIaUurFoQweYEBQ-O9RR84EhHljQ2UIMCsJl1w` | First tab (`Event Date`, `Gold (V47)`, `Price of Fish`), the second tab is skipped, and every later tab is one event: an `Alphabet Mafia's Fishing For The Guild Event - <date> - Week N` title row, then one row per angler with `Total Fish`, `Median Value`, `Total Fish Donation`, `Less House Cut`, `Fish Sales Total`, and in columns V-Z the non-competition items donated (`Py Bot, WPS A-DFV & A-LSP` count, `Bottle Price`, `Bottle Value`, bottle `Less House Cut` and `Bottle Sales Total`) |
 
 Both workbooks are shared by link, so the backend reads their normal CSV export.
 No service account, API key or `GUILDSYNC_GOOGLE_*` setting is involved, and the
-workbooks can live in any Google account. The tab list comes from the workbook's
-`htmlview` page, so adding an auction or event tab needs no configuration.
+workbooks can live in any Google account. They can also report their own edits:
+an optional Apps Script posts the edited worksheet to GuildSync, which waits a
+configurable quiet period and then reads only the changed tabs. See
+[Reading the workbooks after an edit](GuildSync-Sheet-Change-Sync.md).
+The tab list comes from the workbook's `htmlview` page, so adding an auction or
+event tab needs no configuration.
 
 Older auction tabs used the merged headers `Paid & Deposited in Guild Bank` and
 `Delivered/ transaction complete`; both namings are accepted.
+
+Every FFTG tab repeats four notes under its anglers: the "Pink Names in
+Donations" line, the Pyandonean Bottles/Waterlogged Psijic Satchels list, the
+starter-pack bait note and "See TABS at bottom of Page…". They are matched when
+the tab is read and dropped, so they are never stored as anglers. Each angler's
+donated items from columns V-Z are kept alongside their fish figures, and the
+report shows them in an **Other items** column as count × price = value.
 
 FFTG tabs are named with a leading `YYMMDD` stamp, and that stamp decides the
 event date; the date written inside the event title is only used when the tab
@@ -125,19 +155,23 @@ A trader week opens when the guild trader starts bidding, Tuesday at 15:00
 Eastern, and closes the following Tuesday at 14:59:59. Bucketing is done in
 Eastern wall-clock time, so the boundary stays at 3 PM across daylight saving
 and a week is 167 or 169 real hours twice a year. Each week lists the sum of the
-tax stored on its sales and how many sales it covers; the report keeps the last
-52 trader weeks.
+tax stored on its sales and how many sales it covers, and opens into those
+sales: Eastern sale time, seller, buyer, item, quantity, price and the tax kept.
+The report keeps the last 52 trader weeks and the 100 most recent sales in each.
 
-A biweekly raffle closes at 19:00 Eastern every fourteen days and draws an hour
-later, and the panel dates each raffle by that draw. Only biweekly deposits count,
-and the +1 or +3 marker used to recognise a raffle deposit is removed before
-summing, exactly as the raffle screens do. A raffle owns the span from the
-previous draw to its own draw, so a deposit made in the hour after sales close
-still counts as that raffle's final gold instead of the next raffle's. The
-raffle still selling tickets is listed and marked **in progress**; once its
-sales close its total is final and included in the completed-raffle total,
-including any deposit made before the draw. The report keeps the last 26 raffles
-(about a year).
+A raffle period closes at 19:00 Eastern every fourteen days and draws an hour
+later, and the panel dates each period by that draw. A period counts every raffle
+deposit made in it: the bi-weekly raffle's, and the 50/50's monthly deposits
+during the fortnight it is selling. The +1 or +3 marker used to recognise a raffle
+deposit is removed before summing, exactly as the raffle screens do. A period
+owns the span from one sales close to the next, so a deposit made in the hour
+between sales closing and the draw belongs to the next raffle, not the one about
+to draw. The period still selling tickets is listed and marked **in
+progress**; once its sales close its total is final and included in the
+completed total, including any deposit made before the draw. Each period opens
+into its ticket deposits with the buyer, the gold after the marker is removed and
+the stored ticket count, keeping the 100 most recent. The report keeps the last
+26 periods (about a year).
 
 If the installation is not bound to one ESO guild, the trader-tax stream shows
 that instead of summing another guild's sales.

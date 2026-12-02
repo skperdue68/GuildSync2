@@ -257,6 +257,16 @@ export function fftgTotalsFrom(rows) {
 // Each FFTG tab repeats the event name in its first row and then has one row per
 // angler. Only the totals per angler are kept; the per-species columns would
 // make the report unreadable and are still in the sheet.
+//
+// The four notes pasted under every tab's anglers would otherwise be stored as
+// people: "Pink Names in Donations…" with no figures.
+const FFTG_NOTE_ROWS = [
+  /pink names in donations are from/i,
+  /pyandonean bottles, waterlogged psijic satchels/i,
+  /starter pack of bait is available/i,
+  /see tabs at bottom of page/i
+];
+
 export function fftgEntriesFrom(rows) {
   const title = String(rows?.[0]?.[0] ?? '').trim();
   const titleDate = isoDate((title.match(/Event\s*-\s*([^-]+?)\s*-\s*Week/i) || [])[1] || '');
@@ -268,23 +278,53 @@ export function fftgEntriesFrom(rows) {
     'total fish': 'totalFish',
     'median value': 'medianValue',
     'total fish donation': 'donation',
+    'total donation': 'donation',
     'less house cut': 'houseCut',
-    'fish sales total': 'salesTotal'
+    'fish sales total': 'salesTotal',
+    // V-Z on current tabs: the non-competition items an angler donated, priced
+    // and sold like the fish. Older tabs carried the same idea in O-Q.
+    'py bot, wps a-dfv & a-lsp': 'bottleCount',
+    'pyandonean bottles': 'bottleCount',
+    'bottle price': 'bottlePrice',
+    'bottle value': 'bottleValue',
+    'bottle sales total': 'bottleSales'
   };
   headers.forEach((header, column) => {
-    if (wanted[header] && columnFor[wanted[header]] === undefined) columnFor[wanted[header]] = column;
+    const key = wanted[header];
+    if (!key) return;
+    // Two columns are headed "Less House Cut": the fish one comes first, and a
+    // second occurrence is the bottle column after it.
+    const target = key === 'houseCut' && columnFor.houseCut !== undefined ? 'bottleHouseCut' : key;
+    if (columnFor[target] === undefined) columnFor[target] = column;
   });
   const players = rows.slice(index + 1).map(row => {
     const name = cell(row, 0).replace(/\s+/g, ' ');
     if (!name || /^(total|totals|grand total)$/i.test(name)) return null;
-    return {
-      name,
+    // The FFTG tabs repeat four footer notes under the anglers. They are read
+    // here and dropped, so they are never stored as anglers: skipping them in
+    // the reader rather than hiding them from the report.
+    if (FFTG_NOTE_ROWS.some(pattern => pattern.test(name))) return null;
+    const figures = {
       totalFish: columnFor.totalFish === undefined ? null : money(cell(row, columnFor.totalFish)),
       medianValue: columnFor.medianValue === undefined ? null : money(cell(row, columnFor.medianValue)),
       donation: columnFor.donation === undefined ? null : money(cell(row, columnFor.donation)),
       houseCut: columnFor.houseCut === undefined ? null : money(cell(row, columnFor.houseCut)),
       salesTotal: columnFor.salesTotal === undefined ? null : money(cell(row, columnFor.salesTotal))
     };
+    const bottles = {
+      count: columnFor.bottleCount === undefined ? null : money(cell(row, columnFor.bottleCount)),
+      price: columnFor.bottlePrice === undefined ? null : money(cell(row, columnFor.bottlePrice)),
+      value: columnFor.bottleValue === undefined ? null : money(cell(row, columnFor.bottleValue)),
+      houseCut: columnFor.bottleHouseCut === undefined ? null : money(cell(row, columnFor.bottleHouseCut)),
+      sales: columnFor.bottleSales === undefined ? null : money(cell(row, columnFor.bottleSales))
+    };
+    // Sheet rows fill the bottle price for everyone, so a price alone is not a
+    // donated item; only a count, a value or a sale makes the columns meaningful.
+    const hasBottles = [bottles.count, bottles.value, bottles.sales].some(value => value !== null && value > 0);
+    // A row with no fish figures and no donated items is one of the sheet's
+    // stray labels, not an angler.
+    if (!hasBottles && Object.values(figures).every(value => value === null)) return null;
+    return { name, ...figures, bottles: hasBottles ? bottles : null };
   }).filter(Boolean);
   return { title, date: titleDate, players };
 }
@@ -349,7 +389,7 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetch, timeoutMs = 20000, concurrency = 10, log = async () => {}, incremental = false }) {
+export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetch, timeoutMs = 20000, concurrency = 10, log = async () => {}, incremental = false, onlyTabs = null }) {
   const tabs = await readWorkbookTabs(spreadsheetId, { fetchImpl, timeoutMs });
   const totalsRows = await readTabRows(spreadsheetId, tabs[0].gid, { fetchImpl, timeoutMs });
   const totals = source === SOURCE_FFTG ? fftgTotalsFrom(totalsRows) : auctionTotalsFrom(totalsRows);
@@ -369,8 +409,17 @@ export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetc
   // other tabs are the workbook's history and are not read again, unless a tab's
   // date has no stored detail — an event filed below the newest tab. Comparing
   // them is local; only such a tab costs a request, and it is logged.
-  const readTabs = incremental ? detailTabs.slice(0, 1) : detailTabs;
-  if (incremental && detailTabs.length > 1) {
+  // A Google Sheets change notification names the worksheets that were edited,
+  // so only those are read (plus the Totals tab, which is one small request).
+  const wanted = Array.isArray(onlyTabs) && onlyTabs.length
+    ? new Set(onlyTabs.map(name => String(name).trim().toLowerCase())) : null;
+  const readTabs = wanted
+    ? detailTabs.filter(tab => wanted.has(String(tab.name).trim().toLowerCase()))
+    : incremental ? detailTabs.slice(0, 1) : detailTabs;
+  if (wanted && !readTabs.length) {
+    await log(`Guild fundraising ${source}: none of the changed worksheets (${onlyTabs.join(', ')}) is a detail tab; only the Totals tab was read.`);
+  }
+  if (!wanted && incremental && detailTabs.length > 1) {
     const [storedRows] = await db.execute(
       'SELECT event_key FROM guildsync_fundraising_events WHERE source = ? AND detail_rows > 0', [source]);
     const storedDetail = new Set((storedRows || []).map(row => String(row.event_key)));
@@ -422,7 +471,9 @@ export async function syncWorkbook(db, { source, spreadsheetId, fetchImpl = fetc
   const stored = [...eventsByKey.values()].slice(0, MAX_EVENTS);
   // A refresh reads one tab, so it keeps the detail and the tab-only events it
   // did not read instead of pruning the workbook's history away.
-  await writeSourceEvents(db, source, stored, incremental ? { replaceRows: visited, prune: false } : {});
+  // A refresh and a sheet-edit read both take a subset of the tabs, so they keep
+  // the stored detail of every tab they did not read. Only a full read prunes.
+  await writeSourceEvents(db, source, stored, incremental || wanted ? { replaceRows: visited, prune: false } : {});
   await log(`Guild fundraising ${source}: ${stored.length} event(s) from ${tabCount} detail tab(s).`);
   return { source, events: stored.length, detailTabs: tabCount };
 }
@@ -534,6 +585,17 @@ export async function syncFundraising(db, { fetchImpl = fetch, settings = fundra
   return { sources: results };
 }
 
+// A sheet-edit notification names the worksheets that changed, so the debounced
+// read takes the Totals tab plus exactly those tabs. Everything else stays as
+// stored, which keeps old auctions and events untouched.
+export async function syncChangedTabs(db, { source, tabNames = [], settings = fundraisingSettings(), fetchImpl = fetch, log = async () => {}, timeoutMs = 20000 } = {}) {
+  if (!settings.enabled) return { skipped: true, source };
+  const spreadsheetId = source === SOURCE_FFTG ? settings.fftgSheetId : settings.auctionSheetId;
+  const result = await syncWorkbook(db, { source, spreadsheetId, fetchImpl, timeoutMs, log, onlyTabs: tabNames });
+  await recordFundraisingSync(db);
+  return result;
+}
+
 export async function loadFundraisingReport(db) {
   const [events] = await db.execute(`SELECT source, event_key, tab_name, DATE_FORMAT(event_date, '%Y-%m-%d') AS event_date,
     total_gold, price_per_fish, detail_rows, DATE_FORMAT(synced_at, '%Y-%m-%dT%H:%i:%sZ') AS synced_at
@@ -597,6 +659,24 @@ export function traderWeekStart(seconds) {
   return wall - daysBack * 86400000 - (hour - 15) * 3600000;
 }
 
+// Trader weeks and raffles are Eastern events, so their detail rows carry the
+// Eastern calendar date and clock time the officers saw. easternParts in
+// raffle-schedule only reads the hour, so minutes come from a local formatter.
+const easternDetailFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hour12: false
+});
+const easternDateTime = seconds => {
+  const parts = Object.fromEntries(easternDetailFormatter.formatToParts(new Date(seconds * 1000))
+    .filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  const hour = String(Number(parts.hour) % 24).padStart(2, '0');
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${hour}:${parts.minute}` };
+};
+// A long-running week can hold hundreds of sales; the newest are the ones an
+// officer checks, so the detail stops there and the summary still counts them all.
+const TRADER_WEEK_DETAIL_LIMIT = 100;
+const RAFFLE_DETAIL_LIMIT = 100;
+
 // The guild keeps the trader's tax on each sale, so a week's revenue is the sum
 // of the stored tax rather than a share of the sale price.
 export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), weeks = DEFAULT_TRADER_WEEKS } = {}) {
@@ -606,17 +686,30 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
     // Fail closed: an unbound install must not sum another guild's taxes.
     return { weeks: [], totalGold: 0, error: 'This installation is not bound to one ESO guild, so trader taxes are not listed.' };
   }
-  const [rows] = await db.execute(`SELECT event_timestamp, tax FROM guildsync_trader_entries
-    WHERE guild_id = ? AND event_datetime >= FROM_UNIXTIME(?) AND tax > 0`, [guildId, since]);
+  const [rows] = await db.execute(`SELECT event_timestamp, tax, seller, buyer, item_name, quantity, price FROM guildsync_trader_entries
+    WHERE guild_id = ? AND event_datetime >= FROM_UNIXTIME(?) AND tax > 0
+    ORDER BY event_datetime DESC`, [guildId, since]);
   const buckets = new Map();
   for (const row of rows) {
     const at = Number(row.event_timestamp);
     const tax = Number(row.tax) || 0;
     if (!at || !tax) continue;
     const start = traderWeekStart(at);
-    const bucket = buckets.get(start) || { start, gold: 0, sales: 0 };
+    const bucket = buckets.get(start) || { start, gold: 0, sales: 0, rows: [] };
     bucket.gold += tax;
     bucket.sales += 1;
+    // The query is newest first, so a capped week keeps its latest sales.
+    if (bucket.rows.length < TRADER_WEEK_DETAIL_LIMIT) {
+      bucket.rows.push({
+        ...easternDateTime(at),
+        seller: String(row.seller || ''),
+        buyer: String(row.buyer || ''),
+        item: String(row.item_name || ''),
+        quantity: Number(row.quantity) || 0,
+        price: Number(row.price) || 0,
+        tax
+      });
+    }
     buckets.set(start, bucket);
   }
   const listed = [...buckets.values()].sort((a, b) => b.start - a.start).map(bucket => ({
@@ -624,22 +717,27 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
     startDate: wallIsoDate(bucket.start),
     endDate: wallIsoDate(bucket.start + WEEK_MS),
     gold: bucket.gold,
-    sales: bucket.sales
+    sales: bucket.sales,
+    rows: bucket.rows
   }));
   return { weeks: listed, totalGold: listed.reduce((sum, week) => sum + week.gold, 0), error: '' };
 }
 
-// Biweekly raffles close every fourteen days at 19:00 Eastern and draw an hour
-// later; the report lists the most recent raffles, newest first. A deposit made
-// during that draw hour still bought tickets for the raffle that just closed, so
-// each raffle owns the span from the previous draw to its own draw. Its total is
-// final once sales close rather than while the next raffle is already selling.
+// Raffles close every fourteen days at 19:00 Eastern and draw an hour later; the
+// report lists the most recent periods, newest first. A period owns the span
+// from one sales close to the next, so a deposit made after the close — even in
+// the hour before the draw — counts toward the next raffle, not the one about to
+// draw. Both draws' ticket deposits land in that span: the bi-weekly raffle and,
+// on the fortnights a 50/50 is selling, its monthly deposits too. A period's
+// total is final once its sales close rather than while the next raffle is
+// already selling.
+const RAFFLE_TRANSACTION_TYPES = ['biweekly', 'bi-weekly', 'bi weekly', 'monthly', '50/50', '5050'];
 export function raffleWindows(now, periods = DEFAULT_RAFFLE_PERIODS) {
   const windows = [];
   let salesEnd = biweeklySalesEndAtOrAfter(now);
   for (let index = 0; index < periods; index++) {
     const previousSalesEnd = shiftRaffleSalesEnd(salesEnd, -1);
-    windows.push({ salesStart: previousSalesEnd + 3600 + 1, salesEnd, drawAt: salesEnd + 3600, inProgress: salesEnd > now });
+    windows.push({ salesStart: previousSalesEnd + 1, salesEnd, drawAt: salesEnd + 3600, inProgress: salesEnd > now });
     salesEnd = previousSalesEnd;
   }
   return windows;
@@ -657,18 +755,34 @@ export async function loadRaffleRevenue(db, { now = Math.floor(Date.now() / 1000
   const windows = raffleWindows(now, periods);
   if (!windows.length) return { raffles: [], totalGold: 0 };
   const oldest = windows[windows.length - 1].salesStart;
-  const [rows] = await db.execute(`SELECT event_timestamp, deposit_amount FROM guildsync_banking_entries
-    WHERE LOWER(transaction_type) IN ('biweekly','bi-weekly','bi weekly') AND event_datetime >= FROM_UNIXTIME(?)`, [oldest]);
-  const entries = rows.map(row => ({ time: Number(row.event_timestamp), amount: Number(row.deposit_amount) || 0 }))
-    .filter(entry => entry.time > 0);
-  const raffles = windows.map(window => ({
-    key: easternIsoDate(window.drawAt),
-    date: easternIsoDate(window.drawAt),
-    salesEnd: easternIsoDate(window.salesEnd),
-    gold: entries.filter(entry => entry.time >= window.salesStart && entry.time <= window.drawAt)
-      .reduce((sum, entry) => sum + raffleGold(entry.amount), 0),
-    inProgress: window.inProgress
-  }));
+  const [rows] = await db.execute(`SELECT event_timestamp, deposit_amount, account_name, ticket_quantity FROM guildsync_banking_entries
+    WHERE LOWER(transaction_type) IN (${RAFFLE_TRANSACTION_TYPES.map(() => '?').join(',')}) AND event_datetime >= FROM_UNIXTIME(?)`,
+  [...RAFFLE_TRANSACTION_TYPES, oldest]);
+  const entries = rows.map(row => ({
+    time: Number(row.event_timestamp),
+    amount: Number(row.deposit_amount) || 0,
+    account: String(row.account_name || ''),
+    tickets: Number(row.ticket_quantity) || 0
+  }))
+    .filter(entry => entry.time > 0)
+    .sort((a, b) => b.time - a.time);
+  const raffles = windows.map(window => {
+    const deposits = entries.filter(entry => entry.time >= window.salesStart && entry.time <= window.salesEnd);
+    return {
+      key: easternIsoDate(window.drawAt),
+      date: easternIsoDate(window.drawAt),
+      salesEnd: easternIsoDate(window.salesEnd),
+      gold: deposits.reduce((sum, entry) => sum + raffleGold(entry.amount), 0),
+      deposits: deposits.length,
+      rows: deposits.slice(0, RAFFLE_DETAIL_LIMIT).map(entry => ({
+        ...easternDateTime(entry.time),
+        account: entry.account,
+        gold: raffleGold(entry.amount),
+        tickets: entry.tickets
+      })),
+      inProgress: window.inProgress
+    };
+  });
   return { raffles, totalGold: raffles.filter(raffle => !raffle.inProgress).reduce((sum, raffle) => sum + raffle.gold, 0) };
 }
 

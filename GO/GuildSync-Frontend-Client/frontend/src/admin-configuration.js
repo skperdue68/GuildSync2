@@ -1,5 +1,18 @@
 const escape=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function createAccordionState(){return {open:'',toggle(id){this.open=this.open===id?'':id;},close(){this.open='';}};}
+// One line under each collapsed group header, so a closed section says what it
+// changes without the reader opening it.
+const groupDescriptions={
+ 'Discord membership DMs':'Lets officers send membership DMs from the roster, limits how often, and routes member replies.',
+ 'Voice channel mute':'Lets chosen roles hold a desktop hotkey to temporarily mute lower-ranked members in their voice channel.',
+ 'Member onboarding':'Links Discord members to ESO accounts, promotes Gangsters to Associates and reminds unlinked members.',
+ 'Raffle announcements':'Posts and refreshes the ESO raffle announcement, with bonus and sales-closing reminders.',
+ 'Archive notifications':'Copies closed raffle results to one or more archive channels.',
+ 'Spreadsheet automation':'Allows GuildSync to write to the workbooks and to roll the raffle over to a new sheet automatically.',
+ 'Community highlights':'Chooses what the community highlight cards show, how many entries they list and who sees trader gold.',
+ 'Guild fundraising':'Keeps auction and FFTG fundraising totals current by re-reading their workbooks on a schedule.',
+ 'Receipt messages':'Wording of the raffle purchase receipt mail: subject, body and the early-purchase nudge.'
+};
 function isDefaultValue(setting,value) {
  if(setting.type==='boolean')return String(value).toLowerCase()===String(setting.defaultValue).toLowerCase();
  if(setting.type==='number')return String(value).trim()!=='' && Number(value)===Number(setting.defaultValue);
@@ -128,8 +141,9 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
      const settings=configuration.settings.filter(setting=>setting.group===group);
      const sections=[...new Set(settings.map(setting=>setting.section || ''))];
      const open=openGroups.has(group);
+     const description=groupDescriptions[group]||'';
      return `<details class="configuration-group" data-config-group="${escape(group)}"${open?' open':''}>
-      <summary>${escape(group)}<small class="configuration-group-count">${settings.length} ${settings.length===1?'setting':'settings'}</small></summary>
+      <summary><span class="configuration-group-title">${escape(group)}</span><small class="configuration-group-count">${settings.length} ${settings.length===1?'setting':'settings'}</small>${description?`<span class="configuration-group-help">${escape(description)}</span>`:''}</summary>
       <div class="configuration-group-body">
       ${group==='Receipt messages'&&editable?previewControls():''}
       ${sections.map((section,index)=>`<section class="configuration-subgroup" ${section?`aria-labelledby="config-section-${groupIndex}-${index}"`:''}>

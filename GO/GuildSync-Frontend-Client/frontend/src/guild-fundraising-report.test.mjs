@@ -21,19 +21,22 @@ const report = {
       totalGold: 2404900,
       events: [{
         source: 'fftg', eventKey: '2026-11-22', date: '2026-11-22', totalGold: 2404900, pricePerFish: '900G',
-        rows: [{ name: 'Apollonia666', totalFish: 6, donation: 6000, salesTotal: 5000 }]
+        rows: [{ name: 'Apollonia666', totalFish: 6, donation: 6000, salesTotal: 5000, bottles: {count: 7, price: 2000, value: 14000, houseCut: 980, sales: 13020} }]
       }]
     }
   },
   traderTax: {
     totalGold: 8900, error: '',
-    weeks: [{ key: '2026-12-01', startDate: '2026-12-01', endDate: '2026-12-08', gold: 8900, sales: 3 }]
+    weeks: [{
+      key: '2026-12-01', startDate: '2026-12-01', endDate: '2026-12-08', gold: 8900, sales: 3,
+      rows: [{ date: '2026-12-02', time: '15:30', seller: '@Aldren', buyer: '@Mira', item: 'Motif - Bows', quantity: 1, price: 4000, tax: 8900 }]
+    }]
   },
   raffle: {
     totalGold: 2500,
     raffles: [
-      { date: '2026-12-02', gold: 2500, inProgress: false },
-      { date: '2026-12-16', gold: 800, inProgress: true }
+      { date: '2026-12-02', gold: 2500, inProgress: false, deposits: 1, rows: [{ date: '2026-12-02', time: '18:12', account: '@Tobin', gold: 2500, tickets: 5 }] },
+      { date: '2026-12-16', gold: 800, inProgress: true, deposits: 0, rows: [] }
     ]
   }
 };
@@ -50,6 +53,9 @@ test('both workbooks are summarized with their per-event detail', () => {
   assert.match(html, /ThePurpleBox/);
   assert.match(html, /300,000/);
   assert.match(html, /Apollonia666/);
+  // The per-angler non-competition items keep their own column.
+  assert.match(html, /<th>Other items<\/th>/);
+  assert.match(html, /7 × 2,000 = 14,000/);
   assert.match(html, /Fish priced at 900G each\./);
   assert.match(html, /Read from Google Sheets/);
   // The two database-fed streams appear with their period labels.
@@ -69,7 +75,7 @@ test('a stream that cannot be read says why instead of hiding', () => {
     raffle: { raffles: [], totalGold: 0 }
   });
   assert.match(html, /not bound to one ESO guild/);
-  assert.match(html, /No biweekly raffles are recorded yet/);
+  assert.match(html, /No raffles are recorded yet/);
 });
 
 test('empty report explains itself instead of looking broken', () => {
@@ -102,6 +108,7 @@ test('the panel renders collapsed and loads when its section opens', async () =>
   const markup = panel.render();
   assert.match(markup, /Guild Fundraising/);
   assert.match(markup, /aria-expanded="false"/);
+  // Nothing but the placeholder is rendered until the report is loaded.
   assert.match(markup, /Open this section to load guild fundraising/);
   assert.equal(requests.length, 0);
 });
@@ -119,4 +126,101 @@ test('only an admin is offered the full workbook re-read', async () => {
   assert.deepEqual(calls, [{ event: 'guildsync:request-fundraising', payload: { refresh: true, full: true } }]);
   assert.doesNotMatch(createGuildFundraisingPanel({ request: async () => ({ ok: true, report }) }).render(),
     /data-fundraising-full-refresh/);
+});
+
+test('trader weeks and raffles open into their records', () => {
+  const trader = renderGuildFundraising(report, 'trader');
+  assert.match(trader, /<th>Seller<\/th>/);
+  assert.match(trader, /@Aldren/);
+  assert.match(trader, /Motif - Bows/);
+  assert.match(trader, /Showing the 1 most recent sale of 3 sales\./);
+  const raffle = renderGuildFundraising(report, 'raffle');
+  assert.match(raffle, /<th>Deposited by<\/th>/);
+  assert.match(raffle, /@Tobin/);
+  assert.match(raffle, /1 deposit/);
+  // A raffle with no stored deposits says so instead of showing an empty table.
+  const noDeposits = { sources: { auction: { events: [], totalGold: 0 }, fftg: { events: [], totalGold: 0 } }, raffle: { totalGold: 0, raffles: [{ date: '2026-12-02', gold: 0, inProgress: false, deposits: 0, rows: [] }] } };
+  assert.match(renderGuildFundraising(noDeposits, 'raffle'), /No ticket deposits are recorded for this raffle\./);
+});
+
+test('the totals pick which panel is shown, and Total opens first', () => {
+  const html = renderGuildFundraising(report);
+  assert.match(html, /role="tablist"/);
+  assert.match(html, /data-fundraising-tab="total"[^>]*aria-selected="true"/);
+  assert.match(html, /data-fundraising-tab="auction"[^>]*aria-selected="false"/);
+  // Total is shown on open; the four streams are rendered but hidden.
+  assert.doesNotMatch(html, /data-fundraising-panel="total" hidden/);
+  assert.match(html, /data-fundraising-panel="auction" hidden/);
+  assert.match(html, /data-fundraising-panel="fftg" hidden/);
+  assert.match(html, /data-fundraising-panel="trader" hidden/);
+  assert.match(html, /data-fundraising-panel="raffle" hidden/);
+  // Hiding a panel never drops its data.
+  assert.match(html, /ThePurpleBox/);
+  assert.match(html, /Apollonia666/);
+  assert.match(html, /3 sales/);
+  const raffle = renderGuildFundraising(report, 'raffle');
+  assert.doesNotMatch(raffle, /data-fundraising-panel="raffle" hidden/);
+  assert.match(raffle, /data-fundraising-panel="total" hidden/);
+  assert.match(raffle, /data-fundraising-tab="raffle"[^>]*aria-selected="true"/);
+  // An unknown or absent selection falls back to Total.
+  assert.doesNotMatch(renderGuildFundraising(report, 'bogus'), /data-fundraising-panel="total" hidden/);
+});
+
+test('Total plots all four streams over their dated records', () => {
+  const html = renderGuildFundraising(report);
+  assert.match(html, /<dt>Total<\/dt><dd>4,751,300<\/dd><small>all four sources<\/small>/);
+  assert.match(html, /All four streams by date/);
+  for (const key of ['auction', 'fftg', 'trader', 'raffle']) {
+    assert.match(html, new RegExp(`data-fundraising-series="${key}"`), `the ${key} line is drawn`);
+  }
+  // One dot per dated record: an auction, an FFTG event, a trader week and two raffles.
+  assert.equal((html.match(/<circle /g) || []).length, 5);
+  // Each series names the axis it is measured on.
+  assert.match(html, /Auction <small>left<\/small>/);
+  assert.match(html, /FFTG <small>left<\/small>/);
+  assert.match(html, /Trader taxes <small>right<\/small>/);
+  assert.match(html, /Raffle <small>right<\/small>/);
+  assert.match(html, /role="img"/);
+  assert.match(html, /Guild revenue by date: Auction, FFTG, Trader taxes, Raffle/);
+  const empty = renderGuildFundraising({ sources: { auction: { events: [], totalGold: 0 }, fftg: { events: [], totalGold: 0 } } });
+  assert.match(empty, /No dated revenue is recorded in this time frame\./);
+  assert.doesNotMatch(empty, /data-fundraising-series=/);
+});
+
+test('the time frame narrows the chart and the view picks what it plots', () => {
+  // Default: twelve weeks back from the newest record, which keeps every fixture point.
+  const html = renderGuildFundraising(report);
+  assert.match(html, /data-fundraising-range="12w"[^>]*aria-pressed="true"/);
+  assert.match(html, /Showing 12 weeks/);
+  assert.match(html, /data-fundraising-view="line"[^>]*aria-pressed="true"/);
+  // Four weeks back from 2026-12-16 drops the October auction.
+  const recent = renderGuildFundraising(report, 'total', { range: '4w' });
+  assert.doesNotMatch(recent, /data-fundraising-series="auction"/);
+  assert.match(recent, /data-fundraising-series="fftg"/);
+  assert.equal((recent.match(/<circle /g) || []).length, 4);
+  // A custom range is taken literally, and an empty one explains itself.
+  const custom = renderGuildFundraising(report, 'total', { range: 'custom', start: '2026-12-01', end: '2026-12-02' });
+  assert.match(custom, /data-fundraising-range="custom"[^>]*aria-pressed="true"/);
+  assert.match(custom, /data-fundraising-range-start value="2026-12-01"/);
+  assert.match(custom, /data-fundraising-range-end value="2026-12-02"/);
+  assert.equal((custom.match(/<circle /g) || []).length, 2);
+  assert.match(renderGuildFundraising(report, 'total', { range: 'custom', start: '2027-01-01' }),
+    /No dated revenue is recorded in this time frame\./);
+});
+
+test('the pie and bar views share the same time frame', () => {
+  const pie = renderGuildFundraising(report, 'total', { view: 'pie' });
+  assert.match(pie, /Share of the selected time frame/);
+  assert.match(pie, /data-fundraising-view="pie"[^>]*aria-pressed="true"/);
+  assert.equal((pie.match(/<path d="M/g) || []).length, 4, 'one slice per stream with gold');
+  assert.match(pie, /class="pct">\d+\.\d\d%/);
+  assert.match(pie, /<span>Auction<\/span>/);
+  const bars = renderGuildFundraising(report, 'total', { view: 'bars' });
+  assert.match(bars, /Revenue by month and source/);
+  assert.match(bars, /Trader taxes \+ Raffle/);
+  assert.match(bars, /The strip below the bars is measured on its own axis/);
+  assert.ok((bars.match(/<rect /g) || []).length >= 4, 'stacked bars are drawn');
+  // The chosen time frame still applies in the bars view.
+  const empty = renderGuildFundraising(report, 'total', { view: 'bars', range: 'custom', start: '2027-01-01' });
+  assert.match(empty, /No dated revenue is recorded in this time frame\./);
 });
