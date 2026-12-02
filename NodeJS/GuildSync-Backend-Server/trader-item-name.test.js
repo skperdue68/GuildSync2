@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanItemName,normalizeStoredTraderItemNames} from './trader-item-name.js';
 
-test('ESO display and plural codes never reach a stored item name',()=>{
+test('cleanItemName strips every caret code and trims the result',()=>{
   assert.equal(cleanItemName('Raw Ancestor Silk^ns'),'Raw Ancestor Silk');
   assert.equal(cleanItemName('Sanded Maple^ps'),'Sanded Maple');
   assert.equal(cleanItemName('Dreugh Wax^n'),'Dreugh Wax');

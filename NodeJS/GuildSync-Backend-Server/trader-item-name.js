@@ -1,7 +1,6 @@
-// ESO item links carry display codes in the name. `^n` marks the name, `^p`/`^m` are other
-// name variants, and a plural flag such as `^ns` or `^ps` tells the game the noun keeps its
-// singular form when counted ("Raw Ancestor Silk^ns" is "5 Raw Ancestor Silk"). The codes are
-// formatting, never part of the name, so they are stripped before a sale is stored or shown.
+// ESO item link names can carry caret control codes such as `^ns` or `^ps`; the game uses
+// them for grammar, and they are never part of the name. They are stripped from a name
+// recorded before the addon stopped sending them, and before any name is stored or shown.
 const ESO_NAME_CODE = /\^[A-Za-z0-9]+/g;
 
 export function cleanItemName(value) {
@@ -9,8 +8,8 @@ export function cleanItemName(value) {
 }
 
 // Rows written before the addon stripped the codes still carry them. Rewrite the distinct
-// names that have one; running this again finds nothing to do.
-export async function normalizeStoredTraderItemNames(db, { log = () => {} } = {}) {
+// names that have one; after the first pass there is nothing left to update.
+export async function normalizeStoredTraderItemNames(db, { log = console.log } = {}) {
   const [rows] = await db.execute("SELECT DISTINCT item_name FROM guildsync_trader_entries WHERE item_name LIKE '%^%'");
   let updated = 0;
   for (const row of Array.isArray(rows) ? rows : []) {

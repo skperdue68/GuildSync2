@@ -400,8 +400,8 @@ async function createAndInitializePool() {
 
   await initializeSchema(pool);
   // Sales recorded before the addon stripped ESO's name codes keep them; clean them once.
-  try { await normalizeStoredTraderItemNames(pool, { log: message => console.log(message) }); }
-  catch (error) { console.warn('Could not normalise stored trader item names: ' + error.message); }
+  try { await normalizeStoredTraderItemNames(pool); }
+  catch (error) { console.warn('Could not normalize stored trader item names: ' + error.message); }
 
   return pool;
 }
