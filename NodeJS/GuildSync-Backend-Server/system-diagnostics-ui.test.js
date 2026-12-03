@@ -163,9 +163,9 @@ test('the health page states its purpose, every metric, and links into filtered 
  assert.doesNotMatch(html, /diag-service-desktop/, 'client connections are not listed as a service');
  assert.match(html, /Connected to GuildSync/);
  assert.match(html, /data-diag-action="open-logs" data-services="backend" data-period="24h" data-severities=""/, 'an expanded service links into its logs');
- assert.match(html, /data-diag-action="open-logs" data-service="discord-bot" data-severities="WARN,ERROR,FATAL" data-period="custom"/, 'a state change links into a filtered range');
- assert.match(html, /data-diag-action="open-logs" data-period="24h" data-severities="WARN,ERROR,FATAL"/, 'status counts link to the matching severity set');
- assert.match(html, /Connected instances/);
+ assert.match(html, /data-diag-action="open-logs" data-service="discord-bot" data-severities="WARN,ERROR,FATAL" data-instance-id="" data-period="custom"/, 'a state change links into a filtered range');
+ assert.match(html, /data-diag-action="filter-health" data-state="warning"/, 'status counts filter current components');
+ assert.match(html, /Service instances/);
  assert.match(html, /Component metrics/);
  assert.match(html, /Open logs for this service/);
  assert.match(html, /Recent state changes/);
@@ -579,3 +579,72 @@ test('live delivery shows a historical recovery note even while following newest
  panel.applyLogEvents({ok:true,logs:[{...logRows()[0],rowId:9,severity:'INFO'}],dropped:3});
  assert.match(panel.renderLogs(),/Some entries were skipped in the live feed/);
 });
+
+ test('one instance shows one aggregate status rather than a badge for every component',()=>{
+ const current=summary(),backend=current.services[0];backend.components=[...backend.components,{...backend.components[0],component:'banking-sync',state:'Degraded'}];
+ const html=renderSystemHealth({summary:current,expanded:new Set(['backend'])});
+ const instanceTable=html.split('Instances reporting Backend Server')[1].split('</table>')[0];
+ assert.equal((instanceTable.match(/class="diag-status /g)||[]).length,1);
+ assert.match(instanceTable,/2 components/);
+ assert.match(html,/data-instance-id="backend-1"/);
+ });
+ test('normal startup transitions are not labeled outages and recovery links include INFO and the instance',()=>{
+ const html=renderSystemHealth({summary:summary(),transitions:[{service:'backend',component:'starting-only',from_state:'Unknown',to_state:'Starting',observed_at:stamp(-1)}]});
+ assert.doesNotMatch(html,/<strong>Backend Server · starting-only/);
+ const target=transitionLogFilter({service:'backend',instance_id:'backend-1',to_state:'Operational',observed_at:stamp(-1)});
+ assert.ok(target.severities.includes('INFO'));assert.equal(target.instanceId,'backend-1');
+ });
+ test('health status cards filter current components instead of guessing log severity',()=>{
+ const html=renderSystemHealth({summary:summary()});
+ assert.match(html,/data-diag-action="filter-health" data-state="warning"/);
+ const filtered=renderSystemHealth({summary:summary(),stateFilter:'degraded',expanded:new Set(['discord-bot'])});
+ assert.doesNotMatch(filtered,/diag-service-name">Backend Server/);assert.match(filtered,/Showing degraded components/);
+ });
+ test('unknown latency is not converted to zero in live summaries',()=>{
+ const grouped=groupServiceHealth([{service:'backend',component:'event',instanceId:'one',state:'Unknown',responseLatencyMs:null,pendingWorkCount:null}]);
+ assert.equal(grouped[0].responseLatencyMs,null);assert.equal(grouped[0].pendingWorkCount,null);
+ });
+ test('repeated rows inside a single live batch are deduplicated without hiding distinct events',async()=>{
+ const {panel}=panelFor();panel.setActive(true);panel.setSection('logs',{load:false});await panel.loadLogs();await panel.setLiveLogs(true);
+ const row={...logRows()[0],rowId:99};panel.applyLogEvents({ok:true,logs:[row,row,{...row,rowId:100}]});
+ assert.equal(panel.state.logs.rows.filter(r=>r.rowId===99).length,1);assert.equal(panel.state.logs.rows.filter(r=>r.rowId===100).length,1);
+ });
+
+ test('live health refresh updates expanded details instead of leaving stale errors underneath a recovered header',async()=>{
+ const {panel}=panelFor();panel.setActive(true);panel.setSection('health',{load:false});await panel.loadHealth();await panel.loadService('discord-bot');panel.state.health.expanded.add('discord-bot');
+ panel.state.health.details.get('discord-bot').detail.details=[{component:'gateway',service:'discord-bot',instanceId:'bot-1',state:'Degraded',lastError:'stale-error-only'}];
+ panel.applyHealthUpdate({ok:true,health:{components:[{component:'gateway',service:'discord-bot',instanceId:'bot-1',state:'Operational',lastError:null,reason:'Gateway recovered',lastHeartbeat:stamp(0)}]}});
+ assert.doesNotMatch(panel.renderHealth(),/stale-error-only/);assert.match(panel.renderHealth(),/Gateway recovered/);
+ });
+ test('returning to service health clears a previous component-state filter',()=>{
+ const {panel}=panelFor();panel.state.health.stateFilter='degraded';panel.openHealth('backend');assert.equal(panel.state.health.stateFilter,'');
+ });
+
+ test('wired status and log actions preserve state/instance context and selected history period',async()=>{
+ const {panel,calls}=panelFor();panel.setSection('health',{load:false});await panel.loadHealth();
+ const events={},container={addEventListener:(name,handler)=>events[name]=handler,contains:()=>true,closest:()=>null};
+ panel.wire({root:{querySelector:()=>container}});
+ const click=dataset=>events.click({target:{closest:()=>({dataset})},preventDefault(){}});
+ click({diagAction:'filter-health',state:'degraded'});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(panel.state.health.stateFilter,'degraded');assert.ok(panel.state.health.expanded.has('discord-bot'));
+ click({diagAction:'open-logs',service:'discord-bot',instanceId:'bot-1',severities:'INFO,WARN,ERROR,FATAL',period:'custom',from:stamp(-60000),to:stamp(0)});
+ assert.equal(panel.state.logs.filter.instanceId,'bot-1');assert.ok(panel.state.logs.filter.severities.includes('INFO'));
+ await panel.setPeriod('7d');
+ assert.equal(calls.filter(c=>c.event==='guildsync:request-system-health-transitions').at(-1).payload.since,new Date(NOW-7*86400000).toISOString());
+ });
+
+ test('a valid live snapshot clears a transient detail error',async()=>{
+ const {panel}=panelFor({overrides:{'guildsync:request-system-health-service':()=>{throw Error('temporary-detail-failure');}}});
+ panel.setActive(true);panel.setSection('health',{load:false});await panel.loadHealth();await panel.loadService('discord-bot');panel.state.health.expanded.add('discord-bot');
+ panel.applyHealthUpdate({ok:true,health:{components:[{service:'discord-bot',component:'gateway',instanceId:'bot-1',state:'Operational',reason:'fresh-live-data'}]}});
+ assert.doesNotMatch(panel.renderHealth(),/temporary-detail-failure/);assert.match(panel.renderHealth(),/fresh-live-data/);
+ });
+ test('a delayed detail response cannot overwrite a newer live snapshot',async()=>{
+ let release;const pending=new Promise(resolve=>release=resolve);
+ const {panel}=panelFor({overrides:{'guildsync:request-system-health-service':()=>pending}});
+ panel.setActive(true);panel.setSection('health',{load:false});await panel.loadHealth();panel.state.health.expanded.add('discord-bot');
+ const loading=panel.loadService('discord-bot');
+ panel.applyHealthUpdate({ok:true,health:{components:[{service:'discord-bot',component:'gateway',instanceId:'bot-1',state:'Operational',reason:'fresh-live-data'}]}});
+ release({ok:true,...summary().services[1],details:[{service:'discord-bot',component:'gateway',instanceId:'bot-1',state:'Degraded',lastError:'late-stale-failure'}]});await loading;
+ assert.doesNotMatch(panel.renderHealth(),/late-stale-failure/);assert.match(panel.renderHealth(),/fresh-live-data/);
+ });

@@ -376,7 +376,15 @@ button.diag-log-count:hover { border-color: var(--diag-accent, #60a5fa); backgro
 .diag-detail-grid dt { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
 .diag-detail-grid dd { margin: 3px 0 0; color: #e2e8f0; font-size: 13px; overflow-wrap: anywhere; }
 
-.diag-table-shell { overflow-x: auto; overscroll-behavior: contain; }
+/* Horizontal tables must allow wheel gestures to reach the page scroll host. */
+.diag-table-shell { overflow-x: auto; overscroll-behavior: auto; }
+.diag-component-count { display: block; margin-top: 4px; }
+.diag-component-logs { display: block; margin-top: 4px; }
+.diag-state-filter { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.diag-count[aria-pressed="true"] { border-color: var(--diag-accent); outline: 1px solid var(--diag-accent); }
+.diag-service-history { margin-top: 14px; }
+.diag-service-history > summary { cursor: pointer; color: #93c5fd; padding: 8px 0; font-size: 13px; }
+.diag-service-history[open] > summary { margin-bottom: 8px; }
 
 .diag-table {
   width: 100%;

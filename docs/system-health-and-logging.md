@@ -43,6 +43,16 @@ Implemented sources include the backend process and listeners, the MariaDB depen
 
 The summary is held in memory and persisted when the database is available. A completely offline backend cannot serve its own dashboard. Use the lightweight `/health/live` and `/health/ready` probes for external liveness/readiness checks.
 
+### Reading and navigating the dashboard
+
+- Click a component-status count to show the current components in that state. Click it again, or **Show all components**, to clear the filter. Health states are not log severity filters.
+- Each service instance has one overall status and a component count. The component table explains individual problems; **Instance logs** opens the matching service/instance in System Logs.
+- Work evidence appears separately from instance identity and liveness. Expanded component details follow new health snapshots, and delayed detail requests cannot restore an old failure over newer data.
+- **Service history** is collapsed until needed. The overview's outages/recoveries list excludes ordinary startup transitions; the underlying history retains them. The selected time period applies to history and log statistics, not current health.
+- Recovery links include informational events as well as warnings/errors, and keep the affected instance and surrounding time window. Returning from logs opens the corresponding service and clears a conflicting state filter.
+- Past errors remain searchable after recovery. A historical error is not proof of a current failure. Repeated delivery of the same log row is shown once; different events with the same message remain distinct.
+- Mouse-wheel and trackpad scrolling over tables continue scrolling the page. Tables retain horizontal scrolling where needed; service history and long stack traces remain independently expandable.
+
 ## System Logs overview
 
 System Logs is the administrator-facing, searchable view of structured events from the backend, Discord bot and opted-in desktop clients.
