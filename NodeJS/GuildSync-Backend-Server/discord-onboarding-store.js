@@ -1,17 +1,25 @@
 // Guild state row locks serialize claims and updates across bot connections.
-export function createOnboardingStore(db) {
+export function createOnboardingStore(db,{deadlockRetries=2,retryDelayMs=20,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
+ const retryable=error=>['ER_LOCK_DEADLOCK','ER_LOCK_WAIT_TIMEOUT'].includes(String(error?.code||''))||[1205,1213].includes(Number(error?.errno));
  const rows=async(sql,args=[]) => (await db.execute(sql,args))[0];
  const decode=row=>row && {...JSON.parse(row.payload_json),id:row.delivery_id,guildId:row.guild_id,userId:row.discord_id,kind:row.kind,
   status:row.status,claimToken:row.claim_token,leaseUntil:Number(row.lease_until),retryAt:Number(row.retry_at),lastError:row.last_error};
+ const once=async(guildId,fn) => {
+  const connection=await db.getConnection();
+  try {
+   await connection.beginTransaction();
+   await connection.execute('INSERT IGNORE INTO guildsync_discord_onboarding_state (guild_id,config_json,reminder_since,updated_at) VALUES (?, ?, NULL, 0)',[guildId,'{}']);
+   await connection.execute('SELECT guild_id FROM guildsync_discord_onboarding_state WHERE guild_id=? FOR UPDATE',[guildId]);
+   const result=await fn(createOnboardingStore(connection,{deadlockRetries:0}));await connection.commit();return result;
+  } catch(error) { await connection.rollback();throw error; } finally { connection.release(); }
+ };
  return {
+  // InnoDB rolls a deadlocked or lock-wait-timed-out transaction back whole, so replaying it on a fresh connection is safe.
   async atomic(guildId,fn) {
-   const connection=await db.getConnection();
-   try {
-    await connection.beginTransaction();
-    await connection.execute('INSERT IGNORE INTO guildsync_discord_onboarding_state (guild_id,config_json,reminder_since,updated_at) VALUES (?, ?, NULL, 0)',[guildId,'{}']);
-    await connection.execute('SELECT guild_id FROM guildsync_discord_onboarding_state WHERE guild_id=? FOR UPDATE',[guildId]);
-    const result=await fn(createOnboardingStore(connection));await connection.commit();return result;
-   } catch(error) { await connection.rollback();throw error; } finally { connection.release(); }
+   for(let attempt=0;;attempt++) {
+    try { return await once(guildId,fn); }
+    catch(error) { if(attempt>=deadlockRetries||!retryable(error))throw error;await sleep(retryDelayMs*(attempt+1)); }
+   }
   },
   async states() {return (await rows('SELECT * FROM guildsync_discord_onboarding_state')).map(r=>({guildId:r.guild_id,config:JSON.parse(r.config_json),reminderSince:r.reminder_since===null?null:Number(r.reminder_since)}));},
   async state(guildId) {return (await this.states()).find(s=>s.guildId===guildId);},
