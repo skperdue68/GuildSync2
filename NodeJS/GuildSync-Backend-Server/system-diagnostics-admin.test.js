@@ -18,12 +18,12 @@ test('diagnostic catalog exposes logging, health and safety metadata with all th
  assert.equal(view.settings.find(setting=>setting.key==='SYSTEM_LOG_LEVEL').source,'.env');
  assert.equal(view.settings.find(setting=>setting.key==='SYSTEM_LOG_LEVEL').sourceKind,'environment');
  assert.equal(view.settings.find(setting=>setting.key==='SYSTEM_LOG_RETENTION_DAYS').source,'Built-in default');
- view=await service.save({revision:0,changes:{SYSTEM_LOG_RETENTION_DAYS:14}});
+ view=await service.save({revision:0,changes:{SYSTEM_LOG_RETENTION_DAYS:14}},{diagnostics:true});
  const changed=view.settings.find(setting=>setting.key==='SYSTEM_LOG_RETENTION_DAYS');
  assert.equal(changed.value,14);assert.equal(changed.source,'GuildSync override');assert.equal(changed.sourceKind,'override');assert.equal(env.SYSTEM_LOG_RETENTION_DAYS,'14');
- await assert.rejects(service.save({revision:1,changes:{SYSTEM_LOG_LEVEL:'VERBOSE'}}),/Invalid/);
- await assert.rejects(service.save({revision:1,changes:{SYSTEM_HEALTH_STALE_SECONDS:30}}),/twice/);
- await assert.rejects(service.save({revision:1,changes:{SYSTEM_HEALTH_UNREACHABLE_SECONDS:50}}),/longer/);
+ await assert.rejects(service.save({revision:1,changes:{SYSTEM_LOG_LEVEL:'VERBOSE'}},{diagnostics:true}),/Invalid/);
+ await assert.rejects(service.save({revision:1,changes:{SYSTEM_HEALTH_STALE_SECONDS:30}},{diagnostics:true}),/twice/);
+ await assert.rejects(service.save({revision:1,changes:{SYSTEM_HEALTH_UNREACHABLE_SECONDS:50}},{diagnostics:true}),/longer/);
 });
 
 test('logging settings parse per-service levels, fallback budgets and bounded ranges',()=>{
@@ -66,4 +66,50 @@ test('the diagnostics socket denies non-administrators and returns bot environme
  assert.equal(response.ok,true);assert.equal(response.logging.SYSTEM_LOG_ENABLED,'true');
  socket.guildSyncAuthType='GuildSync user';allowed=true;response=undefined;await handlers.get('guildsync:request-system-diagnostics-settings')({},result=>response=result);
  assert.equal(response.ok,true);assert.deepEqual(response.settings,[]);
+});
+test('an optional diagnostics audit failure leaves the service unavailable and never escapes startup',async()=>{
+ const mod=await import('./system-diagnostics-admin.js');
+ const failures=[];
+ const admin=createSystemDiagnosticsAdmin({
+  configurationService:{view:()=>({settings:[]})},logger:{},
+  db:{async query(){throw new Error('audit schema cannot be created');}}
+ });
+ const activated=await mod.initializeOptionalDiagnosticsAdmin({create:()=>admin,onUnavailable:()=>failures.push('unavailable')});
+ assert.equal(activated,null);
+ assert.deepEqual(failures,['unavailable']);
+});
+
+test('already connected sockets get an unavailable acknowledgement until optional diagnostics is ready',async()=>{
+ const {registerSystemDiagnosticsSocket}=await import('./system-diagnostics-socket.js');
+ const handlers=new Map();
+ const socket={on:(event,handler)=>handlers.set(event,handler),guildSyncAuthenticated:true,guildSyncAuthType:'GuildSync user'};
+ let service=null,allowed=false;
+ const getEnvironment=()=>({logging:{SYSTEM_LOG_LEVEL:'INFO'},health:{}});
+ registerSystemDiagnosticsSocket(socket,{getService:()=>service,getEnvironment,authorizeAdmin:async()=>{
+  if(!allowed)throw Error('System administrator access is required.');
+ }});
+ const call=async event=>{let reply;await handlers.get(event)({},result=>reply=result);return reply;};
+ const load='guildsync:request-system-diagnostics-settings';
+ assert.match((await call(load)).message,/administrator/i);
+ allowed=true;
+ assert.match((await call(load)).message,/unavailable/i);
+ socket.guildSyncAuthType='discord-bot';
+ assert.equal((await call('guildsync:request-system-diagnostics-environment')).logging.SYSTEM_LOG_LEVEL,'INFO');
+ socket.guildSyncAuthType='GuildSync user';
+ service={view:async()=>({settings:[]})};
+ assert.deepEqual(await call(load),{ok:true,settings:[]});
+});
+
+test('ordinary admin settings cannot change or expose the dedicated diagnostics settings',async()=>{
+ const {registerConfigurationSocket}=await import('./admin-configuration-socket.js');
+ const handlers=new Map(),env={};
+ const service=createConfigurationService(memoryDB(),{env});
+ await service.initialize();
+ registerConfigurationSocket({on:(event,handler)=>handlers.set(event,handler),guildSyncAuthenticated:true,guildSyncAuthType:'GuildSync user',guildSyncUser:{discord_user_id:'42'}},service,{authorizeAdmin:async()=>true});
+ const call=async(event,payload={})=>{let reply;await handlers.get(event)(payload,result=>reply=result);return reply;};
+ assert.ok(!(await call('guildsync:request-admin-configuration')).configuration.settings.some(item=>item.surface==='diagnostics'));
+ const rejected=await call('guildsync:save-admin-configuration',{revision:0,changes:{SYSTEM_LOG_LEVEL:'WARN'}});
+ assert.equal(rejected.ok,false);
+ assert.equal(service.view().revision,0);
+ assert.equal(env.SYSTEM_LOG_LEVEL,undefined);
 });

@@ -549,3 +549,20 @@ test('diagnostics settings render effective values, sources, live-apply state, s
  assert.match(html,/diagnostics.settings.update/);assert.match(html,/SYSTEM_LOG_LEVEL/);
  assert.doesNotMatch(html,/<script>/);
 });
+
+test('large historical results display the page limit rather than offering a failing next page',()=>{
+ const html=renderSystemLogs({pagination:{page:250,limit:50,total:500000,maxPage:250,hasMore:false}});
+ assert.match(html,/Page 250 of 250/);
+ assert.match(html,/data-diag-action="page-next" disabled/);
+ assert.match(html,/Narrow the time range or filters/);
+});
+
+test('live delivery shows a historical recovery note even while following newest entries',async()=>{
+ const {panel}=panelFor();
+ panel.setActive(true);
+ panel.setSection('logs',{load:false});
+ await panel.loadLogs();
+ await panel.setLiveLogs(true);
+ panel.applyLogEvents({ok:true,logs:[{...logRows()[0],rowId:9,severity:'INFO'}],dropped:3});
+ assert.match(panel.renderLogs(),/Some entries were skipped in the live feed/);
+});

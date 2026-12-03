@@ -1,4 +1,5 @@
 import {LOG_LEVELS,normalizeLogEvent} from './system-log-core.js';
+import {normalizeSystemLogRow,SELECT_COLUMNS} from './system-log-query.js';
 
 export const SYSTEM_LOG_SCHEMA=`CREATE TABLE IF NOT EXISTS guildsync_system_logs (
  row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -53,7 +54,7 @@ export async function initializeSystemLogSchema(db){
 }
 
 export function createSystemLogStore({pool,settings,env=process.env}={}){
- let initialized=null,active=0;const listeners=new Set(),pendingListeners=new Set();
+ let initialized=null,active=0;const listeners=new Map(),pendingListeners=new Set();
  const counters={failedWrites:0,lastSuccessAt:null,lastFailureAt:null,lastFailure:null,lastPruneAt:null,lastPruneDeleted:0,pruneRuns:0,statsResetAt:null};
  const ensure=()=>initialized ||= initializeSystemLogSchema(pool).catch(error=>{initialized=null;throw error;});
  const affected=result=>{const value=Array.isArray(result)?result[0]:result;return Number(value?.affectedRows ?? value?.rowsAffected ?? 0)||0;};
@@ -85,15 +86,29 @@ export function createSystemLogStore({pool,settings,env=process.env}={}){
    try {
     await ensure();
     const params=safe.flatMap(e=>[e.id,e.timestamp.slice(0,23).replace('T',' '),e.severity,e.message,e.service,e.instanceId,e.hostname,e.metadata===undefined?null:JSON.stringify(e.metadata),e.stack||null,e.correlationId||null,e.version||null,1]);
-    await pool.execute(`INSERT IGNORE INTO guildsync_system_logs
+    const inserted=await pool.execute(`INSERT IGNORE INTO guildsync_system_logs
      (event_id,occurred_at,severity,message,service,instance_id,hostname,metadata_json,error_stack,correlation_id,application_version,format_version,received_at)
      VALUES ${safe.map(()=>'(?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))').join(',')}`,params);
     counters.lastSuccessAt=new Date().toISOString();
     await prune();
-    if(settings.liveEnabled)for(const listener of listeners){
-     if(pendingListeners.has(listener))continue;
-     pendingListeners.add(listener);
-     try{Promise.resolve(listener(safe)).catch(()=>{}).finally(()=>pendingListeners.delete(listener));}catch{pendingListeners.delete(listener);}
+    if(settings.liveEnabled&&affected(inserted)>0){
+     const ready=[...listeners].filter(([listener,isActive])=>!pendingListeners.has(listener)&&isActive());
+     if(ready.length){
+      // Deliver the same row identity and receive time as historical queries.
+      // Use the persisted, service-bound key rather than trusting producer fields.
+      const firstId=Number(inserted?.[0]?.insertId)||0;
+      const keys=safe.map(()=>'(?,?)').join(',');
+      for(const [listener] of ready)pendingListeners.add(listener);
+      const delivery=Promise.resolve().then(()=>pool.execute(
+       `SELECT ${SELECT_COLUMNS} FROM guildsync_system_logs
+        WHERE service = ? AND (instance_id,event_id) IN (${keys}) AND row_id >= ? ORDER BY row_id`,
+       [service,...safe.flatMap(event=>[event.instanceId,event.id]),firstId]
+      )).then(([rows])=>rows.map(normalizeSystemLogRow));
+      for(const [listener] of ready){
+       void delivery.then(rows=>rows.length&&listeners.has(listener)?listener(rows):undefined)
+        .catch(()=>{}).finally(()=>pendingListeners.delete(listener));
+      }
+     }
     }
     return safe.map(e=>e.id);
    }catch(error){noteFailure(error);throw error;}finally{active--;}
@@ -128,6 +143,6 @@ export function createSystemLogStore({pool,settings,env=process.env}={}){
    }catch(error){return {available:false,total:0,oldest:null,newest:null,storageBytes:null,failedWrites:counters.failedWrites,lastSuccessfulWrite:counters.lastSuccessAt,lastFailureAt:counters.lastFailureAt,lastFailure:String(error?.message || error),lastRetentionCleanup:counters.lastPruneAt,lastRetentionDeleted:counters.lastPruneDeleted,retentionRuns:counters.pruneRuns,statsResetAt:counters.statsResetAt,error:String(error?.message || error)};}
   },
   resetStats(){for(const key of ['failedWrites','lastFailureAt','lastFailure','lastPruneDeleted','pruneRuns'])counters[key]=key==='failedWrites'||key==='lastPruneDeleted'||key==='pruneRuns'?0:null;counters.statsResetAt=new Date().toISOString();},
-  subscribe(listener){if(typeof listener!=='function'||new Set([...listeners,...pendingListeners]).size>=10)return ()=>{};listeners.add(listener);return ()=>listeners.delete(listener);}
+  subscribe(listener,{isActive=()=>true}={}){if(typeof listener!=='function'||typeof isActive!=='function'||new Set([...listeners.keys(),...pendingListeners]).size>=10)return ()=>{};listeners.set(listener,isActive);return ()=>listeners.delete(listener);}
  };
 }

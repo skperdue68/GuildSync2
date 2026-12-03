@@ -4,6 +4,9 @@ import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA,SYSTEM_LOG_INDEXES} from './system-log-store.js';
 import {registerSystemLogSocket} from './system-log-socket.js';
+import {createSystemLogLive, SYSTEM_LOG_EVENTS_NAME} from './system-log-live.js';
+import {createSystemLogQuery} from './system-log-query.js';
+import {createSystemDiagnosticsPanel} from './web/src/system-diagnostics.js';
 const entry=()=>({id:randomUUID(),instanceId:randomUUID(),timestamp:new Date().toISOString(),severity:'ERROR',service:'forged',hostname:'host',message:'failed',metadata:{password:'private-password'},stack:'Error: failed'});
 
 test('SQL-backed replay deduplication and retention keep distinct services and enforce row cap',async()=>{
@@ -24,6 +27,50 @@ test('SQL-backed replay deduplication and retention keep distinct services and e
   await store.appendBatch('backend',[entry()]);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,2);
   sql.exec("UPDATE guildsync_system_logs SET received_at='1900-01-01'");await store.prune();assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,0);
  }finally{sql.close();}
+});
+
+test('ordinary INFO log events reach the live viewer with the historical row identity',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ const schema=SYSTEM_LOG_SCHEMA.split('\n').filter(line=>!line.trim().startsWith('INDEX ')).join('\n')
+  .replace('BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY','INTEGER PRIMARY KEY AUTOINCREMENT')
+  .replace(/UNIQUE KEY \w+ /,'UNIQUE ').replace(/,\n\)/,'\n)').replace(/ CHARACTER SET[\s\S]*$/,'');
+ const pool={query:async()=>{sql.exec(schema);return [[]];},execute:async(statement,args)=>{
+  statement=statement.replace('INSERT IGNORE','INSERT OR IGNORE').replaceAll('UTC_TIMESTAMP(3)',"datetime('now')")
+   .replace("datetime('now') - INTERVAL ? DAY","datetime('now', '-' || ? || ' days')");
+  const prepared=sql.prepare(statement);
+  return /^SELECT /i.test(statement)?[prepared.all(...args)]:[{affectedRows:prepared.run(...args).changes}];
+ }};
+ const store=createSystemLogStore({pool,settings:{enabled:true,level:'INFO',retentionDays:30,maxRows:100,liveEnabled:true}});
+ const query=createSystemLogQuery({getPool:pool}),live=createSystemLogLive(),events=[];
+ let panel;
+ const socket={emit(name,payload){if(name===SYSTEM_LOG_EVENTS_NAME){events.push(...payload.logs);panel.applyLogEvents(payload);}}};
+ const request=async(name,payload)=>{
+  if(name==='guildsync:subscribe-system-logs')return {ok:true,subscription:live.subscribe(socket,payload)};
+  if(name==='guildsync:request-system-logs')return {ok:true,...await query.list(payload)};
+  if(name==='guildsync:request-system-log-statistics')return {ok:true,...await query.statistics(payload)};
+  return {ok:true};
+ };
+ const nextTurn=()=>new Promise(resolve=>setImmediate(resolve));
+ const one={...entry(),severity:'INFO',message:'Normal roster sync completed'};
+ const two={...entry(),severity:'INFO',message:'Normal trader scan completed'};
+ store.subscribe(rows=>live.publish(rows));
+ try{
+  await initializeSystemLogSchema(pool);
+  panel=createSystemDiagnosticsPanel({request,canAccess:()=>true,connected:()=>true,sessionKey:()=>'admin'});
+  panel.setSection('logs',{load:false});
+  panel.setActive(true);
+  await nextTurn();
+  await panel.setMode('live');
+  await nextTurn();
+  await store.appendBatch('backend',[one]); await nextTurn();
+  await store.appendBatch('backend',[two]); await nextTurn();
+  const history=await query.list({sort:'asc'});
+  assert.deepEqual(events.map(row=>[row.rowId,row.receivedAt,row.severity]),history.logs.map(row=>[row.rowId,row.receivedAt,row.severity]));
+  assert.match(panel.render(),/Normal roster sync completed/);
+  assert.match(panel.render(),/Normal trader scan completed/);
+  await store.appendBatch('backend',[one]); await nextTurn();
+  assert.equal(events.length,2,'a fully replayed batch must not re-emit old entries');
+ }finally{panel?.setActive(false);sql.close();}
 });
 
 test('additive schema provides unique replay identity and timestamp/service/severity indexes',async()=>{
@@ -62,7 +109,7 @@ test('one parameterized insert per batch, source binding, replay dedup and reten
 });
 
 test('a rejecting live consumer cannot crash logging or create unbounded pending callbacks',async()=>{
- const pool={query:async()=>[{}],execute:async()=>[{}]};
+ const pool={query:async()=>[{}],execute:async sql=>sql.startsWith('SELECT')?[[{row_id:1,severity:'ERROR'}]]:[{affectedRows:1}]};
  const store=createSystemLogStore({pool,settings:{retentionDays:30,maxRows:500000,liveEnabled:true}});
  store.subscribe(async()=>{throw Error('consumer failed');});
  let calls=0,release;store.subscribe(()=>{calls++;return new Promise(resolve=>release=resolve);});

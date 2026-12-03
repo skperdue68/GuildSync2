@@ -854,7 +854,7 @@ export function renderSystemLogs(view = {}) {
   exporting = false, exportMessage = '', exportError = '', filterValues = null, limit = 50,
   liveCount = 0, liveError = '', mode = 'history', viewStyle = 'table', paused = false,
   following = true, autoScroll = true, monospace = false, selected = new Set(),
-  copyMessage = '', copyError = '', retentionNote = ''
+  copyMessage = '', copyError = '', retentionNote = '', streamGap = false
  } = view;
  if (accessDenied) return `<div class="system-diagnostics" data-system-diagnostics data-diag-section="logs">${renderAccessDenied({ accessMessage, section: 'logs' })}</div>`;
  const activeMode = LOG_MODES.includes(mode) ? mode : 'history';
@@ -865,7 +865,8 @@ export function renderSystemLogs(view = {}) {
  const countedTotal = Number(stats?.total ?? total);
  const page = Math.max(1, Number(pagination?.page) || 1);
  const pageSize = Math.max(1, Number(pagination?.limit) || limit);
- const pages = Math.max(1, Math.ceil(total / pageSize));
+ const totalPages = Math.max(1, Math.ceil(total / pageSize));
+ const pages = Math.min(totalPages, Math.max(1, Number(pagination?.maxPage) || totalPages));
  const serviceStats = list(stats?.byService);
  const selectedCount = selected.size;
  const activeSeverity = filter.severities.length === 1 ? filter.severities[0] : '';
@@ -889,6 +890,7 @@ export function renderSystemLogs(view = {}) {
    </div>
   </section>
   ${liveError ? `<p class="diag-warning" role="status">${escape(liveError)}</p>` : ''}
+  ${activeMode === 'live' && streamGap ? '<p class="diag-warning" role="status">Some entries were skipped in the live feed. Switch to Historical with the same filters to find stored entries.</p>' : ''}
   ${!connected ? '<p class="diag-warning" role="status">The GuildSync websocket is disconnected. Filters and downloaded rows use the last known connection; live mode reconnects and fills the gap when the socket returns.</p>' : ''}
   ${error ? `<div class="diag-banner diag-banner-error" role="status"><strong>Log request failed.</strong> ${escape(error)}${resultRows.length ? ' Showing the last loaded rows.' : ''} <button type="button" class="diag-link" data-diag-action="refresh-logs">Retry</button></div>` : ''}
   ${exportMessage ? `<p class="diag-success" role="status">${escape(exportMessage)}</p>` : ''}
@@ -929,7 +931,7 @@ export function renderSystemLogs(view = {}) {
   </section>
   ${activeMode === 'live'
    ? `<p class="diag-pagination-note">Showing the latest ${count(resultRows.length)} matching ${resultRows.length === 1 ? 'entry' : 'entries'}${total ? ` of ${count(total)} in this window` : ''}${selectedCount ? ` · ${count(selectedCount)} selected` : ''}. Downloads include matching stored entries up to the connection's export limit.</p>`
-   : `<nav class="diag-pagination" aria-label="System log pages">
+   : `${totalPages > pages ? `<p class="diag-note" role="status">Showing up to ${count(pages)} pages. Narrow the time range or filters to browse the remaining matches.</p>` : ''}<nav class="diag-pagination" aria-label="System log pages">
    <span>${count(resultRows.length)} of ${count(total)} entries${selectedCount ? ` · ${count(selectedCount)} selected` : ''}</span>
    <div class="diag-pagination-controls">
     <button type="button" class="diag-secondary" data-diag-action="page-prev" ${page <= 1 || loading ? 'disabled' : ''}>Previous</button>
@@ -1084,7 +1086,7 @@ export function createSystemDiagnosticsPanel({
   loading: false, error: '', accessDenied: false, accessMessage: '', expanded: new Set(), selected: new Set(),
   limit: preferences.limit, live: preferences.mode === 'live', mode: preferences.mode, viewStyle: preferences.view,
   subscribed: false, subscribedQuery: '', paused: false, following: true, autoScroll: preferences.autoScroll, monospace: preferences.monospace,
-  liveCount: 0, liveError: '', exportBusy: false, exportMessage: '', exportError: '', copyMessage: '', copyError: '',
+  liveCount: 0, liveError: '', streamGap: false, exportBusy: false, exportMessage: '', exportError: '', copyMessage: '', copyError: '',
   filterValues: null, lastUpdated: 0, connected: true, autoRefresh: false, lastRowId: 0, retentionNote: ''
  });
  const freshDiagnostics=()=>({settings:[],revision:0,stats:null,audit:[],loading:false,error:'',message:'',saving:false,accessDenied:false,
@@ -1171,7 +1173,8 @@ export function createSystemDiagnosticsPanel({
    const batch = list(response.logs);
    added += mergeLiveRows(batch);
    const next = batch.reduce((max, row) => Math.max(max, Number(row.rowId) || 0), after);
-   if (batch.length < 200 || next <= after) break;
+   if (batch.length < 200 || next <= after || response.pagination?.hasMore === false) break;
+   if (round === 9) logs.streamGap = true;
    after = next;
   }
   return added;
@@ -1453,6 +1456,7 @@ async function exportDiagnostics(){
    logs.page = Number(logs.pagination.page) || page;
    logs.lastRowId = logs.rows.reduce((max, row) => Math.max(max, Number(row.rowId) || 0), 0);
    logs.liveCount = 0;
+   logs.streamGap = false;
    logs.selected = new Set();
    if (!quiet) logs.following = true;
    logs.error = '';
@@ -1504,6 +1508,7 @@ async function exportDiagnostics(){
   logs.copyError = '';
   logs.retentionNote = '';
   logs.liveCount = 0;
+  logs.streamGap = false;
   logs.lastRowId = 0;
   logs.paused = false;
   logs.following = true;
@@ -1589,18 +1594,18 @@ async function exportDiagnostics(){
 
  function applyLogEvents(payload) {
   if (!payload?.ok || logs.mode !== 'live' || !active || section !== 'logs' || !canAccess() || !Array.isArray(payload.logs)) return false;
+  const dropped = Number(payload.dropped) || 0;
+  if (dropped > 0) logs.streamGap = true;
   if (logs.paused) {
    const arrivals = payload.logs.filter(row => Number(row?.rowId) > logs.lastRowId).length;
-   if (arrivals) { logs.liveCount += arrivals; logs.lastUpdated = now(); onChange(); }
+   if (arrivals || dropped) { logs.liveCount += arrivals; logs.lastUpdated = now(); onChange(); }
    return false;
   }
   const added = mergeLiveRows(payload.logs, { countNew: true });
-  const dropped = Number(payload.dropped) || 0;
-  if (dropped && (!logs.following || !logs.autoScroll)) logs.liveCount += dropped;
   logs.lastUpdated = now();
-  if (added) {
+  if (added || dropped) {
    onChange();
-   if (logs.following && logs.autoScroll) queueMicrotask(scrollToNewest);
+   if (added && logs.following && logs.autoScroll) queueMicrotask(scrollToNewest);
   }
   return added > 0;
  }
