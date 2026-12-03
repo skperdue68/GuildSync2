@@ -1,7 +1,7 @@
-# System Health and Centralized Logging — Prompt 9 Test Report
+# System Health and Centralized Logging — Test Report
 
 Date: 2026-12-03
-Branch: `feature/system-admin-apis`
+Branch: `feature/system-health-and-logging`
 Base update: `origin/master` at `877287b`
 
 ## Base and branch review
@@ -12,6 +12,8 @@ Base update: `origin/master` at `877287b`
 - Merged `origin/master` into the feature branch. The merge completed without textual conflicts; the resulting tree preserved the feature's System Health/System Logs administration UI and the current master core logging/health implementation.
 - No other active remote feature branches remained after the fetch; stale local branches marked `[gone]` were not modified.
 - No unrelated worktree changes were overwritten. The existing untracked `fundraising-*.png` files were left untouched.
+- Prompt 10 rechecked the base: `origin/master` remained `877287b`; no new base commits or conflicts were present before the documentation and PR changes.
+- The final diff contains only System Health/Logging implementation, tests, feature documentation, the test report and two interface screenshots rendered from the production UI module. Generated frontend bundles, Wails bindings, local logs, `.env` files, databases and unrelated images are not included.
 
 ## Commands executed
 
@@ -32,6 +34,10 @@ Base update: `origin/master` at `877287b`
 | Synthetic flood, 100,000 events | **1,000 retained, 99,000 bounded drops; about 127k events/sec including console enabled** |
 
 The local load figures are producer-side measurements with an in-memory sink. They are not database throughput measurements.
+
+### Final Prompt 10 rerun
+
+The final documentation branch was rerun against the same implementation commit: backend **1110/1110**, bot **238/238**, desktop frontend **118/118**, Go **passed**, `go vet ./...` **passed**, production web build **passed**, Windows Wails 3 build **passed**, and `go run tools/update-version.go --check` **passed at 2.2.1**. `git diff --check` was clean. These are the results reported in the pull request.
 
 ## Requested coverage
 
@@ -92,4 +98,4 @@ The local load figures are producer-side measurements with an in-memory sink. Th
 - Review `SYSTEM_LOG_MAX_ROWS`, retention days, queue/fallback byte limits and export limits against production volume.
 - Desktop remote reporting remains opt-in and off by default. Manual submission is an explicit one-time action.
 - Confirm the Wails package is rebuilt from the committed frontend and that no generated bindings or build output are committed.
-- The branch was not pushed. The commit remains local to `feature/system-admin-apis`.
+- `go run tools/update-version.go --check` verifies that the development version remains synchronized at `2.2.1`; this feature branch does not perform a release stamp or commit build artifacts.

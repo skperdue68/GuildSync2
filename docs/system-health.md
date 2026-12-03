@@ -1,5 +1,7 @@
 # System health monitoring
 
+For the consolidated feature guide covering permissions, logging, database schema, deployment, rollback, troubleshooting and extension examples, see [System Health and Centralized Logging](system-health-and-logging.md). This page retains the detailed health API and runtime contract.
+
 The backend and Discord bot report cross-platform health independently of centralized log collection. Stored timestamps are UTC; administration clients should format them in the administrator's local timezone.
 
 ## Status and evidence
@@ -48,6 +50,6 @@ Use registry.register for additional components, report for connection/configura
 
 Focused backend system-health*.test.js and bot src/system-health.test.js cover synthetic sockets, workers, outages, recovery and multiple instances. Run full suites before deployment. Live MariaDB and platform-specific operator checks remain deployment validation; tests never send real guild messages.
 
-## Stage verification (2026-12-02)
+## Final verification (2026-12-03)
 
-Verified against master 705b73e: 1,041 backend tests, 296 bot tests, 118 frontend tests, go test ./..., server packaging regression, production web build and Wails 3 production build passed. SQL-backed tests use a SQLite dialect adapter; native MariaDB deployment has not been exercised. The requested independent review was unavailable because its service returned a usage limit; no independent approval is claimed.
+Verified with `origin/master` at `877287b`: 1,110 backend tests, 238 bot tests, 118 desktop frontend tests, `go test ./...`, the production web build, the Windows Wails 3 build and pure-Go cross-compiles passed. SQL-backed tests use an in-memory SQLite dialect adapter; native MariaDB deployment, live Discord/OAuth startup, browser walkthroughs and native macOS/Linux runtime tests were not executed. See the [test report](system-health-and-logging-test-report.md) for exact commands and limitations. No independent approval is claimed.
