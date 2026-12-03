@@ -157,6 +157,7 @@ test('the health page states its purpose, every metric, and links into filtered 
  assert.match(html, /Desktop clients/);
  assert.match(html, /Account names and tokens are not shown here/);
  assert.match(html, /desktop-1/);
+ assert.doesNotMatch(html, /diag-service-desktop/, 'client connections are not listed as a service');
  assert.match(html, /Connected to GuildSync/);
  assert.match(html, /data-diag-action="open-logs" data-services="backend" data-period="24h" data-severities=""/, 'an expanded service links into its logs');
  assert.match(html, /data-diag-action="open-logs" data-service="discord-bot" data-severities="WARN,ERROR,FATAL" data-period="custom"/, 'a state change links into a filtered range');
@@ -301,7 +302,8 @@ test('health state grouping and live merges follow the backend aggregation', () 
   { service: 'desktop', component: 'desktop', instanceId: 'd1', state: 'Offline' }
  ] });
  assert.equal(withClients.overall, 'Operational', 'a closed desktop client and an unrun component do not degrade the banner');
- assert.deepEqual(withClients.states, { Operational: 1, Unknown: 1, Offline: 1 }, 'counts still include them');
+ assert.deepEqual(withClients.states, { Operational: 1, Unknown: 1 }, 'client connections are not counted as components');
+ assert.equal(withClients.components, 2, 'component total excludes client connections');
 });
 
 test('a logs load uses the selected filters and exposes totals, rows and paging', async () => {

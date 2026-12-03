@@ -68,8 +68,11 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
     byService.get(row.service).push(row);
    }
    const services = [...byService].map(([name, list]) => serviceSummary(name, list)).sort((a, b) => a.service.localeCompare(b.service));
+   // Desktop connections are reported in their own section, so the component counts
+   // describe services only and a departed client is not an offline component.
+   const serviceRows = rows.filter(row => !CLIENT_SERVICES.has(row.service));
    const counts = {};
-   for (const row of rows) counts[row.state] = (counts[row.state] || 0) + 1;
+   for (const row of serviceRows) counts[row.state] = (counts[row.state] || 0) + 1;
    const range = logRange(input);
    let logs = null;
    try { logs = logQuery ? await logQuery.statistics(range) : null; }
@@ -77,7 +80,7 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
    return {
     generatedAt: current.generatedAt || new Date(now()).toISOString(),
     overall: overallHealth(rows.filter(row => !CLIENT_SERVICES.has(row.service)).map(row => row.state)),
-    components: rows.length,
+    components: serviceRows.length,
     states: counts,
     services,
     logs,

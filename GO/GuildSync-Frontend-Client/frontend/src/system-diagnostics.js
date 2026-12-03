@@ -361,18 +361,18 @@ export function groupServiceHealth(components = []) {
 
 export function mergeHealthSnapshot(previous, snapshot) {
  const components = list(snapshot?.components);
- const states = {};
- for (const row of components) states[row.state] = (states[row.state] || 0) + 1;
- // Client connections are not service health, so a closed desktop client cannot
- // turn the whole system Offline between the backend's own reports.
+ // Client connections are not service health: they are listed in the Desktop clients
+ // section, so a departed client neither sets the overall state nor counts as an
+ // offline component.
+ const serviceComponents = components.filter(row => row.service !== 'desktop');
  const serviceStates = {};
- for (const row of components) if (row.service !== 'desktop') serviceStates[row.state] = (serviceStates[row.state] || 0) + 1;
+ for (const row of serviceComponents) serviceStates[row.state] = (serviceStates[row.state] || 0) + 1;
  return {
   ...(previous || {}),
   generatedAt: snapshot?.generatedAt || previous?.generatedAt || new Date().toISOString(),
   overall: overallFromStates(serviceStates),
-  components: components.length,
-  states,
+  components: serviceComponents.length,
+  states: serviceStates,
   services: groupServiceHealth(components),
   dropped: snapshot?.dropped ?? previous?.dropped ?? 0,
   logs: previous?.logs ?? null
@@ -580,9 +580,11 @@ export function renderSystemHealth(view = {}) {
  const totals = healthTotals(summary);
  const overall = statusMeta(summary?.overall);
  const fresh = freshness({ lastUpdated, connected, live, autoRefresh, now });
- const services = list(summary?.services);
+ const allServices = list(summary?.services);
+ // Desktop clients are connections, not services; they have their own section below.
+ const services = allServices.filter(service => service.service !== 'desktop');
  const logCounts = severityTotals(summary?.logs?.bySeverity);
-   const desktop = services.filter(service => service.service === 'desktop');
+ const desktop = allServices.filter(service => service.service === 'desktop');
  const desktopRows = desktop.flatMap(service => list(service.components)).sort((left, right) => String(right.lastHeartbeat || '').localeCompare(String(left.lastHeartbeat || '')));
  // Recoveries (anything back to Operational) matter as much as outages, so both
  // directions are listed while uninformative Unknown/Disabled rows are dropped.

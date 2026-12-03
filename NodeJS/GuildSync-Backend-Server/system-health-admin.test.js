@@ -41,7 +41,8 @@ test('desktop client rows do not decide overall service health', async () => {
  const summary = await health.summary({});
  assert.equal(summary.overall, 'Operational');
  assert.equal(summary.services.find(service => service.service === 'desktop').state, 'Offline', 'the client row is still listed');
- assert.deepEqual(summary.states, { Operational: 2, Offline: 1 });
+ assert.equal(summary.components, 2, 'client connections are not service components');
+ assert.deepEqual(summary.states, { Operational: 2 }, 'a departed client is not an offline component');
 });
 
 test('summary groups services, states, instances, versions and log counts', async () => {
