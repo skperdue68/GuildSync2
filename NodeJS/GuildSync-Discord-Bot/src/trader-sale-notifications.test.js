@@ -369,7 +369,9 @@ test('the bot replays receipts the backend kept while it was offline', async () 
   startTraderSaleNotifications(client, socket, () => {}, { enqueue: (task) => task() });
 
   handlers.get('connect')();
-  for (let wait = 0; wait < 50 && !sent.length; wait += 1) {
+  // The DM resolves before the delivered acknowledgement is emitted, so waiting only
+  // for the send can assert in that gap and see no receipts at all.
+  for (let wait = 0; wait < 50 && !emitted.some((item) => item.payload?.action === 'delivered'); wait += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 

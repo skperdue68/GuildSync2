@@ -41,7 +41,7 @@ test('blocking stops timers, native watcher, reconnection and clears cached memb
   stopVersionCheckTimer:()=>calls.push('version'),stopESOStatusPolling:()=>calls.push('eso'),stopDepositMailAvailabilityPolling:()=>calls.push('mail'),
   window:{clearTimeout(){}},depositMailPendingWriteAutoTimer:1,rosterHistorySearchTimer:2,discordHistorySearchTimer:3,bankingHistorySearchTimer:4,
   disconnectSocket:()=>{calls.push('disconnect');context.socket=null;},StopGuildSyncFileWatcher:()=>{calls.push('watcher');throw Error('Native bridge failed');},
-  adminConfigurationPanel:{clear(){}},systemMessages:new Map([['old','data']]),guildSyncSession:{token:'old'},
+  adminConfigurationPanel:{clear(){}},sheetsExportQueuePanel:{clear(){}},systemMessages:new Map([['old','data']]),guildSyncSession:{token:'old'},
   discordMembers:[{secret:1}],rosterMembers:[{secret:1}],bankingEntries:[{secret:1}],memberLinks:[{secret:1}]
  });
  const syncHook=source.match(/function syncReceiptTrayIndicator\([^]*?(?=\n(?:async )?function |$)/)[0];

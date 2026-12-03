@@ -6,6 +6,8 @@ import {createGuildChatPanel} from './guild-chat-panel.js';
 import {discordDisplayName,renderDiscordNames,createMemberHistoryFallback,getMemberLinkMatchStrength,observeMemberLinkSummary} from './member-discovery.js';
 import './discord-reminders.css';
 import {createDiscordReminderControls} from './discord-reminders.js';
+import './sheets-export-queue.css';
+import {createSheetsExportQueuePanel} from './sheets-export-queue-panel.js';
 import './eso-account-rename.css';
 import {createEsoAccountRename} from './eso-account-rename.js';
 import {createDesktopSupport} from './desktop-support.js';
@@ -307,6 +309,7 @@ const reportsAccordion=createAccordionState();
 const communityStatisticsPanel=createCommunityStatisticsPanel({request:(event,payload)=>emitSocketWithAck(event,payload,30000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:''});
 const guildFundraisingPanel=createGuildFundraisingPanel({request:(event,payload)=>emitSocketWithAck(event,payload,180000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const adminConfigurationPanel=createConfigurationPanel({canEdit:()=>guildSyncSession?.user?.role === 'admin'});
+const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payload)=>emitSocketWithAck(event,payload,30000),canAdmin:()=>guildSyncSession?.user?.role === 'admin'});
 let raffleBonusRaffles = [];
 let selectedBonusRaffle = '';
 let raffleBonusSettingsRequested = false;
@@ -2066,6 +2069,7 @@ function renderAdminPanel() {
         ${renderRaffleBonusSettings()}
         ${discordReminderControls.render()}
         ${adminConfigurationPanel.render()}
+        ${sheetsExportQueuePanel.render()}
       </div>
     </div>
   `;
@@ -2083,6 +2087,7 @@ function wireReportPanels() {
   if (activeGuildSyncTab === 'admin') {
     adminConfigurationPanel.wire({request:(event,payload)=>emitSocketWithAck(event,payload,120000),rerender:renderGuildSyncTabLayout});
     discordReminderControls.wire({root:document.querySelector('.admin-panel'),rerender:renderGuildSyncTabLayout});
+    sheetsExportQueuePanel.wire(document.querySelector('.admin-panel'));
     wireRaffleBonusSettings();
     return;
   }
@@ -9656,7 +9661,7 @@ function handleCurrentAccountProfile(user) {
   const previousRole=guildSyncSession.user.role;guildSyncSession.user={...user};
   if(previousRole!==user.role)void voiceHotkey.invalidateAccess();
   if(previousRole!==user.role){
-    userAdministrationPanel.reset();adminConfigurationPanel.clear();
+    userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();
     if (!canEditGuildSyncRole(user.role)) { bankingMoveDialogOpen=false;manualBiweeklyTicketDialogOpen=false; }
     renderGuildSyncTabLayout();
     void syncGuildSyncFileWatcherWithAuthState({silent:true});
@@ -10064,7 +10069,7 @@ function applyUserSwitchProfile(user) {
  stopESOStatusPolling(); stopDepositMailAvailabilityPolling(); stopRosterRefreshPolling();
  window.clearTimeout(depositMailPendingWriteAutoTimer); depositMailPendingWriteAutoTimer=null;
  disconnectSocket(false);
- userAdministrationPanel.reset(); adminConfigurationPanel.clear();
+ userAdministrationPanel.reset(); adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear();
  pendingTabDataRefreshes.clear(); userSwitchOptions=[];
 
   voiceHotkey.stop();
@@ -10542,7 +10547,7 @@ function stopUnsupportedDesktop() {
   discordMembers = []; discordRoles = []; rosterMembers = []; bankingEntries = []; memberLinks = [];
   bankingHistoryRecords = []; bankingHistoryMatches = []; discordHistoryEvents = []; discordHistoryMatches = [];
   rosterNotesDialogNotes = []; rosterHistoryEvents = []; rosterHistoryApplications = [];
-  adminConfigurationPanel.clear();
+  adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear();
   guildSyncSession = {logged_in:false,allowed:false,token:''};
   syncReceiptTrayIndicator();
   systemMessages.clear();
@@ -10651,6 +10656,10 @@ function connectSocket() {
   onCurrentSocket('guildsync:banking-data-updated', (payload) => {
     handleBankingDataUpdated(payload);
   });
+
+  // The fundraising report mixes the workbooks, banking and trader tables, so the
+  // backend says when any of them changed and the open panel refetches in place.
+  onCurrentSocket('guildsync:fundraising-updated', () => guildFundraisingPanel.scheduleRefresh());
 
   onCurrentSocket('guildsync:deposit-mail-availability-changed', () => {
     void refreshDepositMailAvailabilityFromBackend();

@@ -1,6 +1,7 @@
 import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {biweeklySalesEndAtOrAfter, easternParts, shiftRaffleSalesEnd} from './raffle-schedule.js';
 import {boundEsoGuildId} from './community-statistics.js';
+import {cleanItemName} from './trader-item-name.js';
 
 // Two public Google Sheets record the guild's fundraising: the auction workbook
 // (one tab per auction, plus a Totals tab with the raised gold for each date)
@@ -741,7 +742,7 @@ export async function loadTraderTax(db, { now = Math.floor(Date.now() / 1000), w
         ...easternDateTime(at),
         seller: String(row.seller || ''),
         buyer: String(row.buyer || ''),
-        item: String(row.item_name || ''),
+        item: cleanItemName(row.item_name),
         quantity: Number(row.quantity) || 0,
         price: Number(row.price) || 0,
         tax
@@ -889,7 +890,9 @@ export function registerFundraisingSocket(socket, { db, sync = syncFundraising, 
 export function startFundraisingScheduler(db, {
   env = process.env, fetchImpl = fetch, log = async () => {}, schedule = true,
   initialDelayMs = 15000, tickMs = 30000, now = () => Date.now(), clock = easternClock,
-  sync = syncSource
+  sync = syncSource,
+  // Called after a read lands, so connected clients can refetch in place.
+  onSynced = async () => {}
 } = {}) {
   let stopped = false;
   let busy = false;
@@ -910,6 +913,7 @@ export function startFundraisingScheduler(db, {
         await recordScheduledRun(db, source, occurrence);
         await recordFundraisingSync(db);
         refreshed.push(source);
+        await onSynced({ source });
       } catch (error) {
         healthFailure('fundraising',error);await log(`Guild fundraising ${source} scheduled refresh failed: ${error.message}`);
       } finally {
@@ -920,7 +924,12 @@ export function startFundraisingScheduler(db, {
   };
   const tick = () => withHealth('fundraising',tickOperation,{check:true,workCount:result=>result?.length||0});
   const startup = () => withHealth('fundraising',()=>syncFundraising(db, { fetchImpl, settings: fundraisingSettings(env), log }))
+    .then(async result => {
+      await onSynced({ source: 'startup' });
+      return result;
+    })
     .catch(error => {healthFailure('fundraising',error);return log(`Guild fundraising startup read failed: ${error.message}`);});
+
   if (schedule) {
     timer = setInterval(() => { void tick(); }, tickMs);
     timer.unref?.();

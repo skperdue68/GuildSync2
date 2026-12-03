@@ -102,3 +102,20 @@ test('Community Highlights is the first card on Reports and never renders on Adm
   assert.ok(!admin.includes('communityStatisticsPanel'),`${path}: Admin does not render Community Highlights`);
  }
 });
+
+test('bonus tickets stay out of the panel unless a current raffle awards them',()=>{
+ const report=rows=>({highlights:[
+  {id:'raffle-bonus',title:'Bonus Tickets Awarded (current raffles)',unit:'bonus tickets',rows},
+  {id:'discord-posts',title:'Most Posts',unit:'posts',rows:[{name:'Alice',value:3}]}
+ ]});
+ const off=renderCommunityStatistics(report([{name:'Bi-Weekly',value:0,enabled:false},{name:'50/50',value:0,enabled:false}]));
+ assert.doesNotMatch(off,/Bonus Tickets Awarded|Bi-Weekly|50\/50/);
+ assert.match(off,/Most Posts/);
+ const mixed=renderCommunityStatistics(report([{name:'Bi-Weekly',value:0,enabled:false},{name:'50/50',value:4,enabled:true}]));
+ assert.match(mixed,/Bonus Tickets Awarded/);
+ assert.match(mixed,/50\/50/);
+ assert.doesNotMatch(mixed,/Bi-Weekly/);
+ const legacy=renderCommunityStatistics(report([{name:'Bi-Weekly',value:3}]));
+ assert.match(legacy,/Bonus Tickets Awarded/);
+ assert.match(legacy,/Bi-Weekly/);
+});

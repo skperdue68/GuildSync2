@@ -57,3 +57,88 @@ export function startSheetsExportRecovery(db,{loadEntries,selectBootstrapEntries
  let timer,initial;if(schedule){timer=setInterval(safelyTick,intervalMs);timer.unref?.();initial=setTimeout(safelyTick,0);initial.unref?.();}
  return {tick,stop(){stopped=true;clearInterval(timer);clearTimeout(initial);}};
 }
+
+const EXPORT_LIST_LIMIT = 200;
+
+const normalizeExportRow = row => {
+  const purchased = Number(row.event_timestamp);
+  const tickets = row.ticket_quantity == null ? null : Number(row.ticket_quantity);
+  return {
+    spreadsheetId: String(row.spreadsheet_id || ''),
+    eventId: String(row.event_id || ''),
+    status: String(row.status || ''),
+    uploadedBy: String(row.uploaded_by || ''),
+    attempts: Number(row.attempts) || 0,
+    nextAttemptAt: Number(row.next_attempt_at) || 0,
+    lastError: String(row.last_error || ''),
+    completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : '',
+    accountName: String(row.account_name || ''),
+    amount: Number(row.deposit_amount) || 0,
+    tickets: Number.isFinite(tickets) ? tickets : null,
+    purchasedAt: Number.isFinite(purchased) ? purchased : 0
+  };
+};
+
+// Everything still owed to a spreadsheet, including purchases the exporter is holding
+// because the sheet is showing another raffle. Failed rows are the same rows with
+// last_error set; completed rows are history and need no administrator.
+export async function listSheetsExportQueue(db,{limit=EXPORT_LIST_LIMIT}={}) {
+  const bound = Math.max(1,Math.min(500,Number(limit)||EXPORT_LIST_LIMIT));
+  const [rows] = await db.execute(`SELECT q.spreadsheet_id,q.event_id,q.uploaded_by,q.status,q.attempts,q.next_attempt_at,q.last_error,q.completed_at,
+    b.account_name,b.deposit_amount,b.ticket_quantity,b.event_timestamp
+   FROM guildsync_sheets_export_queue q
+   LEFT JOIN guildsync_banking_entries b ON b.event_id = q.event_id
+   WHERE q.status='pending'
+   ORDER BY q.next_attempt_at, q.event_id
+   LIMIT ${bound}`);
+  return rows.map(normalizeExportRow);
+}
+
+const exportTarget = ({spreadsheetId,eventId}={}) => {
+  const spreadsheet = String(spreadsheetId || '').trim();
+  const event = String(eventId || '').trim();
+  if(!spreadsheet || !event) throw Error('A spreadsheet and transaction are required.');
+  return [spreadsheet,event];
+};
+
+// Leaves the purchase in GuildSync and in the database but retires its export marker,
+// so the retry loop stops asking for a row the sheet will not take.
+export async function stopSheetsExportRetry(db,{spreadsheetId,eventId}={}) {
+  const [result] = await db.execute(`UPDATE guildsync_sheets_export_queue SET status='synced',completed_at=NOW(),last_error=NULL
+   WHERE spreadsheet_id=? AND event_id=? AND status='pending'`,exportTarget({spreadsheetId,eventId}));
+  return {updated:Number(result?.affectedRows)||0};
+}
+
+// Clears the backoff so the next recovery pass picks the purchase up immediately.
+export async function retrySheetsExportNow(db,{spreadsheetId,eventId}={}) {
+  const [result] = await db.execute(`UPDATE guildsync_sheets_export_queue SET attempts=0,next_attempt_at=0,last_error=NULL
+   WHERE spreadsheet_id=? AND event_id=? AND status='pending'`,exportTarget({spreadsheetId,eventId}));
+  return {updated:Number(result?.affectedRows)||0};
+}
+
+export function registerSheetsExportQueueSocket(socket,db,{authorizeAdmin,log=exportLog}={}) {
+  const requireAdmin = async () => {
+    if(!socket.guildSyncAuthenticated || socket.guildSyncAuthType === 'discord-bot' || !socket.guildSyncUser?.discord_user_id) throw Error('Admin access is required to manage the spreadsheet export queue.');
+    if(!(await authorizeAdmin(socket.guildSyncUser.discord_user_id))) throw Error('Admin access is required to manage the spreadsheet export queue.');
+    return socket.guildSyncUser;
+  };
+  const settle = async (callback,work) => {
+    try{callback({ok:true,...await work()});}catch(error){callback({ok:false,message:error.message});}
+  };
+  socket.on('guildsync:request-sheets-export-queue',(payload,callback) => {
+    if(typeof callback !== 'function') return;
+    void settle(callback,async() => {await requireAdmin();return {exports:await listSheetsExportQueue(db)};});
+  });
+  socket.on('guildsync:sheets-export-queue-action',(payload,callback) => {
+    if(typeof callback !== 'function') return;
+    void settle(callback,async() => {
+      const user = await requireAdmin();
+      const action = String(payload?.action || '');
+      if(action === 'stop') await stopSheetsExportRetry(db,payload);
+      else if(action === 'retry') await retrySheetsExportNow(db,payload);
+      else throw Error('Unknown spreadsheet export action.');
+      await log(`Spreadsheet export ${action} for transaction ${String(payload?.eventId || '').trim()} requested by ${user.username || user.display_name || 'an administrator'}.`);
+      return {exports:await listSheetsExportQueue(db)};
+    });
+  });
+}

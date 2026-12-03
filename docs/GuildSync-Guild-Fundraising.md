@@ -83,7 +83,7 @@ The backend reads both workbooks shortly after startup, so the report is
 populated on a fresh install, and then refreshes each workbook on its own weekly
 slot in Eastern time. The first read takes every detail tab, because that is the
 only time the workbook's history has to be copied; every later refresh — the
-weekly slot and the panel's **Refresh** button alike — reads only the newest
+weekly slot and the panel's **Refresh latest** button alike — reads only the newest
 detail tab, since the older tabs are finished history and do not change. That
 keeps an FFTG refresh to a handful of requests instead of one per event. Events
 already in the database keep their stored lots or anglers when only the newest
@@ -116,6 +116,16 @@ event. The occurrence is stored in `guildsync_fundraising_metadata`, so a second
 start does not refresh the same slot twice, and a failed read is retried on the
 next check instead of being marked done. Eastern daylight saving is handled
 automatically, so `00:00` means midnight in both winter and summer.
+
+An open panel also keeps itself current. The backend emits
+`guildsync:fundraising-updated` whenever it records banking or trader rows, or
+finishes reading a workbook (startup, a weekly slot, a sheet-change
+notification or an admin refresh). The panel debounces those notices, refetches
+the report, and repaints where it sits: no spinner, no scroll jump, and the weeks
+the reader has open stay open. Its status line shows the server time of the
+report on screen, for example `Updated 12/2/2026, 5:52:31 AM`, so it is obvious
+when the figures last changed. A collapsed section is left alone and reloads
+when it is opened.
 
 The Reports panel's **Refresh latest** button is the on-demand path and always
 reads both workbooks' Totals tabs plus their newest detail tabs: an admin's click

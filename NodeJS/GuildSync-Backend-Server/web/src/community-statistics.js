@@ -17,9 +17,14 @@ const metricUnit=(item,row)=>{
 export function renderCommunityStatistics(report){
  if(!report)return '<p>Open this section to load community highlights.</p>';
  const overview=list(report.overview),highlights=list(report.highlights);
+ // A raffle that does not award bonus tickets keeps its row out of the panel, and the card
+ // disappears when no current raffle awards them. A report from an older backend carries no
+ // marker, so its rows still render.
+ const rowsOf=item=>item?.id==='raffle-bonus'?list(item.rows).filter(row=>row.enabled!==false):list(item.rows);
+ const visibleHighlights=highlights.filter(item=>item?.id!=='raffle-bonus'||rowsOf(item).length);
  return `${overview.length?`<dl class="community-overview">${overview.map(item=>`<div><dt>${escape(item.label)}</dt><dd>${escape(number(item.value))}</dd></div>`).join('')}</dl>`:''}
  ${!overview.length&&!highlights.length?'<p>No community statistics are available yet.</p>':''}
- <div class="community-highlights">${highlights.map(item=>`<section class="community-highlight"><h4>${escape(item.title)}</h4><p>${escape(item.description)}</p>${list(item.rows).length?`<ol>${list(item.rows).slice(0,5).map(row=>`<li><div><span>${escape(row.name || 'Unknown member')}</span>${row.detail?`<small>${escape(localDetail(row.detail))}</small>`:''}</div>${item.hideValue?'':`<strong>${escape(number(row.value))}${item.unit?` <small>${escape(metricUnit(item,row))}</small>`:''}</strong>`}</li>`).join('')}</ol>`:`<p class="community-empty">${escape(item.emptyText || 'No records yet.')}</p>`}</section>`).join('')}</div>
+ <div class="community-highlights">${visibleHighlights.map(item=>`<section class="community-highlight"><h4>${escape(item.title)}</h4><p>${escape(item.description)}</p>${rowsOf(item).length?`<ol>${rowsOf(item).slice(0,5).map(row=>`<li><div><span>${escape(row.name || 'Unknown member')}</span>${row.detail?`<small>${escape(localDetail(row.detail))}</small>`:''}</div>${item.hideValue?'':`<strong>${escape(number(row.value))}${item.unit?` <small>${escape(metricUnit(item,row))}</small>`:''}</strong>`}</li>`).join('')}</ol>`:`<p class="community-empty">${escape(item.emptyText || 'No records yet.')}</p>`}</section>`).join('')}</div>
  <div class="community-coverage"><p>Posts are new messages; reactions are emoji added to messages. A departure is a leave or kick. These counts are separate from button clicks or bot command use. Dates and times use your local time zone.</p>${date(report.generatedAt)?`<p>Updated ${escape(date(report.generatedAt))}</p>`:''}${list(report.notes).length?`<ul>${report.notes.map(note=>`<li>${escape(note)}</li>`).join('')}</ul>`:''}</div>`;
 }
 
