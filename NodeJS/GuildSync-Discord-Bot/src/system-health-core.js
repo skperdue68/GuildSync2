@@ -8,7 +8,8 @@ const date=value=>Number.isFinite(Date.parse(value))?new Date(value).toISOString
 export function systemHealthSettings(env=process.env){
  const heartbeatMs=limit(env.SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS,15,5,300)*1000;
  const staleMs=Math.max(heartbeatMs*2,limit(env.SYSTEM_HEALTH_STALE_SECONDS,45,10,3600)*1000);
- return {heartbeatMs,staleMs,unreachableMs:Math.max(staleMs+heartbeatMs,limit(env.SYSTEM_HEALTH_UNREACHABLE_SECONDS,90,15,7200)*1000),
+   return {heartbeatMs,staleMs,unreachableMs:Math.max(staleMs+heartbeatMs,limit(env.SYSTEM_HEALTH_UNREACHABLE_SECONDS,90,15,7200)*1000),
+  desktopRetentionMs:limit(env.SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS,300,30,86400)*1000,
   dbCheckMs:limit(env.SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS,30,10,3600)*1000,retentionDays:limit(env.SYSTEM_HEALTH_HISTORY_RETENTION_DAYS,30,1,365),
   dbTimeoutMs:limit(env.SYSTEM_HEALTH_DB_TIMEOUT_MS,3000,100,10000),maxHistoryRows:limit(env.SYSTEM_HEALTH_HISTORY_MAX_ROWS,500000,100,5000000),
   optionalComponentsEnabled:!/^(false|0)$/i.test(String(env.SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED ?? 'true'))};
@@ -30,7 +31,11 @@ export function sanitizeHealthRecord(record){
 export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},maxComponents=512,settings=systemHealthSettings()}={}){
  const records=new Map(),sourceSequences=new Map();let dropped=0;
  const evict=()=>{
-  for(const [id,row]of records)if(row.remote&&now()-Date.parse(row.lastHeartbeat)>86400000)records.delete(id);
+  for(const [id,row]of records)if(row.remote){const age=now()-Date.parse(row.lastHeartbeat);
+   // Every desktop launch registers a new instance, so a disconnected client can never
+   // report again; keep it only long enough to show the disconnect. Other services keep
+   // their offline rows so a stopped bot still appears as an outage.
+   if(age>86400000||(row.service==='desktop'&&row.disconnected&&age>settings.desktopRetentionMs))records.delete(id);}
   for(const id of sourceSequences.keys()){const [service,instance]=JSON.parse(id);if(![...records.values()].some(row=>row.service===service&&row.instanceId===instance))sourceSequences.delete(id);}
  };
  const iso=()=>new Date(now()).toISOString();

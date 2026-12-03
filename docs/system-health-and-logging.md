@@ -234,6 +234,7 @@ The backend and bot `.env.example` files document the shared settings. The bot d
 | `SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS` | `15` | 5–300 seconds. |
 | `SYSTEM_HEALTH_STALE_SECONDS` | `45` | 10–3,600; forced to at least twice the heartbeat. |
 | `SYSTEM_HEALTH_UNREACHABLE_SECONDS` | `90` | 15–7,200; forced above stale plus one heartbeat. |
+| `SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS` | `300` | 30–86,400; a disconnected desktop instance is removed after this. |
 | `SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS` | `30` | 10–3,600 seconds. |
 | `SYSTEM_HEALTH_DB_TIMEOUT_MS` | `3000` | 100–10,000 ms. |
 | `SYSTEM_HEALTH_HISTORY_RETENTION_DAYS` | `30` | 1–365 days. |
@@ -250,7 +251,7 @@ Admin → Diagnostics Settings exposes routine controls without editing `.env`:
 - logging enabled, global/per-service minimum levels, retention, row cap, live callbacks and console output;
 - batch size, flush interval, queue limits, write/shutdown timeouts and export cap;
 - fallback enabled, directory/budget/retention and file rotation;
-- health heartbeat, stale/unreachable thresholds, database-check timing, history retention and optional-component monitoring;
+- health heartbeat, stale/unreachable thresholds, disconnected desktop retention, database-check timing, history retention and optional-component monitoring;
 - stored totals, oldest/newest entry, approximate table size when exposed, queue depth, dropped/failed counts, last successful flush, fallback status and last cleanup.
 
 Settings are validated before saving. Health threshold relationships must remain valid; resource ceilings are enforced. Every setting shows whether its value came from a built-in default, startup environment or an administrator override. The effective source is not hidden.
