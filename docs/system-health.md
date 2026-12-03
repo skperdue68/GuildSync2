@@ -22,6 +22,16 @@ The bot uses its existing authenticated Socket.IO connection for guildsync:repor
 
 GET /health/live exposes only a liveness boolean; GET /health/ready exposes cached readiness and returns 503 when not ready. Neither exposes private diagnostics or queries the database per request. A completely offline backend cannot report its own status through its own web interface. External monitoring can be added separately.
 
+## Administration interface
+
+The Admin tab carries three destinations: Administration (the existing settings), System Health and System Logs. The diagnostics destinations are shown to GuildSync administrators, but the server still performs its separate system-administrator allowlist check, so a guild administrator who is not listed sees an explicit access-required state instead of cached data.
+
+System Health shows the overall state and refresh time, component counts (Operational, Degraded, Warning, Offline, Unknown, Disabled), and one row per reporting service with its state, version, uptime, last heartbeat, last successful operation, response latency and pending/failed work. Expanding a row loads component metrics, connected instances, recent state changes and recent warnings/errors. Below the services are log activity counts, a warnings/errors chart for the selected period, recent outages and recoveries, recent significant errors, and a desktop-connection overview listing connection IDs, versions, activity and uptime without account names or tokens.
+
+Every status keeps a written label and glyph as well as a colour. Manual refresh and 60-second automatic refresh are available; live snapshots use `guildsync:subscribe-system-health`. Live, stale and unavailable data are distinguished by a badge and the last-refreshed time. Disconnects, partial API failures and 403 responses keep the last good snapshot while naming what failed. Counts, log statistics and service details link into System Logs with the service, severity and period already applied. Expanded services, the selected period and scroll position survive routine refreshes.
+
+The dashboard is rendered from `web/src/system-diagnostics.js`, which is byte-identical in the desktop and web clients. `system-diagnostics-ui.test.js` covers status wording, counts, click-through filters, partial failures, refusals, live merges, stale markers, session changes and the shared-client parity rule.
+
 ## Persistence and resource limits
 
 The additive, idempotent migrations/20261202_system_health.sql is also initialized automatically. guildsync_service_health stores latest observations; guildsync_health_history stores unique producer/event transitions. Older replay cannot overwrite a newer sequence from the same collector. Previous collector snapshots are historical, not current proof after a restart.

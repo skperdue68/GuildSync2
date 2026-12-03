@@ -1,6 +1,6 @@
 # Centralized logging: backend and Discord bot
 
-This stage adds logging infrastructure to `feature/system-health-and-logging`, plus the authenticated administrator APIs for the log viewer. The dashboard UI and desktop/browser log collection remain later stages of the approved overall design.
+This stage adds logging infrastructure to `feature/system-health-and-logging`, the authenticated administrator APIs for the log viewer, and the System Logs administration page that uses them.
 
 ## Behavior
 
@@ -40,6 +40,14 @@ HTTP (Bearer session; `401` without a valid session, `403` without system-admini
 Socket.IO events use the existing authenticated socket and the same permission: `guildsync:request-system-logs`, `guildsync:request-system-log`, `guildsync:request-system-log-statistics`, `guildsync:request-system-log-series`, `guildsync:request-system-log-filters`, `guildsync:request-system-log-export`, plus `guildsync:subscribe-system-logs` / `guildsync:unsubscribe-system-logs`. A subscription applies the same filters to newly persisted entries and re-verifies authorization while it streams; demotion or logout revokes it with `guildsync:system-logs-subscription-revoked`.
 
 Filter values are validated against known services/severities and clamped: at most 16 services or severities, 8 search words, 200 rows per page, 250 pages / 50,000 row offset, a 366-day range and 2,000 series buckets. Search, phrase, correlation and time filters are parameterized `LIKE`/`=` predicates; only validated integers and fixed formats are interpolated. Exports re-apply redaction and prefix spreadsheet formula characters, and are clipped rather than downloading the whole table.
+
+## Administration interface
+
+Admin → System Logs provides case-insensitive word search or exact-phrase search, service and severity filters, 1h/24h/7d/30d and custom ranges, ascending/descending order, page sizes up to 200, and optional instance/hostname/version/correlation filters. Filtering, searching, sorting, paging and aggregation all run in the backend; the browser never receives an unbounded result. Totals by severity and service are shown above the rows, and selecting a total re-filters the page.
+
+Rows expand in place to show the redacted message, stack trace, metadata and correlation/event IDs, with links to matching entries and to that service's health. Export downloads the current filter as CSV through the authenticated socket (live-connection cap 2,000 rows; the HTTP route uses `SYSTEM_LOG_EXPORT_MAX_ROWS`).
+
+Live tail subscribes the current filter with `guildsync:subscribe-system-logs`, prepends matching entries, deduplicates by row ID and bounds the retained list. Disconnecting or losing authorization stops the stream and marks the page stale; totals refresh separately. Filters, expanded rows, page and scroll position are retained during automatic refreshes. Empty results, database/API failures and expired sessions each have a distinct state.
 
 ## Configuration
 

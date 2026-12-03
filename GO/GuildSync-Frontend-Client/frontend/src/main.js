@@ -31,6 +31,8 @@ import './user-administration.css';
 import {reconcileDataRows,syncDataHTML,syncDataText} from './live-data-view.js';
 import {createConfigurationPanel,createAccordionState,wireReportAccordions} from './admin-configuration.js';
 import {createCommunityStatisticsPanel} from './community-statistics.js';
+import {createSystemDiagnosticsPanel} from './system-diagnostics.js';
+import './system-diagnostics.css';
 import {createGuildFundraisingPanel} from './guild-fundraising-report.js';
 import './style.css';
 import './member-history-shortcuts.css';
@@ -310,6 +312,12 @@ const communityStatisticsPanel=createCommunityStatisticsPanel({request:(event,pa
 const guildFundraisingPanel=createGuildFundraisingPanel({request:(event,payload)=>emitSocketWithAck(event,payload,180000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const adminConfigurationPanel=createConfigurationPanel({canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payload)=>emitSocketWithAck(event,payload,30000),canAdmin:()=>guildSyncSession?.user?.role === 'admin'});
+const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
+  request:(event,payload)=>emitSocketWithAck(event,payload,60000),
+  getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',
+  canAccess:()=>guildSyncSession?.user?.role === 'admin',
+  onChange:()=>renderGuildSyncTabLayout()
+});
 let raffleBonusRaffles = [];
 let selectedBonusRaffle = '';
 let raffleBonusSettingsRequested = false;
@@ -866,6 +874,7 @@ function refreshActiveTabData(tab = activeGuildSyncTab) {
   pendingTabDataRefreshes.delete(tab);
   // Reports reloads Community Highlights on every tab click, even when collapsed.
   if (tab === 'settings') communityStatisticsPanel.load(document);
+  if (tab === 'admin') systemDiagnosticsPanel.refreshActive();
   if (tab === 'discord-members') refreshDiscordData({ silent: true });
   if (tab === 'eso-members') {
     rosterAutoRefreshAttempted = true;
@@ -885,6 +894,8 @@ function navigateGuildSyncTab(nextTab) {
   if (hadHistory) closeHistoryDialogsForNavigation();
   const changed = nextTab !== activeGuildSyncTab;
   activeGuildSyncTab = nextTab;
+  // Live health and log streams only run while the administration tab is open.
+  systemDiagnosticsPanel.setActive(nextTab === 'admin');
   refreshActiveTabData();
   if (changed || hadHistory) renderGuildSyncTabLayout();
 }
@@ -2056,23 +2067,52 @@ function renderReportsPanel() {
 }
 
 function renderAdminPanel() {
+  const canDiagnostics = guildSyncSession?.user?.role === 'admin';
+  // Losing the administrator role closes the diagnostics destinations immediately;
+  // the server independently rejects any in-flight request and live subscription.
+  if (!canDiagnostics && systemDiagnosticsPanel.section !== 'overview') {
+    systemDiagnosticsPanel.setSection('overview', { load: false });
+  }
+  const section = systemDiagnosticsPanel.section;
+  const title = section === 'health' ? 'System Health' : section === 'logs' ? 'System Logs' : 'Admin';
+  const subtitle = section === 'health'
+    ? 'Operational status, versions and recent incidents for every GuildSync service.'
+    : section === 'logs'
+      ? 'Search, filter and export the centralized GuildSync service logs.'
+      : 'Raffle bonus settings, Discord reminders and administrator configuration.';
   return `
     <div class="guildsync-tab-panel reports-panel admin-panel" data-active-tab="admin">
-      <div class="discord-data-header reports-header">
+      <div class="discord-data-header reports-header admin-reports-header">
         <div>
-          <h2 class="discord-data-title">Admin</h2>
-          <p class="discord-data-subtitle">Raffle bonus settings, Discord reminders and administrator configuration.</p>
+          <p class="admin-breadcrumb">Administration <span aria-hidden="true">›</span> <strong>${escapeHtml(title)}</strong></p>
+          <h2 class="discord-data-title">${escapeHtml(title)}</h2>
+          <p class="discord-data-subtitle">${escapeHtml(subtitle)}</p>
         </div>
       </div>
 
+      <nav class="admin-destinations" aria-label="Administration destinations">
+        ${renderAdminDestination('overview', 'Administration', 'Settings, reminders and configuration', section)}
+        ${canDiagnostics ? renderAdminDestination('health', 'System Health', 'Operational status and incidents', section) : ''}
+        ${canDiagnostics ? renderAdminDestination('logs', 'System Logs', 'Centralized log search and exports', section) : ''}
+      </nav>
+
       <div class="reports-scroll-area">
+        ${section === 'health' ? systemDiagnosticsPanel.renderHealth() : section === 'logs' ? systemDiagnosticsPanel.renderLogs() : `
         ${renderRaffleBonusSettings()}
         ${discordReminderControls.render()}
         ${adminConfigurationPanel.render()}
-        ${sheetsExportQueuePanel.render()}
+        ${sheetsExportQueuePanel.render()}`}
       </div>
     </div>
   `;
+}
+
+function renderAdminDestination(id, label, description, active) {
+  const current = id === active;
+  return `<button type="button" class="admin-destination${current ? ' is-active' : ''}" data-admin-destination="${id}"${current ? ' aria-current="page"' : ''}>
+    <span class="admin-destination-label">${escapeHtml(label)}</span>
+    <span class="admin-destination-description">${escapeHtml(description)}</span>
+  </button>`;
 }
 
 
@@ -2088,6 +2128,13 @@ function wireReportPanels() {
     adminConfigurationPanel.wire({request:(event,payload)=>emitSocketWithAck(event,payload,120000),rerender:renderGuildSyncTabLayout});
     discordReminderControls.wire({root:document.querySelector('.admin-panel'),rerender:renderGuildSyncTabLayout});
     sheetsExportQueuePanel.wire(document.querySelector('.admin-panel'));
+    document.querySelectorAll('[data-admin-destination]').forEach(button => button.addEventListener('click', () => {
+      if (button.dataset.adminDestination === systemDiagnosticsPanel.section) return;
+      systemDiagnosticsPanel.setSection(button.dataset.adminDestination);
+      renderGuildSyncTabLayout();
+    }));
+    systemDiagnosticsPanel.setActive(true);
+    systemDiagnosticsPanel.wire({root:document.querySelector('.admin-panel'),rerender:renderGuildSyncTabLayout});
     wireRaffleBonusSettings();
     return;
   }
@@ -9661,7 +9708,7 @@ function handleCurrentAccountProfile(user) {
   const previousRole=guildSyncSession.user.role;guildSyncSession.user={...user};
   if(previousRole!==user.role)void voiceHotkey.invalidateAccess();
   if(previousRole!==user.role){
-    userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();
+    userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();systemDiagnosticsPanel.reset();
     if (!canEditGuildSyncRole(user.role)) { bankingMoveDialogOpen=false;manualBiweeklyTicketDialogOpen=false; }
     renderGuildSyncTabLayout();
     void syncGuildSyncFileWatcherWithAuthState({silent:true});
@@ -10069,7 +10116,7 @@ function applyUserSwitchProfile(user) {
  stopESOStatusPolling(); stopDepositMailAvailabilityPolling(); stopRosterRefreshPolling();
  window.clearTimeout(depositMailPendingWriteAutoTimer); depositMailPendingWriteAutoTimer=null;
  disconnectSocket(false);
- userAdministrationPanel.reset(); adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear();
+ userAdministrationPanel.reset(); adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear(); systemDiagnosticsPanel.reset();
  pendingTabDataRefreshes.clear(); userSwitchOptions=[];
 
   voiceHotkey.stop();
@@ -10511,6 +10558,7 @@ async function startDiscordLogin() {
 }
 
 async function logoutGuildSync() {
+  systemDiagnosticsPanel.reset();
   voiceHotkey.stop();discordReminderControls.resetAccess();
   try {
     guildSyncSession = await LogoutGuildSync();
@@ -10600,6 +10648,7 @@ function connectSocket() {
 
   onCurrentSocket('connect', () => {
     desktopVersionAccepted = false;
+    systemDiagnosticsPanel.onSocketConnected();
     updateStatusDot();
     window.clearTimeout(desktopVersionHandshakeTimer);
     desktopVersionHandshakeTimer=window.setTimeout(()=>{
@@ -10618,6 +10667,10 @@ function connectSocket() {
 
   onCurrentSocket('guildsync:presence',payload=>setGuildSyncPresence(payload));
   onCurrentSocket('guildsync:users-changed',payload=>userAdministrationPanel.changed(payload));
+  onCurrentSocket('guildsync:system-health-update',payload=>systemDiagnosticsPanel.applyHealthUpdate(payload));
+  onCurrentSocket('guildsync:system-log-events',payload=>systemDiagnosticsPanel.applyLogEvents(payload));
+  onCurrentSocket('guildsync:system-health-subscription-revoked',payload=>systemDiagnosticsPanel.healthRevoked(payload));
+  onCurrentSocket('guildsync:system-logs-subscription-revoked',payload=>systemDiagnosticsPanel.logsRevoked(payload));
   onCurrentSocket('guildsync:account-profile',user=>{if(socket===connectedSocket)handleCurrentAccountProfile(user);});
   onCurrentSocket('guildsync:user-switch-changed',payload=>{if(socket===connectedSocket)applyUserSwitchProfile(payload?.user);});
   onCurrentSocket('guildsync:account-removed',()=>void logoutGuildSync());
@@ -10635,6 +10688,7 @@ function connectSocket() {
     window.clearTimeout(desktopVersionHandshakeTimer);
     void voiceHotkey.connection(false);
     userAdministrationPanel.stop();
+    systemDiagnosticsPanel.onSocketDisconnected();
     updateStatusDot();
     stopVersionCheckTimer();
     stopESOStatusPolling();

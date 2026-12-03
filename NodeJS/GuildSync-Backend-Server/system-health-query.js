@@ -21,13 +21,35 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
   const instances = new Set(rows.map(row => row.instanceId).filter(Boolean));
   const versions = [...new Set(rows.map(row => row.version).filter(Boolean))];
   const lastSeen = rows.map(row => row.lastHeartbeat).filter(Boolean).sort().at(-1) || null;
+  const latest = values => values.filter(Boolean).sort().at(-1) || null;
+  const latencies = rows.map(row => row.responseLatencyMs).filter(value => Number.isFinite(value));
+  const pending = rows.map(row => row.pendingWorkCount).filter(value => Number.isFinite(value));
   return {
    service: name,
    state: overallHealth(rows.map(row => row.state)),
    instances: instances.size,
    versions,
-   components: rows.map(row => ({ component: row.component, state: row.state, instanceId: row.instanceId, version: row.version || '', connected: row.connected, uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null })),
-   lastSeen
+   components: rows.map(row => ({
+    component: row.component, state: row.state, instanceId: row.instanceId, version: row.version || '',
+    connected: row.connected, alive: row.alive ?? null, uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
+    lastSuccessfulOperation: row.lastSuccessfulOperation || null, lastFailedOperation: row.lastFailedOperation || null,
+    responseLatencyMs: Number.isFinite(row.responseLatencyMs) ? row.responseLatencyMs : null,
+    pendingWorkCount: Number.isFinite(row.pendingWorkCount) ? row.pendingWorkCount : null,
+    failedWorkCount: Number(row.failedWorkCount) || 0,
+    hostname: row.hostname || '', lastError: row.lastError || null, reason: row.reason || ''
+   })),
+   lastSeen,
+   // Row-level aggregates give the administration page its service summary without
+   // one detail request per service.
+   startedAt: rows.map(row => row.startedAt).filter(Boolean).sort().at(0) || null,
+   lastSuccessfulOperation: latest(rows.map(row => row.lastSuccessfulOperation)),
+   lastFailedOperation: latest(rows.map(row => row.lastFailedOperation)),
+   responseLatencyMs: latencies.length ? Math.max(...latencies) : null,
+   pendingWorkCount: pending.length ? pending.reduce((sum, value) => sum + value, 0) : null,
+   failedWorkCount: rows.reduce((sum, row) => sum + (Number(row.failedWorkCount) || 0), 0),
+   uptimeSeconds: Math.max(0, ...rows.map(row => Number(row.uptimeSeconds) || 0)),
+   connected: rows.some(row => row.connected === true),
+   hostnames: [...new Set(rows.map(row => row.hostname).filter(Boolean))]
   };
  };
 
