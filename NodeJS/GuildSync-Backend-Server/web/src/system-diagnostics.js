@@ -9,6 +9,15 @@ const numeric = value => { const parsed = Number(value); return Number.isFinite(
 const count = value => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed.toLocaleString() : '—'; };
 const plural = (value, one, many) => `${value} ${value === 1 ? one : many}`;
 
+// System diagnostics need a deployment allowlist entry, not just the guild admin
+// role, and the server refuses them while another account is in use. The session
+// reports that result as system_admin. A backend that predates the field omits it,
+// so visibility falls back to the guild role and the server's access-required
+// state answers instead.
+export function canViewSystemDiagnostics(user) {
+ return Boolean(user) && user.role === 'admin' && !user.user_switch?.active && user.system_admin !== false;
+}
+
 export const HEALTH_PERIODS = ['1h', '24h', '7d', '30d'];
 export const HEALTH_PERIOD_LABELS = { '1h': 'Last hour', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
 // 15 minutes and a custom range are sent as explicit bounds; the query layer only

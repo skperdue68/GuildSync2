@@ -6,7 +6,7 @@ import {
  buildLogQuery, describeLogFilter, healthTotals, healthSummaryLine, chartModel, renderLogChart,
  mergeHealthSnapshot, groupServiceHealth, formatDuration, formatRelative, transitionLogFilter,
  statusMeta, severityMeta, SYSTEM_STATUS_META, emptyLogFilter, normalizeLogFilter,
- LOG_PREFERENCES_KEY, readLogPreferences, highlightLogText
+ LOG_PREFERENCES_KEY, readLogPreferences, highlightLogText, canViewSystemDiagnostics
 } from './web/src/system-diagnostics.js';
 
 const NOW = Date.parse('2026-12-03T12:00:00.000Z');
@@ -434,16 +434,14 @@ test('a refused diagnostics load does not reload on every render', async () => {
 test('both clients mount the destinations, live events and resets from the same main.js edits', () => {
  for (const path of ['./web/src/main.js', '../../GO/GuildSync-Frontend-Client/frontend/src/main.js']) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.match(source, /import \{createSystemDiagnosticsPanel\} from '\.\/system-diagnostics\.js'/);
+  assert.match(source, /import \{createSystemDiagnosticsPanel,canViewSystemDiagnostics\} from '\.\/system-diagnostics\.js'/);
   assert.match(source, /import '\.\/system-diagnostics\.css'/);
   assert.match(source, /renderAdminDestination\('health', 'System Health'/);
   assert.match(source, /renderAdminDestination\('logs', 'System Logs'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('health'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('logs'/);
-  assert.match(source, /function canViewSystemDiagnostics\(/);
-  assert.match(source, /user\.system_admin !== false/);
-  assert.match(source, /canAccess:\(\)=>canViewSystemDiagnostics\(\)/);
-  assert.match(source, /const canDiagnostics = canViewSystemDiagnostics\(\)/);
+  assert.match(source, /canAccess:\(\)=>canViewSystemDiagnostics\(guildSyncSession\?\.user\)/);
+  assert.match(source, /const canDiagnostics = canViewSystemDiagnostics\(guildSyncSession\?\.user\)/);
   assert.match(source, /systemDiagnosticsPanel\.wire\(\{root:document\.querySelector\('\.admin-panel'\)/);
   assert.match(source, /systemDiagnosticsPanel\.setActive\(nextTab === 'admin'\)/);
   assert.match(source, /guildsync:system-health-update/);
@@ -455,9 +453,18 @@ test('both clients mount the destinations, live events and resets from the same 
  }
 });
 
+test('diagnostics visibility needs an admin, an unswitched account and the server capability', () => {
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: true }), true);
+ assert.equal(canViewSystemDiagnostics({ role: 'admin' }), true, 'older backends omit the capability and keep the role-only rule');
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: false }), false, 'an unlisted administrator');
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: true, user_switch: { active: true } }), false, 'acting as another account');
+ assert.equal(canViewSystemDiagnostics({ role: 'viewer', system_admin: true }), false);
+ assert.equal(canViewSystemDiagnostics(undefined), false);
+});
+
 test('the session and account profiles report whether system diagnostics are available', () => {
  const source = fs.readFileSync(new URL('./guildsync-backend-server.js', import.meta.url), 'utf8');
- assert.match(source, /async function systemAdminCapability\(claims\)/);
+ assert.match(source, /const systemAdminCapability = claims => systemAdminAccess\.capability\(claims, roleViewSessionKey\(claims \|\| \{\}\)\)/);
  assert.equal((source.match(/system_admin: ?await systemAdminCapability\(claims\)/g) || []).length, 2, 'the session and the account profile both report it');
 });
 

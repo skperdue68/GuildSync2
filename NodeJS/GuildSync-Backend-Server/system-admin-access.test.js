@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
 import {createSystemAdminAccess, parseSystemAdminIds, SYSTEM_ADMIN_IDS_SETTING} from './system-admin-access.js';
 import {canPerformGuildSyncEvent} from './role-permissions.js';
 
@@ -48,6 +49,27 @@ test('the shared role policy keeps every diagnostics event out of viewer and edi
   assert.equal(canPerformGuildSyncEvent('viewer', event), false, event);
   assert.equal(canPerformGuildSyncEvent('user', event), false, event);
   assert.equal(canPerformGuildSyncEvent('admin', event), true, event);
+ }
+});
+
+test('the capability flag is true only for an allowlisted admin in its own account', async () => {
+ const db = new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE guildsync_users (discord_user_id TEXT, allowed INTEGER, role TEXT);
+  INSERT INTO guildsync_users VALUES ('500',1,'admin'),('600',1,'admin'),('700',1,'viewer'),('800',0,'admin');`);
+ const realDB = { execute: async (sql, params = []) => [db.prepare(sql).all(...params)] };
+ try {
+  const access = createSystemAdminAccess({ loginDB: realDB, env: env('500') });
+  assert.equal(await access.capability({ sub: '500', role: 'admin' }), true, 'the allowlisted admin is offered diagnostics');
+  assert.equal(await access.capability({ sub: '600', role: 'admin' }), false, 'an unlisted admin is refused');
+  assert.equal(await access.capability({ sub: '700', role: 'viewer' }), false, 'a listed viewer is refused');
+  assert.equal(await access.capability({ sub: '800', role: 'admin' }), false, 'a pending account is refused');
+  assert.equal(await access.capability({ sub: '500', role: 'admin', user_switch: { active: true } }), false, 'acting as another account is refused');
+  assert.equal(await access.capability({ sub: '500', role: 'user' }), false, 'a role preview below admin is refused');
+  assert.equal(await access.capability(null), false);
+  assert.equal(await createSystemAdminAccess({ loginDB: realDB, env: {} }).capability({ sub: '500', role: 'admin' }), false, 'an empty allowlist refuses even an admin');
+  assert.equal(await createSystemAdminAccess({ loginDB: { execute: async () => { throw Error('database offline'); } }, env: env('500') }).capability({ sub: '500', role: 'admin' }), false, 'a database failure is not reported as access');
+ } finally {
+  db.close();
  }
 });
 

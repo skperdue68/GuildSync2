@@ -3795,13 +3795,7 @@ const SYSTEM_ADMIN_REQUIRED = 'System administrator access is required to view s
 
 // Clients hide the diagnostics destinations unless this account may use them. The
 // value is advisory only: every request and live subscription re-runs the check.
-async function systemAdminCapability(claims) {
-  if (!claims?.sub) return false;
-  try {
-    await systemAdminAccess.authorize({ userId: claims.sub, claims, roleViewId: roleViewSessionKey(claims), switched: Boolean(claims.user_switch?.active) });
-    return true;
-  } catch { return false; }
-}
+const systemAdminCapability = claims => systemAdminAccess.capability(claims, roleViewSessionKey(claims || {}));
 
 async function authorizeSystemAdminSocket(socket) {
   const deny = message => Object.assign(Error(message || SYSTEM_ADMIN_REQUIRED), { status: 403 });

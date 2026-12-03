@@ -26,7 +26,7 @@ import './user-administration.css';
 import {reconcileDataRows,syncDataHTML,syncDataText} from './live-data-view.js';
 import {createConfigurationPanel,createAccordionState,wireReportAccordions} from './admin-configuration.js';
 import {createCommunityStatisticsPanel} from './community-statistics.js';
-import {createSystemDiagnosticsPanel} from './system-diagnostics.js';
+import {createSystemDiagnosticsPanel,canViewSystemDiagnostics} from './system-diagnostics.js';
 import './system-diagnostics.css';
 import {createGuildFundraisingPanel} from './guild-fundraising-report.js';
 import './style.css';
@@ -299,7 +299,7 @@ const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payloa
 const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
   request:(event,payload)=>emitSocketWithAck(event,payload,60000),
   getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',
-  canAccess:()=>canViewSystemDiagnostics(),
+  canAccess:()=>canViewSystemDiagnostics(guildSyncSession?.user),
   onChange:()=>renderGuildSyncTabLayout()
 });
 let raffleBonusRaffles = [];
@@ -2228,16 +2228,8 @@ function renderReportsPanel() {
   `;
 }
 
-// Diagnostics need a deployment allowlist entry, not just the guild admin role, and
-// the server refuses them while another account is in use. The session reports that
-// result as system_admin; a backend that predates the field omits it, so the
-// destinations stay visible and the server's access-required state answers instead.
-function canViewSystemDiagnostics(user = guildSyncSession?.user) {
-  return Boolean(user) && user.role === 'admin' && !user.user_switch?.active && user.system_admin !== false;
-}
-
 function renderAdminPanel() {
-  const canDiagnostics = canViewSystemDiagnostics();
+  const canDiagnostics = canViewSystemDiagnostics(guildSyncSession?.user);
   // Losing system-administrator access (role change, another account, or the
   // allowlist) returns the page to Administration immediately; the server
   // independently rejects any in-flight request and live subscription.
