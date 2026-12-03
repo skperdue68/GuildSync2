@@ -76,16 +76,18 @@ test('Save broadcasts recalculated raffle policies and entries to all attached c
   const start = source.indexOf("  socket.on('guildsync:save-raffle-bonus-settings'");
   const handler = source.slice(start, source.indexOf("  socket.on('guildsync:checkout-deposit-mail'", start));
   const broadcast = source.slice(source.indexOf('async function broadcastBankingDataUpdate()'), source.indexOf('\nfunction emitDiscordRefreshStatus('));
-  const clients = [[], []];
+  const clients = [[], []], botNotices = [], logErrors = [], fundraisingNotices = [];
   let save;
   const ctx = vm.createContext({
+    broadcastFundraisingUpdate:reason=>fundraisingNotices.push(reason),
     releaseExpiredDepositMailCheckouts:async()=>0,
     applicationDB: db, loginDB: { async execute() { return [[{ role: 'admin' }]]; } },
     getRaffleBonusSettings, saveRaffleBonusSettings, getRaffleBonusVersions, getRaffleBonusChoices,
     saveRaffleBonusOverride, getBankingDataJSON, getBankingDataDate: async () => ({}),
-    Log() {}, sendSocketResponse: (_socket, _event, callback, payload) => callback(payload),
+    Log: Object.assign(()=>{}, {error:(...details)=>logErrors.push(details)}), sendSocketResponse: (_socket, _event, callback, payload) => callback(payload),
     socket: { guildSyncAuthenticated: true, guildSyncUser: { discord_user_id: 'admin' }, on(_event, callback) { save = callback; } },
     io: { to(room) {
+      if (room === 'GuildSyncDiscordBot') return {emit(event,payload){assert.equal(event,'guildsync:raffle-purchases-updated');botNotices.push(payload);}};
       assert.equal(room, 'GuildSyncClient');
       return { emit(event, payload) {
         assert.equal(event, 'guildsync:banking-data-updated');
@@ -110,6 +112,9 @@ test('Save broadcasts recalculated raffle policies and entries to all attached c
   }
   assert.equal(clients[0].length, 2);
   assert.equal(clients[1].length, 2);
+  assert.equal(botNotices.length, 2);
+  assert.deepEqual(fundraisingNotices, ['banking','banking']);
+  assert.equal(logErrors.length, 0);
 });
 
 test('saving enables each raffle independently and is effective in the immediate snapshot', async () => {

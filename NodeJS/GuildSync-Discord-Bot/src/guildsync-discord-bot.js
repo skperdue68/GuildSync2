@@ -1,3 +1,8 @@
+import {createBotSystemHealth} from './system-health-runtime.js';
+import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
+import {captureSystemConsole,getSystemLogger} from './system-log.js';
+import {createBotLogTransport} from './system-log-transport.js';
+import {installSystemLogLifecycle} from './system-log-lifecycle.js';
 import {restoreReturningMemberRank,appendReturningMemberNotice} from './returning-member-rank.js';
 import {recordDiscordPost, recordDiscordReaction} from './community-activity.js';
 import {createLiveConfiguration,warnAboutIgnoredHighlightSettings} from './live-configuration.js';
@@ -51,6 +56,11 @@ dotenv.config({
   path: path.resolve(__dirname, '../.env')
 });
 
+captureSystemConsole();
+let stopLogProducers=async()=>{};
+let botHealth;
+installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:()=>botHealth?.stop()});
+
 const {
   DISCORD_TOKEN,
   DISCORD_GUILD_ID,
@@ -62,17 +72,20 @@ const {
 } = process.env;
 
 if (!DISCORD_TOKEN) {
-  Log('Missing DISCORD_TOKEN in .env');
+  Log.fatal('Missing DISCORD_TOKEN in .env');
+  await getSystemLogger().close();
   process.exit(1);
 }
 
 if (!GUILDSYNC_SOCKET_URL) {
-  Log('Missing GUILDSYNC_SOCKET_URL in .env');
+  Log.fatal('Missing GUILDSYNC_SOCKET_URL in .env');
+  await getSystemLogger().close();
   process.exit(1);
 }
 
 if (!GUILDSYNC_BOT_KEY) {
-  Log('Missing GUILDSYNC_BOT_KEY in .env');
+  Log.fatal('Missing GUILDSYNC_BOT_KEY in .env');
+  await getSystemLogger().close();
   process.exit(1);
 }
 
@@ -88,6 +101,9 @@ const guildSyncSocket = io(GUILDSYNC_SOCKET_URL, {
   reconnectionDelayMax: 10000,
   timeout: 10000
 });
+
+getSystemLogger().setTransport(createBotLogTransport(guildSyncSocket,getSystemLogger().settings.writeTimeoutMs));
+guildSyncSocket.on('connect',()=>{void getSystemLogger().flush();});
 
 const client = new Client({
   intents: [
@@ -106,10 +122,15 @@ const client = new Client({
   ]
 });
 
+client.on(Events.Error,error=>Log.error('Discord client error.',error));
+client.on(Events.Warn,message=>Log.warn(message));
+client.on(Events.Debug,message=>Log.debug(message));
+botHealth=createBotSystemHealth({client,socket:guildSyncSocket,logger:getSystemLogger()});
 client.commands = new Collection();
 let applicationRankEnvironment={...process.env};
 const liveConfiguration=createLiveConfiguration({start:async env=>{
   applicationRankEnvironment=env;
+  botHealth.configure(env);
   const stops=[];
   const config=readOnboardingConfig(env);
   const worker=createOnboardingWorker({client,socket:guildSyncSocket,guildId:DISCORD_GUILD_ID,config,log:Log});
@@ -129,6 +150,7 @@ const liveConfiguration=createLiveConfiguration({start:async env=>{
   return stops;
 }});
 // Once per process: an upgraded .env may still carry the old interval digest settings.
+stopLogProducers=async()=>{client.membershipDM?.stop();await liveConfiguration.pause();};
 warnAboutIgnoredHighlightSettings(process.env,Log);
 async function refreshOperationalConfiguration(force=false){
   const connectionId=guildSyncSocket.id;
@@ -137,9 +159,10 @@ async function refreshOperationalConfiguration(force=false){
     const reported=await new Promise((resolve,reject)=>guildSyncSocket.timeout(30000).emit('guildsync:register-configuration-defaults',{defaults:liveConfiguration.defaults(configuration.keys)},(error,response)=>error?reject(error):response?.ok?resolve(response.configuration):reject(Error(response?.message || 'Configuration defaults report failed.'))));
     if(!guildSyncSocket.connected || guildSyncSocket.id!==connectionId)return;
     await liveConfiguration.apply(reported,{force,resume:true});
-  }catch(error){Log('Operational configuration refresh failed: '+error.message);}
+    reportHealth('operational-config',{state:'Operational',lastSuccessfulOperation:new Date().toISOString(),functionalEvidence:'configuration-applied'});
+  }catch(error){healthFailure('operational-config',error);Log.error('Operational configuration refresh failed: '+error.message);}
 }
-guildSyncSocket.on('guildsync:configuration-updated',configuration=>void liveConfiguration.apply(configuration).catch(error=>Log('Operational configuration update failed: '+error.message)));
+guildSyncSocket.on('guildsync:configuration-updated',configuration=>void liveConfiguration.apply(configuration).catch(error=>Log.error('Operational configuration update failed: '+error.message)));
 guildSyncSocket.on('connect',()=>void refreshOperationalConfiguration());
 guildSyncSocket.on('disconnect',()=>void liveConfiguration.pause().catch(error=>Log('Configuration workers could not pause: '+error.message)));
 
@@ -249,7 +272,7 @@ guildSyncSocket.on('disconnect', reason => {
 });
 
 guildSyncSocket.on('connect_error', error => {
-  Log(`GuildSync websocket connection error: ${error.message}`);
+  Log.error(`GuildSync websocket connection error: ${error.message}`, error);
 });
 
 guildSyncSocket.on('guildsync:request-discord-sync', async (payload = {}, callback) => {
@@ -289,7 +312,7 @@ guildSyncSocket.on('guildsync:request-discord-sync', async (payload = {}, callba
     );
 
     const guild = await getStartupGuild(client);
-    const result = await syncDiscordRolesAndMembers(guild, guildSyncSocket);
+    const result = await withHealth('discord-membership-sync',()=>syncDiscordRolesAndMembers(guild,guildSyncSocket));
 
     respond({
       ok: true,
@@ -299,7 +322,7 @@ guildSyncSocket.on('guildsync:request-discord-sync', async (payload = {}, callba
       members_removed: result.members_removed
     });
   } catch (error) {
-    Log(`Manual Discord sync failed: ${error.message}`);
+    Log.error(`Manual Discord sync failed: ${error.message}`, error);
 
     respond({
       ok: false,
@@ -325,7 +348,7 @@ guildSyncSocket.on('guildsync:eso-guild-application-message', async (payload = {
     }
 
     if (!guildSyncApplicationDiscordPostingEnabled) {
-      Log('ESO guild application Discord post skipped because /gsa stop is active.');
+      Log.warn('ESO guild application Discord post skipped because /gsa stop is active.');
 
       respond({
         ok: false,
@@ -335,14 +358,14 @@ guildSyncSocket.on('guildsync:eso-guild-application-message', async (payload = {
       return;
     }
 
-    await sendEsoGuildApplicationMessage(message,payload);
+    await withHealth('guild-applications',()=>sendEsoGuildApplicationMessage(message,payload));
 
     respond({
       ok: true,
       message: 'ESO guild application message posted to Discord.'
     });
   } catch (error) {
-    Log(`ESO guild application Discord post failed: ${error.message}`);
+    Log.error(`ESO guild application Discord post failed: ${error.message}`, error);
 
     respond({
       ok: false,
@@ -383,7 +406,7 @@ client.on(Events.InteractionCreate, async interaction => {
   try {
     await command.execute(interaction, guildSyncSocket);
   } catch (error) {
-    Log(`Error running ${interaction.commandName}: ${error.message}`);
+    Log.error(`Error running ${interaction.commandName}: ${error.message}`, error);
 
     const message = {
       content: 'There was an error running that command.',
@@ -429,7 +452,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
     recordDiscordReaction(guildSyncSocket, reaction, user, member, DISCORD_GUILD_ID, {log: Log});
     await recordGuildMemberActivity(member, 'reaction_add');
   } catch (error) {
-    Log(`Discord reaction activity tracking failed: ${error.message}`);
+    Log.error(`Discord reaction activity tracking failed: ${error.message}`, error);
   }
 });
 
@@ -521,12 +544,12 @@ client.on(Events.GuildRoleDelete, async role => {
 
 async function handleDiscordLiveUpdate(description, action) {
   if (!client.isReady()) {
-    Log(`${description} skipped: Discord client is not ready yet.`);
+    Log.warn(`${description} skipped: Discord client is not ready yet.`);
     return;
   }
 
   if (!guildSyncSocket.connected) {
-    Log(`${description} skipped: GuildSync websocket is not connected.`);
+    Log.warn(`${description} skipped: GuildSync websocket is not connected.`);
     return;
   }
 
@@ -541,7 +564,7 @@ async function handleDiscordLiveUpdate(description, action) {
 
     Log(`${description} sent to GuildSync.`);
   } catch (error) {
-    Log(`${description} failed: ${error.message}`);
+    Log.error(`${description} failed: ${error.message}`, error);
   }
 }
 
@@ -574,7 +597,7 @@ async function recordGuildMemberActivity(member, action) {
   }
 
   if (!guildSyncSocket.connected) {
-    Log(`Discord activity skipped for ${member.user?.tag || member.user?.id || 'unknown'}: GuildSync websocket is not connected.`);
+    Log.warn(`Discord activity skipped for ${member.user?.tag || member.user?.id || 'unknown'}: GuildSync websocket is not connected.`);
     return;
   }
 
@@ -591,7 +614,7 @@ async function recordGuildMemberActivity(member, action) {
       throw new Error(result.message || 'GuildSync rejected Discord last-seen activity.');
     }
   } catch (error) {
-    Log(`Discord activity update failed for ${member.user?.tag || member.user?.id || 'unknown'}: ${error.message}`);
+    Log.error(`Discord activity update failed for ${member.user?.tag || member.user?.id || 'unknown'}: ${error.message}`, error);
   }
 }
 
@@ -618,7 +641,7 @@ async function runHistoricalScanOnceIfEnabled(guild) {
     }
 
     if (!status.should_run) {
-      Log(`Discord historical scan skipped: last scan completed at ${status.completed_at || 'unknown time'}. Next allowed at ${status.next_allowed_at || 'unknown time'}.`);
+      Log.warn(`Discord historical scan skipped: last scan completed at ${status.completed_at || 'unknown time'}. Next allowed at ${status.next_allowed_at || 'unknown time'}.`);
       return;
     }
 
@@ -640,7 +663,7 @@ async function runHistoricalScanOnceIfEnabled(guild) {
       `Discord historical scan completed. Messages checked: ${result.message_count}. Members updated: ${result.member_count}.`
     );
   } catch (error) {
-    Log(`Discord historical scan failed: ${error.message}`);
+    Log.error(`Discord historical scan failed: ${error.message}`, error);
   } finally {
     historicalScanRunning = false;
   }
@@ -685,7 +708,7 @@ async function scanHistoricalGuildMessages(guild) {
         limit,
         ...(before ? { before } : {})
       }).catch((error) => {
-        Log(`Historical scan skipped #${channel.name || channel.id}: ${error.message}`);
+        Log.warn(`Historical scan skipped #${channel.name || channel.id}: ${error.message}`);
         return null;
       });
 
@@ -794,7 +817,7 @@ async function runStartupSyncIfReady(reason) {
 
     const guild = await getStartupGuild(client);
 
-    const result = await syncDiscordRolesAndMembers(guild, guildSyncSocket);
+    const result = await withHealth('discord-membership-sync',()=>syncDiscordRolesAndMembers(guild,guildSyncSocket));
 
     startupSyncDone = true;
 
@@ -804,7 +827,7 @@ async function runStartupSyncIfReady(reason) {
 
     await runHistoricalScanOnceIfEnabled(guild);
   } catch (error) {
-    Log(`Automatic startup sync failed: ${error.message}`);
+    Log.error(`Automatic startup sync failed: ${error.message}`, error);
   } finally {
     startupSyncRunning = false;
   }
@@ -877,6 +900,7 @@ try {
 
   await client.login(DISCORD_TOKEN);
 } catch (error) {
-  Log(`Discord bot failed to start: ${error.message}`);
+  Log.fatal(`Discord bot failed to start: ${error.message}`, error);
+  await getSystemLogger().close();
   process.exit(1);
 }

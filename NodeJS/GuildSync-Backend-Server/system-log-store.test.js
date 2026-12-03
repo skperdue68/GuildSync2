@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA} from './system-log-store.js';
+import {registerSystemLogSocket} from './system-log-socket.js';
+const entry=()=>({id:randomUUID(),instanceId:randomUUID(),timestamp:new Date().toISOString(),severity:'ERROR',service:'forged',hostname:'host',message:'failed',metadata:{password:'private-password'},stack:'Error: failed'});
+
+test('SQL-backed replay deduplication and retention keep distinct services and enforce row cap',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ const schema=SYSTEM_LOG_SCHEMA.split('\n').filter(line=>!line.trim().startsWith('INDEX ')).join('\n')
+  .replace('BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY','INTEGER PRIMARY KEY AUTOINCREMENT')
+  .replace(/UNIQUE KEY \w+ /,'UNIQUE ').replace(/,\n\)/,'\n)').replace(/ CHARACTER SET[\s\S]*$/,'');
+ const pool={query:async()=>{sql.exec(schema);return [{}];},execute:async(statement,args)=>{
+  statement=statement.replace('INSERT IGNORE','INSERT OR IGNORE').replaceAll('UTC_TIMESTAMP(3)',"datetime('now')")
+   .replace("datetime('now') - INTERVAL ? DAY","datetime('now', '-' || ? || ' days')");
+  return [{affectedRows:sql.prepare(statement).run(...args).changes}];
+ }};
+ try{
+  const store=createSystemLogStore({pool,settings:{enabled:true,retentionDays:30,maxRows:2}}),one=entry();
+  await store.appendBatch('backend',[one]);await store.appendBatch('backend',[one]);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,1);
+  await store.appendBatch('discord-bot',[one]);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,2);
+  await store.appendBatch('backend',[entry()]);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,2);
+  sql.exec("UPDATE guildsync_system_logs SET received_at='1900-01-01'");await store.prune();assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM guildsync_system_logs').get().n,0);
+ }finally{sql.close();}
+});
+
+test('additive schema provides unique replay identity and timestamp/service/severity indexes',async()=>{
+ const statements=[];const db={query:async sql=>statements.push(sql)};
+ await initializeSystemLogSchema(db);await initializeSystemLogSchema(db);
+ assert.equal(statements.length,2);assert.match(SYSTEM_LOG_SCHEMA,/CREATE TABLE IF NOT EXISTS guildsync_system_logs/);
+ for(const column of ['event_id','instance_id','occurred_at','received_at','severity','service','hostname','metadata_json','error_stack','correlation_id','application_version'])assert.ok(SYSTEM_LOG_SCHEMA.includes(column));
+ assert.match(SYSTEM_LOG_SCHEMA,/UNIQUE KEY.*service.*instance_id.*event_id/);
+ for(const name of ['idx_system_logs_time','idx_system_logs_service_time','idx_system_logs_severity_time','idx_system_logs_service_severity_time'])assert.ok(SYSTEM_LOG_SCHEMA.includes(name));
+});
+
+test('one parameterized insert per batch, source binding, replay dedup and retention',async()=>{
+ const calls=[],rows=new Map();
+ const db={async query(sql){calls.push([sql,[]]);return [{}];},async execute(sql,args){calls.push([sql,args]);
+  if(sql.includes('INSERT IGNORE'))for(let i=0;i<args.length;i+=12)rows.set(args[i+4]+args[i+5]+args[i],args.slice(i,i+12));
+  return [{affectedRows:1}];}};
+ const store=createSystemLogStore({pool:db,settings:{retentionDays:30,maxRows:500000,liveEnabled:true}});
+ const events=[entry(),entry()];await store.appendBatch('discord-bot',events);await store.appendBatch('discord-bot',events);
+ assert.equal(rows.size,2);assert.equal(calls.filter(([s])=>s.includes('INSERT IGNORE')).length,2);
+ assert.ok(!JSON.stringify([...rows.values()]).includes('private-password'));
+ for(const row of rows.values())assert.equal(row[4],'discord-bot');
+ await store.prune();assert.ok(calls.some(([s])=>s.includes('UTC_TIMESTAMP')&&s.includes('DELETE')));
+ assert.ok(calls.some(([s,a])=>s.includes('LIMIT ?, 1')&&a.includes(500000)));
+});
+
+test('a rejecting live consumer cannot crash logging or create unbounded pending callbacks',async()=>{
+ const pool={query:async()=>[{}],execute:async()=>[{}]};
+ const store=createSystemLogStore({pool,settings:{retentionDays:30,maxRows:500000,liveEnabled:true}});
+ store.subscribe(async()=>{throw Error('consumer failed');});
+ let calls=0,release;store.subscribe(()=>{calls++;return new Promise(resolve=>release=resolve);});
+ await store.appendBatch('backend',[entry()]);await store.appendBatch('backend',[entry()]);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);release();
+});
+
+test('bot ingestion rejects every other auth type, oversized batches, and acknowledges persisted ids only',async()=>{
+ for(const type of ['anonymous','GuildSync user','voice-mute','discord-bot']){
+  const handlers={},saved=[];const socket={guildSyncAuthenticated:type!=='anonymous',guildSyncAuthType:type,on:(n,f)=>handlers[n]=f};
+  registerSystemLogSocket(socket,{store:{appendBatch:async(service,events)=>{saved.push(service);return events.map(e=>e.id);}},settings:{enabled:true,batchSize:100},now:()=>1000});
+  const event=entry();let result;
+  await handlers['guildsync:submit-system-logs']({entries:[event]},r=>result=r);
+  assert.equal(result.ok,type==='discord-bot');if(type==='discord-bot'){assert.deepEqual(result.ids,[event.id]);assert.deepEqual(saved,['discord-bot']);}
+ }
+});
+
+test('failed database write, malformed event and concurrent floods never receive success acknowledgement',async()=>{
+ const handlers={};let writes=0;
+ const socket={guildSyncAuthenticated:true,guildSyncAuthType:'discord-bot',on:(n,f)=>handlers[n]=f};
+ registerSystemLogSocket(socket,{store:{appendBatch:async()=>{writes++;throw Error('db password=private');}},settings:{enabled:true,batchSize:2},now:()=>1000});
+ const submit=async payload=>{let result;await handlers['guildsync:submit-system-logs'](payload,r=>result=r);return result;};
+ assert.equal((await submit({entries:[entry()]})).ok,false);
+ assert.equal((await submit({entries:Array.from({length:501},entry)})).ok,false);
+ assert.equal((await submit({entries:[{...entry(),id:'bad'}]})).ok,false);
+ assert.equal(writes,1);
+ assert.ok(!JSON.stringify(await submit({entries:[entry()]})).includes('private'));
+});
+
+test('an acknowledgement callback failure cannot reject the logging socket handler',async()=>{
+ const handlers={},socket={guildSyncAuthenticated:true,guildSyncAuthType:'discord-bot',on:(name,fn)=>handlers[name]=fn};
+ registerSystemLogSocket(socket,{store:{appendBatch:async(_s,entries)=>entries.map(e=>e.id)},settings:{enabled:true}});
+ await assert.doesNotReject(handlers['guildsync:submit-system-logs']({entries:[entry()]},()=>{throw Error('connection closed');}));
+});

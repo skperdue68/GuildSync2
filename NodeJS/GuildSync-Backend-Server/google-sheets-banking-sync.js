@@ -5,15 +5,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resetRequests, drawDateRequest } from './raffle-sheet-layout.js';
 import { formatBonusLabel } from './bonus-format.js';
+import {redact,systemLogSettings} from './system-log-core.js';
+import {appendProtectedLogLine} from './system-log-file.js';
+import {getSystemLogger} from './system-log.js';
 
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const backendRoot = path.dirname(fileURLToPath(import.meta.url));
 export async function exportLog(message) {
-  const line = `${new Date().toISOString()} [GUILDSYNC-GOOGLE-SHEETS] ${message}`;
+  const line = `${new Date().toISOString()} [GUILDSYNC-GOOGLE-SHEETS] ${String(redact(message))}`;
   console.log(line);
   const filename = path.resolve(backendRoot, process.env.GUILDSYNC_GOOGLE_SHEETS_LOG_FILE || 'logs/google-sheets.log');
-  await fs.mkdir(path.dirname(filename), { recursive: true });
-  await fs.appendFile(filename, line + '\n');
+  // Preserve the awaitable API without awaiting disk I/O in a Sheets operation.
+  void appendProtectedLogLine(filename,line,systemLogSettings(process.env,backendRoot))
+    .then(ok=>{if(!ok)getSystemLogger().recordFailure();}).catch(()=>getSystemLogger().recordFailure());
 }
 const sheetRange = (tab, cells) => `'${tab.replace(/'/g, "''")}'!${cells}`;
 

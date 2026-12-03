@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHealthRegistry,systemHealthSettings,HEALTH_STATES} from './system-health-core.js';
+const identity={service:'backend',instanceId:'backend-one',hostname:'host',version:'2.2.1',startedAt:'2026-12-02T00:00:00.000Z'};
+
+test('all requested states and defaults are supported',()=>{
+ assert.deepEqual([...HEALTH_STATES].sort(),['Operational','Degraded','Warning','Unreachable','Offline','Unknown','Disabled','Starting','Stopping'].sort());
+ const config=systemHealthSettings({});assert.equal(config.heartbeatMs,15000);assert.equal(config.staleMs,45000);assert.equal(config.unreachableMs,90000);assert.equal(config.dbCheckMs,30000);assert.equal(config.retentionDays,30);
+});
+
+test('idle checks are operational without inventing successful work; failure and real recovery retain evidence',async()=>{
+ let time=1000;const transitions=[];const registry=createHealthRegistry({identity,now:()=>time,onTransition:e=>transitions.push(e)});
+ registry.register('banking-sync',{kind:'event'});
+ await registry.run('banking-sync',async()=>0,{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastSuccessfulOperation,null);assert.equal(row.performing,false);
+ time+=100;await assert.rejects(registry.run('banking-sync',async()=>{throw Error('password=private');}));
+ row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.ok(!row.lastError.includes('private'));assert.equal(row.failedWorkCount,1);
+ time+=100;await registry.run('banking-sync',async()=>3,{workCount:n=>n});
+ row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.ok(row.lastSuccessfulOperation);assert.ok(row.lastFailedOperation);
+ registry.report('banking-sync',{enabled:false});time+=1000000;assert.equal(registry.snapshot().components[0].state,'Disabled');
+ assert.ok(transitions.some(t=>t.toState==='Degraded'));assert.ok(transitions.some(t=>t.fromState==='Degraded'&&t.toState==='Operational'));
+});
+
+test('fresh, stale, unreachable, disconnected and recovered remote instances remain separate',()=>{
+ let time=1000;const transitions=[];const registry=createHealthRegistry({identity,now:()=>time,onTransition:e=>transitions.push(e)});
+ const report=(instance,sequence)=>registry.acceptHeartbeat('discord-bot',{...identity,service:'discord-bot',instanceId:instance},[{component:'bot',state:'Operational',connected:true}],sequence);
+ assert.equal(report('bot-one',1),true);assert.equal(report('bot-two',1),true);
+ const initial=transitions.length;time+=15000;report('bot-one',2);assert.equal(transitions.length,initial);
+ time=50000;let rows=registry.snapshot().components;assert.equal(rows.find(r=>r.instanceId==='bot-two').state,'Warning');assert.equal(rows.find(r=>r.instanceId==='bot-one').state,'Operational');
+ time=92000;rows=registry.snapshot().components;assert.equal(rows.find(r=>r.instanceId==='bot-two').state,'Unreachable');
+ assert.equal(report('bot-one',1),false);assert.equal(report('bot-two',2),true);
+ registry.disconnect('discord-bot','bot-two');assert.equal(registry.snapshot().components.find(r=>r.instanceId==='bot-two').state,'Unreachable');
+ report('bot-two',3);assert.equal(registry.snapshot().components.find(r=>r.instanceId==='bot-two').state,'Operational');
+});
+
+test('stuck work is degraded even while a process keeps heartbeating; disabled work is not overdue',()=>{
+ let time=1000;const registry=createHealthRegistry({identity,now:()=>time});
+ registry.register('archive',{maxRunMs:1000});registry.report('archive',{performing:true,operationStartedAt:time,state:'Operational'});
+ registry.register('optional',{enabled:false,expectedIntervalMs:1000});
+ time=5000;const rows=registry.snapshot().components;assert.equal(rows[0].state,'Degraded');assert.equal(rows[1].state,'Disabled');
+});
+
+test('component registry is bounded and transitions cannot throw into business processing',async()=>{
+ const registry=createHealthRegistry({identity,maxComponents:2,onTransition:()=>{throw Error('history offline');}});
+ registry.register('one');registry.register('two');assert.equal(registry.register('three'),false);
+ assert.equal(registry.snapshot().components.length,2);assert.equal(await registry.run('one',async()=>42),42);
+});
+
+ test('idle checks retain unresolved delivery failures until real work succeeds',async()=>{
+ const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
+ await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
+ assert.equal(registry.snapshot().components[0].state,'Degraded');
+ await registry.run('delivery',async()=>1);assert.equal(registry.snapshot().components[0].state,'Operational');
+ });
+ test('capacity rejection is atomic and old remote instances release bounded capacity',()=>{
+ let time=1000;const registry=createHealthRegistry({identity,maxComponents:2,now:()=>time});registry.register('local');
+ const source={...identity,instanceId:'remote'};
+ assert.equal(registry.acceptHeartbeat('discord-bot',source,[{component:'one',state:'Operational'},{component:'two',state:'Operational'}],1),false);
+ assert.equal(registry.snapshot().components.length,1);
+ assert.equal(registry.acceptHeartbeat('discord-bot',source,[{component:'one',state:'Operational'}],1),true);
+ registry.disconnect('discord-bot','remote');time+=86400001;registry.snapshot();
+ assert.equal(registry.acceptHeartbeat('discord-bot',{...source,instanceId:'replacement'},[{component:'one',state:'Operational'}],1),true);
+ });

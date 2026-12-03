@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {biweeklySalesEndAtOrAfter, easternParts, shiftRaffleSalesEnd} from './raffle-schedule.js';
 import {boundEsoGuildId} from './community-statistics.js';
 import {cleanItemName} from './trader-item-name.js';
@@ -896,7 +897,7 @@ export function startFundraisingScheduler(db, {
   let stopped = false;
   let busy = false;
   let timer, initial;
-  const tick = async () => {
+  const tickOperation = async () => {
     if (stopped) return [];
     const settings = fundraisingSettings(env);
     if (!settings.enabled) return [];
@@ -914,19 +915,21 @@ export function startFundraisingScheduler(db, {
         refreshed.push(source);
         await onSynced({ source });
       } catch (error) {
-        await log(`Guild fundraising ${source} scheduled refresh failed: ${error.message}`);
+        healthFailure('fundraising',error);await log(`Guild fundraising ${source} scheduled refresh failed: ${error.message}`);
       } finally {
         busy = false;
       }
     }
     return refreshed;
   };
-  const startup = () => syncFundraising(db, { fetchImpl, settings: fundraisingSettings(env), log })
+  const tick = () => withHealth('fundraising',tickOperation,{check:true,workCount:result=>result?.length||0});
+  const startup = () => withHealth('fundraising',()=>syncFundraising(db, { fetchImpl, settings: fundraisingSettings(env), log }))
     .then(async result => {
       await onSynced({ source: 'startup' });
       return result;
     })
-    .catch(error => log(`Guild fundraising startup read failed: ${error.message}`));
+    .catch(error => {healthFailure('fundraising',error);return log(`Guild fundraising startup read failed: ${error.message}`);});
+
   if (schedule) {
     timer = setInterval(() => { void tick(); }, tickMs);
     timer.unref?.();

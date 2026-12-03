@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {ChannelType,Events,PermissionFlagsBits} from 'discord.js';
 import {renderOnboardingMessage} from './member-onboarding-config.js';
 
@@ -208,7 +209,8 @@ export function createOnboardingWorker({client,socket,guildId,config,log=console
   catch(error){log('Onboarding member observation failed: '+error.message);}
   void tick();
  }
- async function tick() {
+ const tick=()=>withHealth('onboarding',()=>tickOperation(),{check:true,workCount:()=>0});
+ async function tickOperation() {
   if(running || stopped || !client.isReady() || !socket.connected)return;
   running=true;
   try {
@@ -226,7 +228,7 @@ export function createOnboardingWorker({client,socket,guildId,config,log=console
     const job=await send('claim');if(!job)break;
     await processOnboardingDelivery({client,socket,guildId,config:job.config || config,log,now},job);
    }
-  }catch(error){log('Onboarding worker failed: '+error.message);}finally{running=false;for(const resolve of drain.splice(0))resolve();}
+  }catch(error){healthFailure('onboarding',error);log('Onboarding worker failed: '+error.message);}finally{running=false;for(const resolve of drain.splice(0))resolve();}
  }
  const disconnected=()=>{configuredId=null;snapshotDone=false;};
  const joined=member=>void observeMember(member),left=member=>void observeMember(member,false);

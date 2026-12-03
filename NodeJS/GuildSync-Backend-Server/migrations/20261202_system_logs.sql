@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS guildsync_system_logs (
+ row_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ event_id CHAR(36) NOT NULL,
+ occurred_at DATETIME(3) NOT NULL,
+ received_at DATETIME(3) NOT NULL,
+ severity VARCHAR(8) NOT NULL,
+ message TEXT NOT NULL,
+ service VARCHAR(32) NOT NULL,
+ instance_id VARCHAR(128) NOT NULL,
+ hostname VARCHAR(255) NOT NULL,
+ metadata_json MEDIUMTEXT NULL,
+ error_stack TEXT NULL,
+ correlation_id VARCHAR(128) NULL,
+ application_version VARCHAR(64) NULL,
+ format_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+ UNIQUE KEY uq_system_logs_event (service, instance_id, event_id),
+ INDEX idx_system_logs_time (received_at, row_id),
+ INDEX idx_system_logs_occurred (occurred_at, row_id),
+ INDEX idx_system_logs_service_time (service, received_at, row_id),
+ INDEX idx_system_logs_severity_time (severity, received_at, row_id),
+ INDEX idx_system_logs_service_severity_time (service, severity, received_at, row_id),
+ INDEX idx_system_logs_correlation (correlation_id)
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

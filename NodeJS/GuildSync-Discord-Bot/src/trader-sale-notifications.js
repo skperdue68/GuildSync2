@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -248,7 +249,7 @@ export function startTraderSaleNotifications(client, socket, log = console.log, 
       }
 
       try {
-        await user.send(message);
+        await withHealth('trader-notifications',()=>user.send(message));
       } finally {
         for (const temp of tempImages.splice(0)) await temp.remove();
       }

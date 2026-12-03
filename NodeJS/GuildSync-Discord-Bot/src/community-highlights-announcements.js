@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import { createHash } from 'node:crypto';
 import { PermissionFlagsBits } from 'discord.js';
 import { requestCommunityHighlights, buildHighlightCards } from './community-highlights.js';
@@ -159,10 +160,10 @@ export function startCommunityHighlightsAnnouncements(client, socket, log = cons
     for (let index = pending ?? sent; index < prepared.messages.length; index++) {
       state.setSchedule(schedule.id, inFlight({ sent: index, pending: index, pendingAt: Date.now() }));
       await state.save();
-      await channel.send({
+      await withHealth('community-highlights',()=>channel.send({
         ...prepared.messages[index], allowedMentions: { parse: [] },
         nonce: highlightMessageNonce(schedule, occurrence, index), enforceNonce: true
-      });
+      }));
       state.setSchedule(schedule.id, inFlight({ sent: index + 1, pending: null, pendingAt: null }));
       await state.save();
     }
@@ -173,7 +174,7 @@ export function startCommunityHighlightsAnnouncements(client, socket, log = cons
     return 'posted';
   };
 
-  const tick = async () => {
+  const tickOperation = async () => {
     if (stopped || running || !client.isReady() || !socket.connected) return;
     running = true;
     try {
@@ -202,17 +203,18 @@ export function startCommunityHighlightsAnnouncements(client, socket, log = cons
         } catch (error) {
           const hasPending = Number.isInteger(state.schedule(schedule.id)?.pending);
           retryAt.set(schedule.id, Date.now() + (hasPending ? Math.min(failureRetryMs, PENDING_RETRY_MS) : failureRetryMs));
-          log(`Community highlights schedule ${schedule.id} failed: ${error.message}`);
+          healthFailure('community-highlights',error,{retry:true});log(`Community highlights schedule ${schedule.id} failed: ${error.message}`);
         }
       }
       if (changed) await state.save();
     } catch (error) {
-      log(`Community highlights scheduling failed: ${error.message}`);
+      healthFailure('community-highlights',error);log(`Community highlights scheduling failed: ${error.message}`);
     } finally {
       running = false;
     }
   };
 
+  const tick=()=>withHealth('community-highlights',tickOperation,{check:true,workCount:()=>0});
   const timer = setInterval(() => void tick(), checkIntervalMs);
   timer.unref();
   socket.on('connect', tick);

@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,7 @@ export function startArchiveAnnouncements(client, socket, log, env = process.env
   const statePath = path.resolve(fileURLToPath(new URL('../', import.meta.url)),
     env.GUILDSYNC_RAFFLE_ARCHIVE_STATE_FILE || 'data/raffle-archive-announcements.json');
   let running = false,stopped=false;const drain=[];
-  const tick = async () => {
+  const tickOperation = async () => {
     if (stopped || running || !client.isReady() || !socket.connected) return;
     running = true;
     try {
@@ -66,11 +67,12 @@ export function startArchiveAnnouncements(client, socket, log, env = process.env
           await fs.writeFile(statePath + '.tmp', JSON.stringify(value), 'utf8');
           await fs.rename(statePath + '.tmp', statePath);
         },
-        send: (channel, content, delivery) => sendRaffleAnnouncement(client, channel, env.DISCORD_GUILD_ID, null, delivery)
+        send: (channel, content, delivery) => sendRaffleAnnouncement(client, channel, env.DISCORD_GUILD_ID, null, {...delivery,healthComponent:'archive-announcements'})
       });
-    } catch (error) { log('Archive announcement failed: ' + error.message); }
+    } catch (error) { healthFailure('archive-announcements',error);log('Archive announcement failed: ' + error.message); }
     finally { running = false;for(const resolve of drain.splice(0))resolve(); }
   };
+  const tick=()=>withHealth('archive-announcements',tickOperation,{check:true,workCount:()=>0});
   const timer = setInterval(tick, 60000); timer.unref();
   socket.on('connect', tick); void tick();
   return async () => { stopped=true;clearInterval(timer); socket.off('connect', tick);if(running)await new Promise(resolve=>drain.push(resolve)); };

@@ -1,0 +1,39 @@
+# System health monitoring
+
+The backend and Discord bot report cross-platform health independently of centralized log collection. Stored timestamps are UTC; administration clients should format them in the administrator's local timezone.
+
+## Status and evidence
+
+The registry supports Operational, Degraded, Warning, Unreachable, Offline, Unknown, Disabled, Starting and Stopping. Connectivity, activity, last check, last successful operation, last failure and functional evidence are separate fields. Idle checks are healthy without inventing successful delivery. Idle polling preserves unresolved work failures. Event-driven components begin Unknown; processes and scheduled workers begin Starting. Disabled means intentionally disabled by the existing feature configuration. Unreachable does not prove a process has stopped.
+
+The catalog covers the backend, application database, HTTP listeners, bot/gateway/socket, authenticated desktop connections, roster/banking/chat/trader ingestion, guild applications, Discord sync, trader notifications, receipt leases, Sheets exports/moves/rollover, fundraising, sheet-change notifications, membership DMs, onboarding, voice cleanup, raffle/archive announcements and community highlights. Existing operation wrappers observe actual work without changing send pacing. Backend trader dispatch and bot Discord delivery have separate evidence.
+
+Desktop rows prove authenticated connection liveness through existing Engine.IO heartbeats, not native worker health. Missing hostnames, unknown queue sizes and restart counts are not invented. Failure/retry counters are process-lifetime observations. Instances have separate identities.
+
+## Interfaces and security
+
+Socket events guildsync:request-system-health and guildsync:request-system-health-history require an authenticated, unswitched human administrator and fresh administrator validation. History accepts service/component/instanceId/cursor/limit filters, maximum 100 rows. The snapshot remains in memory during database outages, but detailed reads fail closed if current authorization cannot be verified. There is no authentication bypass or cached-role fallback. No administration dashboard is included in this stage.
+
+The bot uses its existing authenticated Socket.IO connection for guildsync:report-system-health and guildsync:submit-health-events. Identity, sequence, payload sizes, heartbeat frequency and pending requests are bounded. An old connection cannot disconnect its replacement.
+
+GET /health/live exposes only a liveness boolean; GET /health/ready exposes cached readiness and returns 503 when not ready. Neither exposes private diagnostics or queries the database per request. A completely offline backend cannot report its own status through its own web interface. External monitoring can be added separately.
+
+## Persistence and resource limits
+
+The additive, idempotent migrations/20261202_system_health.sql is also initialized automatically. guildsync_service_health stores latest observations; guildsync_health_history stores unique producer/event transitions. Older replay cannot overwrite a newer sequence from the same collector. Previous collector snapshots are historical, not current proof after a restart.
+
+Heartbeats default to 15 seconds, stale Warning at 45 seconds and Unreachable at 90 seconds. The real application-pool SELECT 1 runs every 30 seconds with a 3-second deadline and non-overlapping execution. A hung acquisition cannot grow an unlimited pool queue. Persistence uses the separate bounded diagnostics pool. Changed snapshots write in batches of at most 100. State transitions enter centralized logs; routine heartbeats do not.
+
+Transition history reuses the logging subsystem's bounded asynchronous queue, redaction, stable event IDs, rotated fallback and safe replay, in a separate logs/health-fallback directory per service. SYSTEM_LOG memory/disk/rotation/timeout limits also apply to this queue. Queue failures never become business-operation failures. Health history exposes its own queue counters. Remote registry entries expire after 24 hours; capacity is 512 components/128 remote producers with atomic registration rejection. Durable history retention defaults to 30 days/500,000 transitions with cleanup each minute.
+
+Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTEM_HEALTH_STALE_SECONDS, SYSTEM_HEALTH_UNREACHABLE_SECONDS, SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS, SYSTEM_HEALTH_DB_TIMEOUT_MS, SYSTEM_HEALTH_HISTORY_RETENTION_DAYS, SYSTEM_HEALTH_HISTORY_MAX_ROWS and SYSTEM_HEALTH_FALLBACK_DIR. Restart services after changing settings.
+
+## Extending and validating
+
+Use registry.register for additional components, report for connection/configuration evidence, run/withHealth around operations, and failure/success where workers already catch exceptions. Provide expectedIntervalMs and maxRunMs for scheduled/stuck checks; workCount zero means no work due. Never include credentials or full business payloads in metrics.
+
+Focused backend system-health*.test.js and bot src/system-health.test.js cover synthetic sockets, workers, outages, recovery and multiple instances. Run full suites before deployment. Live MariaDB and platform-specific operator checks remain deployment validation; tests never send real guild messages.
+
+## Stage verification (2026-12-02)
+
+Verified against master 705b73e: 1,041 backend tests, 296 bot tests, 118 frontend tests, go test ./..., server packaging regression, production web build and Wails 3 production build passed. SQL-backed tests use a SQLite dialect adapter; native MariaDB deployment has not been exercised. The requested independent review was unavailable because its service returned a usage limit; no independent approval is claimed.

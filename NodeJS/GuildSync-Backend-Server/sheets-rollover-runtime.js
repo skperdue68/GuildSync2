@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import { saveArchiveCells } from './raffle-archive-cells.js';
 import { formatArchiveMessage } from './raffle-archive-message.js';
 import { saveFormulaTemplates, loadFormulaTemplates, readResultFormulas, resultClearRequests, resultRequests } from './raffle-results.js';
@@ -167,7 +168,7 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
     await sheetsRequest(token, url + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
   }, { processRollover: false });
   if (!schedule) return { run, archive, clear, applyConfiguration, stop: () => {} };
-  const tick = () => {if(!config().enabled || !rolloverEnabled())return;return run().catch(error => exportLog('Rollover failed; export/reset paused: ' + error.message).catch(console.error));};
+  const tick = () => {if(!config().enabled || !rolloverEnabled())return;return withHealth('raffle-processing',run,{check:true,workCount:()=>0}).catch(error => exportLog('Rollover failed; export/reset paused: ' + error.message).catch(console.error));};
   const timer = setInterval(tick, 60000); timer.unref();
   tick();
   return { run, archive, clear, applyConfiguration, stop: () => clearInterval(timer) };
