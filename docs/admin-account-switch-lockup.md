@@ -17,3 +17,11 @@ Integration tests use real controllers and production main.js switch/wiring func
 Independent review identified the reconnect visibility race; it was reproduced RED and fixed GREEN. Full frontend/backend regressions, Go tests and web/Wails 3 builds are run before push.
 
 Final checks: 1,166 backend tests, 122 frontend tests, go test ./..., production web build and Wails 3 production build passed. Independent review completed and its reconnect finding was fixed RED-to-GREEN. Master remained 115c1ba2 before push.
+
+## Follow-up: Raffle Bonus Tickets remains on Loading
+
+After the general switch fix, the bonus section still depended on incidental banking activity. It had moved to Admin, but its render-triggered request and in-place DOM update still checked the old Reports tab (`settings`). The normal uploader account could receive settings through background banking work; switched accounts pause that native ingestion path.
+
+The Admin destination now makes one explicit banking/settings read once its connection is usable and updates its own bonus card. A failed read shows an escaped error and Retry instead of an endless loading placeholder. Account switches clear that error; stale banking successes/failures/finalizers cannot update the new identity's state. This changes loading, not permissions: approved accounts can inspect bonus rules, while Admin remains required to save.
+
+Tests reproduce missing request, missing Admin DOM update, failure state, stale completion and Retry behavior for both clients. A headless browser fixture confirmed failure then Retry to the actual read-only Viewer form, with the accordion remaining open. No production account or native SavedVariables were used.

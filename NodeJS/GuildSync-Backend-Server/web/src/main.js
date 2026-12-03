@@ -305,6 +305,7 @@ const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
 let raffleBonusRaffles = [];
 let selectedBonusRaffle = '';
 let raffleBonusSettingsRequested = false;
+let raffleBonusSettingsError = '';
 let bankingActiveSection = 'biweekly';
 let bankingLastRefreshValue = null;
 let bankingDataLoading = false;
@@ -1205,9 +1206,9 @@ function renderGuildSyncTabLayout(options = {}) {
   }
 
   if ((activeGuildSyncTab === 'more' && bankingEntries.length === 0 ||
-    activeGuildSyncTab === 'settings' && !raffleBonusSettings && !raffleBonusSettingsRequested) &&
-    socket?.connected && !bankingDataLoading) {
-    raffleBonusSettingsRequested = true;
+    activeGuildSyncTab === 'admin' && !raffleBonusSettings && !raffleBonusSettingsRequested) &&
+    !userSwitchTransition && socket?.connected && !bankingDataLoading) {
+    if (activeGuildSyncTab === 'admin') raffleBonusSettingsRequested = true;
     refreshBankingDataFromBackend({ silent: true });
   }
 
@@ -2316,6 +2317,11 @@ function wireReportPanels() {
 }
 
 function wireRaffleBonusSettings(root = document) {
+  root.querySelector('#retryRaffleBonusSettings')?.addEventListener('click', () => {
+    if (bankingDataLoading) return;
+    raffleBonusSettingsError = '';raffleBonusSettingsRequested = false;
+    renderGuildSyncTabLayout();
+  });
   root.querySelector('#cancelBonusDefaults')?.addEventListener('click',()=>{bonusResetToDefaults=false;renderGuildSyncTabLayout();});
   root.querySelector('#resetBonusDefaults')?.addEventListener('click',()=>{bonusResetToDefaults=true;renderGuildSyncTabLayout();});
   root.querySelector('#raffleBonusSettingsForm')?.addEventListener('submit', saveRaffleBonusSettings);
@@ -2332,7 +2338,7 @@ function wireRaffleBonusSettings(root = document) {
 }
 
 function renderRaffleBonusSettings() {
-  if (!raffleBonusSettings) return '<article class="report-option-card raffle-bonus-card"><div class="report-option-copy"><h3><button type="button" class="report-section-toggle" data-report-toggle="bonus" aria-expanded="false" aria-controls="raffleBonusContent">Raffle Bonus Tickets <span aria-hidden="true">▾</span></button></h3><div id="raffleBonusContent" class="report-section-content" inert><div class="report-section-inner"><p>Loading raffle bonus settings...</p></div></div></div></article>';
+  if (!raffleBonusSettings) return `<article class="report-option-card raffle-bonus-card"><div class="report-option-copy"><h3><button type="button" class="report-section-toggle" data-report-toggle="bonus" aria-expanded="false" aria-controls="raffleBonusContent">Raffle Bonus Tickets <span aria-hidden="true">▾</span></button></h3><div id="raffleBonusContent" class="report-section-content" inert><div class="report-section-inner"><p role="status">${raffleBonusSettingsError ? `Could not load raffle bonus settings: ${escapeHtml(raffleBonusSettingsError)}` : 'Loading raffle bonus settings...'}</p>${raffleBonusSettingsError ? '<button id="retryRaffleBonusSettings" class="refresh-discord-button" type="button">Retry</button>' : ''}</div></div></div></article>`;
   const draft = !bonusResetToDefaults && raffleBonusDraft?.raffle === selectedBonusRaffle ? raffleBonusDraft.values : null;
   const selected = raffleBonusRaffles.find((raffle) => `${raffle.type}:${raffle.salesEnd}` === selectedBonusRaffle);
   const selectedRules = bonusResetToDefaults && selected?.inheritedSettings ? selected.inheritedSettings : selected;
@@ -8432,7 +8438,7 @@ function updateDiscordDataView() {
 
 function applyBankingBonusData(payload) {
   const selected = raffleBonusRaffles.find(raffle => `${raffle.type}:${raffle.salesEnd}` === selectedBonusRaffle);
-  if (payload.bonusSettings) raffleBonusSettings = payload.bonusSettings;
+  if (payload.bonusSettings) { raffleBonusSettings = payload.bonusSettings; raffleBonusSettingsError = ''; }
   if (Array.isArray(payload.bonusRaffles)) {
     const choices = [...payload.bonusRaffles];
     // Keep the open editor tied to its raffle even if its last purchase disappears.
@@ -8442,7 +8448,7 @@ function applyBankingBonusData(payload) {
 }
 
 function updateBonusSettingsView() {
-  if (activeGuildSyncTab !== 'settings' || !raffleBonusSettings) return;
+  if (activeGuildSyncTab !== 'admin') return;
   const card = document.querySelector('.raffle-bonus-card');
   if (!card) return;
   const restoreScroll = captureGuildSyncScrollPosition(card.parentElement);
@@ -8513,6 +8519,7 @@ async function handleBankingDataUpdated(payload = {}) {
 }
 
 async function refreshBankingDataFromBackend(options = {}) {
+  const generation = sessionGeneration;
   const silent = Boolean(options.silent);
   const background = Boolean(options.background);
 
@@ -8525,6 +8532,7 @@ async function refreshBankingDataFromBackend(options = {}) {
     return;
   }
 
+  if (!raffleBonusSettings) raffleBonusSettingsError = '';
   if (!background) {
     bankingDataLoading = true;
     updateBankingDataView();
@@ -8532,6 +8540,7 @@ async function refreshBankingDataFromBackend(options = {}) {
 
   try {
     const response = await emitSocketWithAck('guildsync:request-banking-data', {}, 30000);
+    if (generation !== sessionGeneration || !isAuthenticatedSession()) return;
 
     if (!response?.ok) {
       throw new Error(response?.message || 'Unable to retrieve banking data.');
@@ -8547,12 +8556,15 @@ async function refreshBankingDataFromBackend(options = {}) {
       });
     }
   } catch (error) {
+    if (generation !== sessionGeneration) return;
+    if (!raffleBonusSettings) raffleBonusSettingsError = formatError(error);
     if (!silent) {
       addSystemMessage('banking-data-error', formatError(error), {
         ttlMs: TRANSIENT_MESSAGE_TTL_MS
       });
     }
   } finally {
+    if (generation !== sessionGeneration) return;
     if (!background) {
       bankingDataLoading = Boolean(options.deferPendingRefresh);
     }
@@ -10218,6 +10230,7 @@ function applyUserSwitchProfile(user) {
   guildSyncConfirmResolve = null;
   bankingEntries = [];
   raffleBonusSettings = null;
+  raffleBonusSettingsError = '';
   raffleBonusDraft = null;
   bonusResetToDefaults = false;
   raffleBonusRaffles = [];
