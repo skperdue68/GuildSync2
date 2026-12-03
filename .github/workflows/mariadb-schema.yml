@@ -5,6 +5,7 @@ on:
     paths:
       - 'NodeJS/GuildSync-Backend-Server/migrations/**'
       - 'NodeJS/GuildSync-Backend-Server/system-log-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/system-log-query.js'
       - 'NodeJS/GuildSync-Backend-Server/system-health-store.js'
       - 'NodeJS/GuildSync-Backend-Server/mariadb-schema-check.mjs'
       - 'NodeJS/GuildSync-Backend-Server/package.json'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'NodeJS/GuildSync-Backend-Server/migrations/**'
       - 'NodeJS/GuildSync-Backend-Server/system-log-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/system-log-query.js'
       - 'NodeJS/GuildSync-Backend-Server/system-health-store.js'
       - 'NodeJS/GuildSync-Backend-Server/mariadb-schema-check.mjs'
       - 'NodeJS/GuildSync-Backend-Server/package.json'
