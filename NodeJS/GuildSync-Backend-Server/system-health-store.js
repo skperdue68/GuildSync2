@@ -54,9 +54,10 @@ export function createSystemHealthStore({pool,settings}){
    await pool.execute('DELETE FROM guildsync_service_health WHERE observed_at < UTC_TIMESTAMP(3) - INTERVAL ? DAY',[settings.retentionDays]);
    await pool.execute('DELETE FROM guildsync_health_history WHERE row_id <= (SELECT row_id FROM (SELECT row_id FROM guildsync_health_history ORDER BY row_id DESC LIMIT ?, 1) AS health_overflow)',[settings.maxHistoryRows]);
   }),
-  history:async({service,component,instanceId,cursor=0,limit=100}={})=>guarded(async()=>{
+  history:async({service,component,instanceId,fromState,toState,since,cursor=0,limit=100}={})=>guarded(async()=>{
    await ensure();const where=[],args=[];
-   for(const [name,value] of [['service',service],['component',component],['instance_id',instanceId]])if(value){where.push(name+' = ?');args.push(String(value).slice(0,128));}
+   for(const [name,value] of [['service',service],['component',component],['instance_id',instanceId],['from_state',fromState],['to_state',toState]])if(value){where.push(name+' = ?');args.push(String(value).slice(0,128));}
+   if(since){const time=new Date(since);if(!Number.isFinite(time.getTime()))throw Error('Invalid history start time.');where.push('received_at >= ?');args.push(sqlDate(time));}
    if(Number.isSafeInteger(Number(cursor))&&Number(cursor)>0){where.push('row_id < ?');args.push(Number(cursor));}
    args.push(Math.max(1,Math.min(100,Math.floor(Number(limit))||100)));
    const [rows]=await pool.execute(`SELECT row_id,event_id,service,instance_id,component,from_state,to_state,observed_at,received_at,snapshot_json FROM guildsync_health_history ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY row_id DESC LIMIT ?`,args);

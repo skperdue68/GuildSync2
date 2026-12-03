@@ -1,6 +1,6 @@
 # Centralized logging: backend and Discord bot
 
-This stage adds logging infrastructure to `feature/system-health-and-logging`. The System Health dashboard, administrator log viewer, and desktop/browser log collection remain later stages of the approved overall design.
+This stage adds logging infrastructure to `feature/system-health-and-logging`, plus the authenticated administrator APIs for the log viewer. The dashboard UI and desktop/browser log collection remain later stages of the approved overall design.
 
 ## Behavior
 
@@ -10,7 +10,7 @@ Messages, Error stacks/causes, multiline text and structured metadata are retain
 
 Every stored event carries a UUID, UTC occurrence timestamp, server UTC receipt timestamp, severity, service, process instance ID, hostname, message, and optional metadata/error stack/correlation ID/packaged version. Services are `backend` and `discord-bot`. The receiver binds bot submissions to the bot service regardless of the source name in the payload. Instance IDs and original event IDs remain stable during retry/replay, including after restarting from fallback files.
 
-`formatSystemLogTimestamp(timestamp, locale, timeZone)` is provided/tested for local-time rendering. Omit timeZone to use the administrator browser's local zone when the later viewer is implemented. This stage does not yet display central logs in the Admin interface.
+`formatSystemLogTimestamp(timestamp, locale, timeZone)` is provided/tested for local-time rendering. Omit timeZone to use the administrator browser's local zone.
 
 ## Storage and delivery
 
@@ -21,6 +21,25 @@ Central writes use a dedicated two-connection MariaDB pool with a two-request wa
 The bot uses its existing authenticated Socket.IO connection and `guildsync:submit-system-logs`. Anonymous clients, ordinary human sessions and voice-only clients cannot submit to this stage's endpoint. There is no log-reading socket or public log broadcast. Batches are acknowledged only after persistence and retention work; failure or timeout leaves them eligible for retry. One upload runs per socket; shared bot ingestion has a 1,000-event/minute budget. The wire ceiling is 500 events / 128 KiB; the sender splits larger configured batches by byte size and uses one overall deadline.
 
 Retention uses the backend receive time, not a potentially wrong producer clock. Expired rows and rows beyond the configured cap are removed after successful batches and on a minute cleanup timer. Pruning or storage errors produce a failed attempt rather than stopping guild operations. Until a failed cleanup can recover, an interrupted batch may temporarily leave rows above the cap; retry is idempotent.
+
+## Administrator API
+
+System-wide diagnostics require the deployment-level `GUILDSYNC_SYSTEM_ADMIN_IDS` allowlist (comma-separated Discord user IDs). Each listed ID must also be an allowed GuildSync account whose current role and role preview are admin; an empty or unset list denies everyone. This is deliberately separate from guild administration, and it is re-read on every request and event, so a stale token, a switched account, or a demoted role cannot retain access. Bots and voice-only sockets are rejected.
+
+HTTP (Bearer session; `401` without a valid session, `403` without system-administrator access; responses are `no-store`):
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/guildsync/system-logs` | Page of entries; `services`, `severities`, `instanceId`, `hostname`, `version`, `correlationId`, `search`, `phrase`, `from`, `to`, `period` (`1h`/`24h`/`7d`/`30d`), `sort` (`asc`/`desc`), `page`, `limit` |
+| `GET /api/guildsync/system-logs/:rowId` | One entry |
+| `GET /api/guildsync/system-logs/statistics` | Totals grouped by severity and service |
+| `GET /api/guildsync/system-logs/series` | Counts by `bucket` (`minute`/`hour`/`day`), severity and service |
+| `GET /api/guildsync/system-log-filters` | Available services, severities, hostnames, versions and instances |
+| `GET /api/guildsync/system-logs/export` | Redacted CSV attachment of the same filtered query, capped by `SYSTEM_LOG_EXPORT_MAX_ROWS` |
+
+Socket.IO events use the existing authenticated socket and the same permission: `guildsync:request-system-logs`, `guildsync:request-system-log`, `guildsync:request-system-log-statistics`, `guildsync:request-system-log-series`, `guildsync:request-system-log-filters`, `guildsync:request-system-log-export`, plus `guildsync:subscribe-system-logs` / `guildsync:unsubscribe-system-logs`. A subscription applies the same filters to newly persisted entries and re-verifies authorization while it streams; demotion or logout revokes it with `guildsync:system-logs-subscription-revoked`.
+
+Filter values are validated against known services/severities and clamped: at most 16 services or severities, 8 search words, 200 rows per page, 250 pages / 50,000 row offset, a 366-day range and 2,000 series buckets. Search, phrase, correlation and time filters are parameterized `LIKE`/`=` predicates; only validated integers and fixed formats are interpolated. Exports re-apply redaction and prefix spreadsheet formula characters, and are clipped rather than downloading the whole table.
 
 ## Configuration
 
@@ -44,6 +63,8 @@ Set these in each service's `.env`; all changes require a restart. Backend and b
 | SYSTEM_LOG_QUEUE_BYTES | 4194304 | In-memory byte ceiling, 32 KiB–16 MiB. Either queue limit can drop an event. |
 | SYSTEM_LOG_WRITE_TIMEOUT_MS | 3000 | Sink/transport deadline, 50–10,000 ms. |
 | SYSTEM_LOG_SHUTDOWN_TIMEOUT_MS | 5000 | Overall graceful flush deadline, 100–15,000 ms. |
+| SYSTEM_LOG_EXPORT_MAX_ROWS | 10000 | Maximum rows in one HTTP export, 1–50,000. |
+| GUILDSYNC_SYSTEM_ADMIN_IDS | (empty) | Comma-separated Discord user IDs permitted to read system diagnostics; also requires an allowed admin account. Empty denies everyone. |
 
 Bad numbers fall back or clamp to the documented bounds; unknown levels use INFO. Logs have an 8 KiB message limit, bounded error/context serialization, and a maximum serialized event size of 32 KiB. Configuration limits restrict records independently of the existing larger SavedVariables socket upload allowance.
 

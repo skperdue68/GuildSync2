@@ -65,9 +65,14 @@ test('legacy saved enable switch initializes both raffle types', async () => {
   }
 });
 
-test('Save broadcasts recalculated raffle policies and entries to all attached clients', async () => {
+test('Save broadcasts recalculated raffle policies and entries to all attached clients', async (t) => {
+  // The saved policy is effective from the current second. Freeze the clock so a slow
+  // runner cannot advance past the entry timestamp and make the new policy inapplicable.
+  const realNow = Date.now, frozen = realNow();
+  Date.now = () => frozen;
+  t.after(() => { Date.now = realNow; });
   const db = database({ enabled: false, ...tiers });
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(frozen / 1000);
   for (const type of ['biweekly', 'monthly']) {
     db.versions.push({ raffle_type: type, effective_from: 1, enabled: 0, tiers_json: JSON.stringify(tiers[type]) });
     db.entries.push({ type, time: now, ticketAmount: 100, dataSource: 'GuildBank' });

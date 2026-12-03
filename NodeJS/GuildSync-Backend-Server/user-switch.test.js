@@ -91,7 +91,7 @@ test('target account revocation returns switched sessions without logging out th
  let changed;const notifications=[],removed=[];
  const switched={guildSyncRoleViewId:'actor-login',guildSyncUser:{discord_user_id:'2'},emit:event=>removed.push(['actor',event]),disconnect:()=>removed.push(['actor','disconnect'])};
  const realTarget={guildSyncRoleViewId:'target-login',guildSyncUser:{discord_user_id:'2'},emit:event=>removed.push(['target',event]),disconnect:()=>removed.push(['target','disconnect'])};
- vm.runInNewContext(source.slice(start,end),{createUserAdministration:(_db,options)=>{changed=options.onChange;return {};},loginDB:{},Log:()=>{},roleViews:{clearUser:()=>{}},userSwitches:{clearUser:async()=>['actor-login']},io:{sockets:{sockets:new Map([['actor',switched],['target',realTarget]])}},notifyUserSwitch:async client=>notifications.push(client),broadcastUserAdministrationCounts:async()=>{}});
+ vm.runInNewContext(source.slice(start,end),{createUserAdministration:(_db,options)=>{changed=options.onChange;return {};},loginDB:{},Log:()=>{},roleViews:{clearUser:()=>{}},userSwitches:{clearUser:async()=>['actor-login']},systemLogLive:{revoke:()=>{}},systemHealthLive:{revoke:()=>{}},io:{sockets:{sockets:new Map([['actor',switched],['target',realTarget]])}},notifyUserSwitch:async client=>notifications.push(client),broadcastUserAdministrationCounts:async()=>{}});
  await changed({discord_user_id:'2',removed:true,action:'revoke',actor_id:'3'});
  assert.deepEqual(notifications,[switched]);assert.deepEqual(removed,[['target','guildsync:account-removed'],['target','disconnect']]);
 });
