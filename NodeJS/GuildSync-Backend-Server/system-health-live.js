@@ -4,7 +4,7 @@ export const SYSTEM_HEALTH_UPDATE_NAME = 'guildsync:system-health-update';
 export const SYSTEM_HEALTH_REVOKED_NAME = 'guildsync:system-health-subscription-revoked';
 
 export function createSystemHealthLive({ now = Date.now, minIntervalMs = 2000, recheckMs = 30000, maxSubscribers = 200 } = {}) {
- const subscribers = new Map();
+ const subscribers = new Map(), watched = new WeakSet();
  let latest = null, timer = null, lastSent = 0;
  const reply = (socket, event, payload) => { try { socket.emit(event, payload); } catch {} };
  const drop = (socket, reason) => {
@@ -34,7 +34,9 @@ export function createSystemHealthLive({ now = Date.now, minIntervalMs = 2000, r
     .map(value => String(value).trim()).filter(Boolean).slice(0, 16);
    if (services.some(service => !/^[\w.-]{1,32}$/.test(service))) throw Error('Invalid service filter.');
    subscribers.set(socket, { services, authorize, lastCheck: now() });
-   if (typeof socket.once === 'function') {
+   // One cleanup per socket: replacing a subscription must not stack listeners.
+   if (typeof socket.once === 'function' && !watched.has(socket)) {
+    watched.add(socket);
     const remove = () => subscribers.delete(socket);
     socket.once('disconnect', remove);
     socket.once('guildsync:account-removed', remove);

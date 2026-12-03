@@ -139,6 +139,17 @@ test('health routes and every socket event run the administrator guard', async (
  assert.equal((await new Promise(resolve => deniedHandlers['guildsync:request-system-health-summary']({}, resolve))).ok, false);
 });
 
+test('replacing a live health subscription adds one socket cleanup listener', () => {
+ const live = createSystemHealthLive({ now: () => 1000 });
+ const names = [];
+ const socket = { emit() {}, once(name) { names.push(name); } };
+ for (let i = 0; i < 12; i++) live.subscribe(socket, {}, async () => {});
+ assert.deepEqual(names, ['disconnect', 'guildsync:account-removed']);
+ const replacement = { emit() {}, once(name) { names.push(name); } };
+ live.subscribe(replacement, {}, async () => {});
+ assert.deepEqual(names, ['disconnect', 'guildsync:account-removed', 'disconnect', 'guildsync:account-removed']);
+});
+
 test('live health updates filter services and revoke expired authorization', async () => {
  let clock = 1000;
  const live = createSystemHealthLive({ now: () => clock, minIntervalMs: 0, recheckMs: 1000 });
