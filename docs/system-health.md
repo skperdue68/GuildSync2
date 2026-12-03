@@ -33,3 +33,7 @@ Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTE
 Use registry.register for additional components, report for connection/configuration evidence, run/withHealth around operations, and failure/success where workers already catch exceptions. Provide expectedIntervalMs and maxRunMs for scheduled/stuck checks; workCount zero means no work due. Never include credentials or full business payloads in metrics.
 
 Focused backend system-health*.test.js and bot src/system-health.test.js cover synthetic sockets, workers, outages, recovery and multiple instances. Run full suites before deployment. Live MariaDB and platform-specific operator checks remain deployment validation; tests never send real guild messages.
+
+## Stage verification (2026-12-02)
+
+Verified against master 705b73e: 1,041 backend tests, 296 bot tests, 118 frontend tests, go test ./..., server packaging regression, production web build and Wails 3 production build passed. SQL-backed tests use a SQLite dialect adapter; native MariaDB deployment has not been exercised. The requested independent review was unavailable because its service returned a usage limit; no independent approval is claimed.
