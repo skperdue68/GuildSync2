@@ -1,4 +1,5 @@
 import { loadEsoAccountAliases } from './eso-account-identity.js';
+import { cleanItemName } from './trader-item-name.js';
 
 const TABLE = 'guildsync_trader_sales_subscriptions';
 const NOTICES = 'guildsync_trader_sale_notices';
@@ -181,7 +182,7 @@ export function saleForNotice(entry = {}) {
     world: String(entry.world ?? '').trim(),
     seller: String(entry.seller ?? '').trim(),
     buyer: String(entry.buyer ?? '').trim(),
-    itemName: String(entry.itemName ?? entry.item_name ?? '').trim(),
+    itemName: cleanItemName(entry.itemName ?? entry.item_name),
     quantity: Number(entry.quantity) || 0,
     price: Number(entry.price) || 0,
     unitPrice: Number(entry.unitPrice ?? entry.unit_price) || 0,

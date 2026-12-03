@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { bankingSource } from './banking-source.js';
+import { cleanItemName } from './trader-item-name.js';
 process.env.MARIADB_USER ||= 'test';
 process.env.MARIADB_PASSWORD ||= 'test';
 const { parseGuildSyncTraderSavedVarsLua } = await import('./guildsync-database-actions.js');
@@ -47,6 +48,7 @@ function loadTraderInsertContext({ aliases = {} } = {}) {
   };
 
   const context = vm.createContext({
+    cleanItemName,
     validateEsoGuildImport() {},
     safeRollback: async (target) => target.rollback(),
     bankingSource,
@@ -173,4 +175,17 @@ test('backfilled trader history resolves a renamed seller and buyer to current n
   assert.deepEqual(resolveLockDepth, [1, 1], 'name resolution happens under the identity lock');
   assert.deepEqual(insertLockDepth, [1], 'insert happens under the identity lock');
   assert.equal(lockState.max, 1);
+});
+
+test('an import strips ESO name codes before the sale is stored', async () => {
+  const { context, connection, calls } = loadTraderInsertContext();
+  const db = { getConnection: async () => connection };
+  await context.insertTraderEntries(db, {
+    uploadedBy: 'Tester',
+    source: 'GuildSyncTrader',
+    guildId: '761817',
+    guildName: 'Example Guild',
+    entries: [{ eventId: 900, guildId: '761817', guildName: 'Example Guild', seller: '@Seller', buyer: '@Buyer', itemName: 'Raw Ancestor Silk^ns', quantity: 10, price: 1000, tax: 70, time: 1780000000 }]
+  });
+  assert.equal(calls[0][10], 'Raw Ancestor Silk', 'stored name keeps no ^ns plural flag');
 });

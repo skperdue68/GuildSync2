@@ -283,3 +283,13 @@ test('empty cards explain what is missing',()=>{
  assert.ok(report.highlights.find(h=>h.id==='trader-member-buyers').emptyText.includes('No member-to-member trader sales'));
  assert.equal(report.highlights.find(h=>h.id==='discord-posts').emptyText,'No Discord posts recorded in the last 30 days.');
 });
+
+test('the hot cargo card strips ESO name codes before grouping and display',()=>{
+ const now=RAFFLE_END-3600;
+ const sale=item=>({seller:'Seller',buyer:'Buyer',item_name:item,quantity:1,net:500,event_timestamp:now});
+ // Nine sales recorded with the ^ns plural flag and one without: one item, plain name.
+ const traderSales=[...Array.from({length:9},()=>sale('Raw Ancestor Silk^ns')),sale('Raw Ancestor Silk')];
+ const report=buildCommunityStatistics({now,traderSales});
+ const card=report.highlights.find(h=>h.id==='trader-top-items');
+ assert.deepEqual(card.rows,[{name:'Raw Ancestor Silk',value:10}]);
+});

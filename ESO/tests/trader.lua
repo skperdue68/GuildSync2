@@ -152,4 +152,11 @@ equal(type(data.trades.guild_202_event_7), 'table', 'new guild sale uses its own
 equal(state.lastProcessedIdsByGuild['202'], 7, 'new guild checkpoint advances')
 equal(state.lastProcessedIdsByGuild['101'], nil, 'other guild checkpoint untouched')
 
+GetItemLinkName = function() return 'Raw Ancestor Silk^ns' end
+processors[#processors].callback(event(8))
+equal(data.trades.guild_202_event_8.itemName, 'Raw Ancestor Silk', 'the ^ns plural flag never reaches a stored name')
+GetItemLinkName = function() return 'Kresh Breeches of Stamina^ps' end
+processors[#processors].callback(event(9))
+equal(data.trades.guild_202_event_9.itemName, 'Kresh Breeches of Stamina', 'name codes are stripped, not only ^ns')
+
 print('GuildSyncTrader tests passed')
