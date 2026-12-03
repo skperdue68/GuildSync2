@@ -26,6 +26,8 @@ type App struct {
 	startupHandled      bool
 	oauth               *oauthRuntimeState
 	voice               *voiceRuntime
+	diagnostics         *desktopDiagnostics
+	diagnosticsOnce     sync.Once
 
 	fileWatcherMu        sync.Mutex
 	fileWatcherCancel    context.CancelFunc
@@ -51,6 +53,7 @@ func NewApp(appIcon []byte, trayIcon []byte) *App {
 
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.ctx = ctx
+	a.ensureDesktopDiagnostics()
 
 	// Register the native tray when the desktop provides a tray host.
 	a.startTray()
@@ -67,6 +70,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 }
 
 func (a *App) ServiceShutdown() error {
+	if a.diagnostics != nil {
+		a.diagnostics.close()
+	}
 	_ = a.SetVoiceHotkeyActive(false)
 	a.StopGuildSyncFileWatcher()
 	_ = a.SaveWindowState()

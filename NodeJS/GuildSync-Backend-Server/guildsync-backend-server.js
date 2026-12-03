@@ -39,6 +39,7 @@ import {createConfigurationService} from './admin-configuration.js';
 import {registerConfigurationSocket} from './admin-configuration-socket.js';
 import {createSystemDiagnosticsAdmin} from './system-diagnostics-admin.js';
 import {registerSystemDiagnosticsSocket} from './system-diagnostics-socket.js';
+import {createDesktopDiagnosticsIngest,registerDesktopDiagnosticsSocket} from './desktop-diagnostics.js';
 import { createDiscordOnboarding } from './discord-onboarding.js';
 import { registerDiscordOnboardingSocket } from './discord-onboarding-socket.js';
 import {createVoiceMuteStore} from './voice-mute-store.js';
@@ -192,6 +193,7 @@ let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
 let systemDiagnosticsAdmin;
+let desktopDiagnosticsIngest;
 let voiceIdentityService;
 systemHealthRuntime=createBackendSystemHealth({getPool:()=>applicationDB,onUpdate:snapshot=>systemHealthLive.publish(snapshot)});
 const systemHealthQuery=createSystemHealthQuery({snapshot:()=>systemHealthRuntime.registry.snapshot(),history:systemHealthRuntime.history,logQuery:systemLogQuery});
@@ -204,6 +206,7 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   applicationDB = await openAppDataDB();
   systemLogPersistence = startSystemLogPersistence();
   void systemLogPersistence.store.subscribe(events=>systemLogLive.publish(events));
+  desktopDiagnosticsIngest=createDesktopDiagnosticsIngest({store:systemLogPersistence.store,database:systemLogPersistence.database});
   if(systemLogPersistence.database)systemHealthRuntime.attachDatabase(systemLogPersistence.database);
   await initializeEsoGuildIdentity(applicationDB);
   await initializeDiscordReminders(applicationDB);
@@ -856,6 +859,7 @@ function registerGuildSyncConnection(socket) {
   registerSystemLogAdminSocket(socket,{query:systemLogQuery,authorize:authorizeSystemAdmin,live:systemLogLive});
   registerSystemHealthAdminSocket(socket,{health:systemHealthQuery,authorize:authorizeSystemAdmin,live:systemHealthLive});
   registerSystemDiagnosticsSocket(socket,{service:systemDiagnosticsAdmin,authorizeAdmin:authorizeSystemAdmin});
+  registerDesktopDiagnosticsSocket(socket,{ingest:desktopDiagnosticsIngest});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
   registerUserSwitchGuard(socket,{

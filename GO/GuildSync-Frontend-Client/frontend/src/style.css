@@ -7449,7 +7449,6 @@ body {
   font-weight: 700;
 }
 
-
 /* Member link cards must keep their content height inside the scrolling dialog. */
 .member-link-dialog-body > .member-link-dialog-section {
   flex: 0 0 auto;

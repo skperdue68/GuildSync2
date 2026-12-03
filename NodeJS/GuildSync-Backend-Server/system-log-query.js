@@ -2,7 +2,7 @@
 // The browser never receives unfiltered rows: every query is clamped here.
 import { LOG_LEVELS, redact } from './system-log-core.js';
 
-export const SYSTEM_LOG_SERVICES = ['backend', 'discord-bot'];
+export const SYSTEM_LOG_SERVICES = ['backend', 'discord-bot', 'desktop'];
 export const SYSTEM_LOG_SEVERITIES = Object.keys(LOG_LEVELS);
 export const SYSTEM_LOG_PERIODS = { '1h': 3600000, '24h': 86400000, '7d': 604800000, '30d': 2592000000 };
 const MAX_PAGE = 250, MAX_LIMIT = 200, MAX_OFFSET = 50000, MAX_RANGE_MS = 366 * 86400000;

@@ -53,6 +53,8 @@ Admin → Diagnostics Settings provides the routine controls without editing `.e
 
 The page also shows stored-entry counts, oldest/newest rows, approximate table size when the database exposes it, pending queue depth, dropped and failed counts, the last successful flush, fallback file status and the last retention cleanup. Administrators can export logs, run retention cleanup, delete entries older than a chosen date and reset diagnostic statistics. Every destructive action needs a second confirmation, and all settings and cleanup operations are written to `guildsync_admin_audit`, which ordinary log retention never deletes.
 
+Opt-in desktop diagnostic reports are written to the same store with service `desktop` and appear in the System Logs service filter as **Desktop clients**. They are rate-limited and validated at ingestion, capped per client, and never include credentials, SavedVariables contents, messages, or personal filesystem paths. See [desktop diagnostics](desktop-diagnostics.md) for the client controls and data boundary.
+
 `migrations/20261203_admin_audit.sql` documents the additive audit table; the backend also creates it idempotently at startup. It is deliberately outside `guildsync_system_logs`, so log retention and delete-before actions cannot remove audit rows.
 
 ## Configuration

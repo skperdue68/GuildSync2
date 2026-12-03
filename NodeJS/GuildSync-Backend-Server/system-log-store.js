@@ -50,7 +50,7 @@ export function createSystemLogStore({pool,settings,env=process.env}={}){
  return {
   async appendBatch(service,events){
    if(settings.enabled===false)throw Error('Central logging is disabled.');
-   if(!['backend','discord-bot'].includes(service)||!Array.isArray(events)||events.length<1||events.length>500)throw Error('Invalid log batch.');
+   if(!['backend','discord-bot','desktop'].includes(service)||!Array.isArray(events)||events.length<1||events.length>500)throw Error('Invalid log batch.');
    if(active>=2)throw Error('Log database writer is busy.');
    const minimum=serviceLevel(service);
    const safe=events.map(e=>normalizeLogEvent(e,service,env)).filter(e=>LOG_LEVELS[e.severity]>=minimum);

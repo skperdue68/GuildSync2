@@ -4,6 +4,7 @@ The Wails desktop client authenticates through Discord, displays GuildSync data,
 
 - [Everyday user guide and Discord/ESO commands](../../docs/GuildSync-User-Guide.md)
 - [Detailed workflows, configuration, and troubleshooting](../../docs/GuildSync-Detailed-Help.md)
+- [Desktop diagnostics and opt-in reporting](../../docs/desktop-diagnostics.md)
 - [Release packaging and deployment](../../docs/GuildSync-1.2.7.md)
 
 ## Development and builds
