@@ -1,8 +1,9 @@
 // Verifies the shipped diagnostics migrations against a disposable MariaDB
 // server: every index the runtime schema expects must exist after applying the
-// migration files, and the retention overflow deletes must use a primary-key
-// range rather than a full table scan. Fails with a non-zero exit status so CI
-// catches this drift before review.
+// migration files, the administrator log filters must be answered from those
+// indexes rather than a full table scan, and the retention overflow deletes
+// must use a primary-key range. Fails with a non-zero exit status so CI catches
+// this drift before review.
 //
 // The database named by MARIADB_CHECK_DATABASE (default guildsync_migration_check)
 // is dropped and recreated, so it must look disposable.
@@ -11,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import { SYSTEM_LOG_SCHEMA, createSystemLogStore } from './system-log-store.js';
+import { createSystemLogQuery } from './system-log-query.js';
 import { createSystemHealthStore } from './system-health-store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +23,7 @@ const server = {
   user: process.env.MARIADB_USER || 'root',
   password: process.env.MARIADB_PASSWORD || ''
 };
-const LOG_ROWS = 3000, LOG_CAP = 2995, HEALTH_ROWS = 200, HEALTH_CAP = 195;
+const LOG_ROWS = 3000, LOG_CAP = 2995, HEALTH_ROWS = 200, HEALTH_CAP = 195, FILTER_ROWS = 20000;
 const failures = [];
 
 const check = (condition, message, detail = '') => {
@@ -43,7 +45,7 @@ const seedNumbers = async (connection, count) => {
   await connection.query('DROP TABLE IF EXISTS migration_check_numbers');
   await connection.query('CREATE TABLE migration_check_numbers (n INT PRIMARY KEY)');
   await connection.query('INSERT INTO migration_check_numbers VALUES (1)');
-  for (let i = 0; i < 12; i++) await connection.query('INSERT INTO migration_check_numbers SELECT n+(SELECT MAX(n) FROM migration_check_numbers) FROM migration_check_numbers');
+  for (let size = 1; size < count; size *= 2) await connection.query('INSERT INTO migration_check_numbers SELECT n+(SELECT MAX(n) FROM migration_check_numbers) FROM migration_check_numbers');
   await connection.query('DELETE FROM migration_check_numbers WHERE n > ?', [count]);
 };
 
@@ -119,6 +121,63 @@ try {
     const rows = await planOf(connection, healthDelete.sql, healthDelete.params);
     check(rows.length === 1 && rows[0].type === 'range' && rows[0].key === 'PRIMARY',
       'health history overflow delete is a PRIMARY range scan', describe(rows));
+  }
+
+  // 5. Every administrator filter must be answered from its read-path index.
+  // The plans come from the real query text, so a rewritten WHERE clause that
+  // defeats an index fails here even when the index still exists.
+  await connection.query('TRUNCATE TABLE guildsync_system_logs');
+  await seedNumbers(connection, FILTER_ROWS);
+  await connection.query(`INSERT INTO guildsync_system_logs
+   (event_id,occurred_at,received_at,severity,message,service,instance_id,hostname,correlation_id,application_version,format_version)
+   SELECT UUID(), t, t, ELT(n%3+1,'INFO','WARN','ERROR'), CONCAT('filter check n=',n), ELT(n%3+1,'backend','discord-bot','desktop'),
+    CONCAT('instance-',n%200), CONCAT('host-',n%100), CONCAT('corr-',n%200), CONCAT('1.0.',n%20), 1
+   FROM (SELECT n, UTC_TIMESTAMP(3) - INTERVAL n SECOND AS t FROM migration_check_numbers) AS seeded`);
+  await connection.query('ANALYZE TABLE guildsync_system_logs');
+
+  const filterStatements = [];
+  const filterPool = { execute: (sql, params) => { filterStatements.push({ sql, params }); return connection.execute(sql, params); } };
+  const logQuery = createSystemLogQuery({ getPool: () => filterPool });
+  // The paged read must use the filter's index. The COUNT(*) that runs beside it
+  // may pick a narrower covering index, but it must not scan the table either.
+  const indexed = rows => rows.length === 1 && rows[0].type !== 'ALL' && Boolean(rows[0].key);
+  const unindexedCounts = [];
+
+  const filters = [
+    ['time range', { period: '24h' }, 'idx_system_logs_time'],
+    ['service', { period: '24h', services: 'backend' }, 'idx_system_logs_service_time'],
+    ['severity', { period: '24h', severities: 'ERROR' }, 'idx_system_logs_severity_time'],
+    ['service and severity', { period: '24h', services: 'backend', severities: 'ERROR' }, 'idx_system_logs_service_severity_time'],
+    ['instance', { period: '24h', instanceId: 'instance-7' }, 'idx_system_logs_instance_time'],
+    ['hostname', { period: '24h', hostname: 'host-7' }, 'idx_system_logs_hostname_time'],
+    ['version', { period: '24h', version: '1.0.7' }, 'idx_system_logs_version_time'],
+    ['correlation', { period: '24h', correlationId: 'corr-7' }, 'idx_system_logs_correlation_time']
+  ];
+  for (const [label, input, expectedKey] of filters) {
+    filterStatements.length = 0;
+    await logQuery.list(input);
+    const page = filterStatements.find(entry => /ORDER BY received_at/.test(entry.sql));
+    const count = filterStatements.find(entry => /COUNT\(\*\) AS total/.test(entry.sql));
+    const pagePlan = page ? await planOf(connection, page.sql, page.params) : [];
+    const countPlan = count ? await planOf(connection, count.sql, count.params) : [];
+    check(pagePlan.length === 1 && pagePlan[0].type !== 'ALL' && pagePlan[0].key === expectedKey,
+      `${label} filter reads ${expectedKey}`, describe(pagePlan));
+    if (!indexed(countPlan)) unindexedCounts.push(`${label} (${describe(countPlan)})`);
+  }
+  check(unindexedCounts.length === 0, 'every log filter total is counted from an index', unindexedCounts.join(', '));
+
+  // The filter dropdowns read distinct values; they must not sort or scan the table.
+  filterStatements.length = 0;
+  await logQuery.filterValues();
+  for (const [label, column, expectedKey] of [
+    ['hostname', 'hostname', 'idx_system_logs_hostname_time'],
+    ['version', 'application_version', 'idx_system_logs_version_time'],
+    ['instance', 'instance_id', 'idx_system_logs_instance_time']
+  ]) {
+    const entry = filterStatements.find(item => item.sql.includes(`DISTINCT ${column} AS value`));
+    const rows = entry ? await planOf(connection, entry.sql, entry.params) : [];
+    check(Boolean(entry) && rows.length === 1 && rows[0].type !== 'ALL' && rows[0].key === expectedKey,
+      `${label} filter values read ${expectedKey}`, entry ? describe(rows) : 'query not emitted');
   }
 
   await connection.query('DROP TABLE IF EXISTS migration_check_numbers');
