@@ -58,6 +58,7 @@ export function createSystemLogStore({pool,settings,env=process.env}={}){
  const counters={failedWrites:0,lastSuccessAt:null,lastFailureAt:null,lastFailure:null,lastPruneAt:null,lastPruneDeleted:0,pruneRuns:0,statsResetAt:null};
  const ensure=()=>initialized ||= initializeSystemLogSchema(pool).catch(error=>{initialized=null;throw error;});
  const affected=result=>{const value=Array.isArray(result)?result[0]:result;return Number(value?.affectedRows ?? value?.rowsAffected ?? 0)||0;};
+ const first=result=>{const value=Array.isArray(result)?result[0]:result;return Array.isArray(value)?value[0]:value;};
  const noteFailure=error=>{counters.failedWrites++;counters.lastFailureAt=new Date().toISOString();counters.lastFailure=String(error?.message || error || 'Log database write failed.').slice(0,1000);};
  const serviceLevel=service=>{
   const override=settings.serviceLevels?.[service];
@@ -66,10 +67,11 @@ export function createSystemLogStore({pool,settings,env=process.env}={}){
  const prune=async()=>{
   await ensure();
   const aged=await pool.execute('DELETE FROM guildsync_system_logs WHERE received_at < UTC_TIMESTAMP(3) - INTERVAL ? DAY',[settings.retentionDays]);
-  // A derived table avoids modifying the same table directly selected by DELETE.
-  const overflow=await pool.execute(`DELETE FROM guildsync_system_logs WHERE row_id <= (
-   SELECT row_id FROM (SELECT row_id FROM guildsync_system_logs ORDER BY row_id DESC LIMIT ?, 1) AS overflow_logs
-  )`,[settings.maxRows]);
+  // Read the cutoff first. Comparing row_id against a subquery makes the delete a
+  // full table scan; an explicit cutoff is a primary-key range.
+  const cutoffRow=first(await pool.execute('SELECT row_id FROM guildsync_system_logs ORDER BY row_id DESC LIMIT ?, 1',[settings.maxRows]));
+  const cutoff=Number(cutoffRow?.row_id)||0;
+  const overflow=cutoff?await pool.execute('DELETE FROM guildsync_system_logs WHERE row_id <= ?',[cutoff]):{affectedRows:0};
   const deleted=affected(aged)+affected(overflow);
   counters.lastPruneAt=new Date().toISOString();counters.lastPruneDeleted=deleted;counters.pruneRuns++;
   return deleted;

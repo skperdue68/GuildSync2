@@ -1,0 +1,60 @@
+name: Test MariaDB diagnostics migrations
+
+on:
+  pull_request:
+    paths:
+      - 'NodeJS/GuildSync-Backend-Server/migrations/**'
+      - 'NodeJS/GuildSync-Backend-Server/system-log-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/system-health-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/mariadb-schema-check.mjs'
+      - 'NodeJS/GuildSync-Backend-Server/package.json'
+      - '.github/workflows/mariadb-schema.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'NodeJS/GuildSync-Backend-Server/migrations/**'
+      - 'NodeJS/GuildSync-Backend-Server/system-log-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/system-health-store.js'
+      - 'NodeJS/GuildSync-Backend-Server/mariadb-schema-check.mjs'
+      - 'NodeJS/GuildSync-Backend-Server/package.json'
+      - '.github/workflows/mariadb-schema.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mariadb-schema:
+    name: Migrations, log filter indexes and prune plans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: guildsync-check
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+    env:
+      MARIADB_HOST: 127.0.0.1
+      MARIADB_PORT: '3306'
+      MARIADB_USER: root
+      MARIADB_PASSWORD: guildsync-check
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: NodeJS/GuildSync-Backend-Server/package-lock.json
+      - name: Install backend dependencies
+        working-directory: NodeJS/GuildSync-Backend-Server
+        run: npm ci
+      - name: Check migrations against a disposable MariaDB
+        working-directory: NodeJS/GuildSync-Backend-Server
+        run: npm run check:mariadb

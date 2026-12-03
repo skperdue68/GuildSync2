@@ -19,5 +19,9 @@ CREATE TABLE IF NOT EXISTS guildsync_system_logs (
  INDEX idx_system_logs_service_time (service, received_at, row_id),
  INDEX idx_system_logs_severity_time (severity, received_at, row_id),
  INDEX idx_system_logs_service_severity_time (service, severity, received_at, row_id),
- INDEX idx_system_logs_correlation (correlation_id)
+ INDEX idx_system_logs_correlation (correlation_id),
+ INDEX idx_system_logs_instance_time (instance_id, received_at, row_id),
+ INDEX idx_system_logs_hostname_time (hostname, received_at, row_id),
+ INDEX idx_system_logs_version_time (application_version, received_at, row_id),
+ INDEX idx_system_logs_correlation_time (correlation_id, received_at, row_id)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

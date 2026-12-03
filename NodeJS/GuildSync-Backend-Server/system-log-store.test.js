@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA,SYSTEM_LOG_INDEXES} from './system-log-store.js';
@@ -17,7 +18,8 @@ test('SQL-backed replay deduplication and retention keep distinct services and e
  const pool={query:async()=>{sql.exec(schema);return [{}];},execute:async(statement,args)=>{
   statement=statement.replace('INSERT IGNORE','INSERT OR IGNORE').replaceAll('UTC_TIMESTAMP(3)',"datetime('now')")
    .replace("datetime('now') - INTERVAL ? DAY","datetime('now', '-' || ? || ' days')");
-  return [{affectedRows:sql.prepare(statement).run(...args).changes}];
+  const prepared=sql.prepare(statement);
+  return /^\s*SELECT/i.test(statement)?[prepared.all(...args)]:[{affectedRows:prepared.run(...args).changes}];
  }};
  try{
   const store=createSystemLogStore({pool,settings:{enabled:true,retentionDays:30,maxRows:2}}),one=entry();
@@ -73,6 +75,13 @@ test('ordinary INFO log events reach the live viewer with the historical row ide
  }finally{panel?.setActive(false);sql.close();}
 });
 
+test('shipped migration creates every index the administrator filters use',async()=>{
+ const migration=readFileSync(new URL('./migrations/20261202_system_logs.sql',import.meta.url),'utf8');
+ // A database provisioned from the migration alone must match the runtime schema;
+ // otherwise the startup migration is the only thing providing these indexes.
+ for(const name of ['uq_system_logs_event','idx_system_logs_time','idx_system_logs_occurred','idx_system_logs_service_time','idx_system_logs_severity_time','idx_system_logs_service_severity_time',...SYSTEM_LOG_INDEXES.map(([index])=>index)])assert.ok(migration.includes(name),`${name} is missing from the shipped migration`);
+});
+
 test('additive schema provides unique replay identity and timestamp/service/severity indexes',async()=>{
  const statements=[];const db={query:async sql=>{statements.push(sql);if(sql.includes('information_schema'))return [SYSTEM_LOG_INDEXES.map(([name])=>({INDEX_NAME:name}))];}};
  await initializeSystemLogSchema(db);await initializeSystemLogSchema(db);
@@ -105,7 +114,20 @@ test('one parameterized insert per batch, source binding, replay dedup and reten
  assert.ok(!JSON.stringify([...rows.values()]).includes('private-password'));
  for(const row of rows.values())assert.equal(row[4],'discord-bot');
  await store.prune();assert.ok(calls.some(([s])=>s.includes('UTC_TIMESTAMP')&&s.includes('DELETE')));
- assert.ok(calls.some(([s,a])=>s.includes('LIMIT ?, 1')&&a.includes(500000)));
+ const cutoff=calls.find(([s])=>s.startsWith('SELECT row_id FROM guildsync_system_logs ORDER BY row_id DESC LIMIT ?, 1'));
+ assert.deepEqual(cutoff[1],[500000]);assert.ok(!calls.some(([s])=>s.startsWith('DELETE FROM guildsync_system_logs WHERE row_id <= ?')));
+});
+
+test('retention overflow deletes by primary-key range instead of scanning the table',async()=>{
+ const calls=[];
+ const db={async query(){return [{}];},async execute(sql,args){calls.push([sql,args]);
+  if(/^\s*SELECT row_id/i.test(sql))return [[{row_id:40}]];
+  return sql.includes('INTERVAL')?[{affectedRows:0}]:[{affectedRows:3}];}};
+ const store=createSystemLogStore({pool:db,settings:{retentionDays:30,maxRows:100,liveEnabled:false}});
+ assert.deepEqual(await store.prune(),{deleted:3,skipped:false});
+ assert.deepEqual(calls.find(([s])=>s.startsWith('SELECT row_id'))[1],[100]);
+ assert.deepEqual(calls.find(([s])=>s.startsWith('DELETE FROM guildsync_system_logs WHERE row_id <= ?'))[1],[40]);
+ assert.ok(!calls.some(([s])=>s.includes('overflow_logs')));
 });
 
 test('a rejecting live consumer cannot crash logging or create unbounded pending callbacks',async()=>{

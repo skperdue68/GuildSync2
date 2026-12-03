@@ -14,6 +14,14 @@ test('health history has additive schemas, idempotent batches and guarded snapsh
  assert.ok(calls.some(([s])=>s.includes('VALUES(sequence) >= sequence')));
  await store.prune();assert.ok(calls.some(([s])=>s.includes('INTERVAL ? DAY')));
 });
+test('health history overflow prunes by primary-key range',async()=>{
+ const calls=[];const pool={query:async()=>[[]],execute:async(sql,args)=>{calls.push([sql,args]);
+  return /^\s*SELECT row_id/i.test(sql)?[[{row_id:7}]]:[{affectedRows:2}];}};
+ await createSystemHealthStore({pool,settings:{retentionDays:30,maxHistoryRows:5}}).prune();
+ assert.deepEqual(calls.find(([s])=>s.startsWith('SELECT row_id'))[1],[5]);
+ assert.deepEqual(calls.find(([s])=>s.startsWith('DELETE FROM guildsync_health_history WHERE row_id <= ?'))[1],[7]);
+ assert.ok(!calls.some(([s])=>s.includes('health_overflow')));
+});
 test('bot cannot forge backend observations and health history reads are bounded and parameterized',async()=>{
  const calls=[],pool={query:async()=>[[]],execute:async(sql,args)=>{calls.push([sql,args]);return [[]];}};
  const store=createSystemHealthStore({pool,settings:{retentionDays:30,maxHistoryRows:500000}}),r=record();
