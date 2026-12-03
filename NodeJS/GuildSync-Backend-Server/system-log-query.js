@@ -2,7 +2,7 @@
 // The browser never receives unfiltered rows: every query is clamped here.
 import { LOG_LEVELS, redact } from './system-log-core.js';
 
-export const SYSTEM_LOG_SERVICES = ['backend', 'discord-bot'];
+export const SYSTEM_LOG_SERVICES = ['backend', 'discord-bot', 'desktop'];
 export const SYSTEM_LOG_SEVERITIES = Object.keys(LOG_LEVELS);
 export const SYSTEM_LOG_PERIODS = { '1h': 3600000, '24h': 86400000, '7d': 604800000, '30d': 2592000000 };
 const MAX_PAGE = 250, MAX_LIMIT = 200, MAX_OFFSET = 50000, MAX_RANGE_MS = 366 * 86400000;
@@ -62,6 +62,9 @@ export function parseLogFilter(input = {}, { now = Date.now() } = {}) {
  const hostname = text(input.hostname, 255);
  const version = text(input.version ?? input.applicationVersion, 64);
  const correlationId = text(input.correlationId ?? input.correlation_id, 128);
+ // Live reconnects resume after the newest row they already hold; the id is a
+ // stored primary key, so a gap cannot be hidden by an equal timestamp.
+ const afterRowId = integer(input.afterRowId ?? input.after_row_id, 0, 0, Number.MAX_SAFE_INTEGER);
  const phrase = text(input.phrase, 500);
  const termsText = text(input.search, 200);
  if (termsText && phrase) throw bad('Use either text search or exact phrase search, not both.');
@@ -80,7 +83,7 @@ export function parseLogFilter(input = {}, { now = Date.now() } = {}) {
  const limit = integer(input.limit, 50, 1, MAX_LIMIT);
  const page = integer(input.page, 1, 1, MAX_PAGE);
  const offset = integer(input.offset, (page - 1) * limit, 0, MAX_OFFSET);
- return { services, severities, instanceId, hostname, version, correlationId, phrase, searchTerms, fromMs, toMs, sort, limit, page, offset };
+ return { services, severities, instanceId, hostname, version, correlationId, afterRowId, phrase, searchTerms, fromMs, toMs, sort, limit, page, offset };
 }
 
 function whereFor(filter) {
@@ -91,6 +94,7 @@ function whereFor(filter) {
  if (filter.hostname) { clauses.push('hostname = ?'); params.push(filter.hostname); }
  if (filter.version) { clauses.push('application_version = ?'); params.push(filter.version); }
  if (filter.correlationId) { clauses.push('correlation_id = ?'); params.push(filter.correlationId); }
+ if (filter.afterRowId) { clauses.push('row_id > ?'); params.push(filter.afterRowId); }
  if (filter.fromMs) { clauses.push('received_at >= ?'); params.push(sqlDate(filter.fromMs)); }
  if (filter.toMs) { clauses.push('received_at <= ?'); params.push(sqlDate(filter.toMs)); }
  for (const term of filter.searchTerms) {
@@ -227,8 +231,9 @@ export function createSystemLogQuery({ getPool, now = Date.now, maxExportRows = 
    return { services: SYSTEM_LOG_SERVICES, severities: SYSTEM_LOG_SEVERITIES, hostnames, versions, instances };
   },
 
-  async exportCsv(input = {}, { maxRows = exportLimit } = {}) {
+  async exportFormatted(input = {}, { maxRows = exportLimit, format = 'csv' } = {}) {
    const filter = parseLogFilter(input, { now });
+   const requested = oneOf(format, ['csv', 'text', 'json'], 'export format') || 'csv';
    const rowsLimit = Math.max(1, Math.min(exportLimit, Math.floor(Number(maxRows) || exportLimit)));
    const where = whereFor(filter);
    const direction = filter.sort === 'asc' ? 'ASC' : 'DESC';
@@ -236,15 +241,41 @@ export function createSystemLogQuery({ getPool, now = Date.now, maxExportRows = 
    const [rows] = await pool().execute(`SELECT ${SELECT_COLUMNS} FROM guildsync_system_logs ${where.sql}
     ORDER BY received_at ${direction}, row_id ${direction} LIMIT ${rowsLimit + 1}`, where.params);
    const truncated = (rows?.length || 0) > rowsLimit;
-   const selected = (rows || []).slice(0, rowsLimit).map(normalizeSystemLogRow);
-   const header = ['received_at', 'occurred_at', 'severity', 'service', 'instance_id', 'hostname', 'application_version', 'correlation_id', 'event_id', 'message', 'error_stack', 'metadata_json'];
-   const lines = [header.join(',')];
-   for (const row of selected) {
-    lines.push([row.receivedAt, row.occurredAt, row.severity, row.service, row.instanceId, row.hostname, row.version, row.correlationId, row.id,
-     row.message, row.stack, row.metadata === null ? '' : JSON.stringify(row.metadata)].map(csvCell).join(','));
-   }
+   const selected = (rows || []).slice(0, rowsLimit).map(normalizeSystemLogRow).map(row => ({
+    ...row,
+    message: redact(row.message),
+    stack: redact(row.stack),
+    metadata: row.metadata === null ? null : redact(row.metadata)
+   }));
    const stamp = new Date(now()).toISOString().replace(/[:.]/g, '-');
-   return { csv: lines.join('\r\n') + '\r\n', rows: selected.length, truncated, maxRows: rowsLimit, filename: `guildsync-system-logs-${stamp}.csv` };
+   let content;
+   if (requested === 'json') {
+    content = JSON.stringify(selected, null, 2) + '\n';
+   } else if (requested === 'text') {
+    content = selected.map(row => {
+     const head = [row.receivedAt, row.severity, row.service, row.instanceId ? `(${row.instanceId})` : ''].filter(Boolean).join(' ');
+     const lines = [head, row.message];
+     if (row.correlationId) lines.push(`Correlation: ${row.correlationId}`);
+     if (row.stack) lines.push('Stack:', row.stack);
+     if (row.metadata !== null) lines.push(`Metadata: ${JSON.stringify(row.metadata)}`);
+     return lines.join('\n');
+    }).join('\n\n') + (selected.length ? '\n' : '');
+   } else {
+    const header = ['received_at', 'occurred_at', 'severity', 'service', 'instance_id', 'hostname', 'application_version', 'correlation_id', 'event_id', 'message', 'error_stack', 'metadata_json'];
+    const lines = [header.join(',')];
+    for (const row of selected) {
+     lines.push([row.receivedAt, row.occurredAt, row.severity, row.service, row.instanceId, row.hostname, row.version, row.correlationId, row.id,
+      row.message, row.stack, row.metadata === null ? '' : JSON.stringify(row.metadata)].map(csvCell).join(','));
+    }
+    content = lines.join('\r\n') + '\r\n';
+   }
+   const extension = requested === 'json' ? 'json' : requested === 'text' ? 'txt' : 'csv';
+   return { content, format: requested, rows: selected.length, truncated, maxRows: rowsLimit, filename: `guildsync-system-logs-${stamp}.${extension}` };
+  },
+
+  async exportCsv(input = {}, options = {}) {
+   const result = await this.exportFormatted(input, { ...options, format: 'csv' });
+   return { ...result, csv: result.content };
   }
  };
 }

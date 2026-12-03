@@ -163,3 +163,26 @@ test('live health updates filter services and revoke expired authorization', asy
  live.stop();
  assert.equal(live.size(), 0);
 });
+
+test('service summaries carry the metrics the administration page shows', async () => {
+ const health = createSystemHealthQuery({ snapshot: () => ({ generatedAt: '2026-12-03T12:00:00.000Z', components: [
+  { service: 'backend', component: 'database', instanceId: 'backend-1', hostname: 'host-a', version: '2.2.6', state: 'Operational', connected: true, alive: true, uptimeSeconds: 900, lastHeartbeat: '2026-12-03T11:59:00.000Z', startedAt: '2026-12-03T11:44:00.000Z', lastSuccessfulOperation: '2026-12-03T11:58:00.000Z', lastFailedOperation: null, responseLatencyMs: 3, pendingWorkCount: 4, failedWorkCount: 1, reason: 'Query succeeded.' },
+  { service: 'backend', component: 'guildsync-api', instanceId: 'backend-1', hostname: 'host-a', version: '2.2.6', state: 'Warning', connected: true, alive: true, uptimeSeconds: 900, lastHeartbeat: '2026-12-03T11:59:30.000Z', lastSuccessfulOperation: '2026-12-03T11:59:00.000Z', lastFailedOperation: '2026-12-03T11:57:00.000Z', responseLatencyMs: 11, pendingWorkCount: null, failedWorkCount: 0, lastError: 'Recent API response failed.' }
+ ] }) });
+ const { services } = await health.summary({ period: '1h' });
+ const backend = services.find(service => service.service === 'backend');
+ assert.equal(backend.uptimeSeconds, 900);
+ assert.equal(backend.lastSuccessfulOperation, '2026-12-03T11:59:00.000Z');
+ assert.equal(backend.lastFailedOperation, '2026-12-03T11:57:00.000Z');
+ assert.equal(backend.responseLatencyMs, 11);
+ assert.equal(backend.pendingWorkCount, 4, 'a component without a queue size does not invent pending work');
+ assert.equal(backend.failedWorkCount, 1);
+ assert.equal(backend.connected, true);
+ assert.deepEqual(backend.hostnames, ['host-a']);
+ assert.equal(backend.components.length, 2);
+ assert.equal(backend.components[0].responseLatencyMs, 3);
+ assert.equal(backend.components[0].pendingWorkCount, 4);
+ assert.equal(backend.components[0].lastError, null);
+ assert.equal(backend.components[1].pendingWorkCount, null);
+ assert.equal(backend.components[1].lastError, 'Recent API response failed.');
+});

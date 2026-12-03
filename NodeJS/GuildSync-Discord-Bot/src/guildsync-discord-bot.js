@@ -1,6 +1,8 @@
 import {createBotSystemHealth} from './system-health-runtime.js';
 import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
-import {captureSystemConsole,getSystemLogger} from './system-log.js';
+import {captureSystemConsole,configureSystemLogger,getSystemLogger} from './system-log.js';
+import {systemLogSettings} from './system-log-core.js';
+import {systemHealthSettings} from './system-health-core.js';
 import {createBotLogTransport} from './system-log-transport.js';
 import {installSystemLogLifecycle} from './system-log-lifecycle.js';
 import {restoreReturningMemberRank,appendReturningMemberNotice} from './returning-member-rank.js';
@@ -163,7 +165,22 @@ async function refreshOperationalConfiguration(force=false){
   }catch(error){healthFailure('operational-config',error);Log.error('Operational configuration refresh failed: '+error.message);}
 }
 guildSyncSocket.on('guildsync:configuration-updated',configuration=>void liveConfiguration.apply(configuration).catch(error=>Log.error('Operational configuration update failed: '+error.message)));
-guildSyncSocket.on('connect',()=>void refreshOperationalConfiguration());
+let diagnosticsSettingsRequested=false;
+function applyDiagnosticsSettings(payload){
+ if(!payload?.ok)return;
+ if(payload.logging)void configureSystemLogger(systemLogSettings(payload.logging,path.resolve(__dirname,'../'))).catch(error=>Log.error('Diagnostic logging settings could not be applied: '+error.message));
+ if(payload.health)botHealth.configureSettings(systemHealthSettings(payload.health));
+}
+async function refreshDiagnosticsSettings(){
+ if(diagnosticsSettingsRequested)return;diagnosticsSettingsRequested=true;
+ try{
+  const payload=await new Promise((resolve,reject)=>guildSyncSocket.timeout(30000).emit('guildsync:request-system-diagnostics-environment',{},(error,response)=>error?reject(error):response?.ok?resolve(response):reject(Error(response?.message||'Diagnostic settings request failed.'))));
+  applyDiagnosticsSettings(payload);
+ }catch(error){Log.error('Diagnostic settings refresh failed: '+error.message);}
+ finally{diagnosticsSettingsRequested=false;}
+}
+guildSyncSocket.on('guildsync:system-diagnostics-settings',applyDiagnosticsSettings);
+guildSyncSocket.on('connect',()=>{void refreshOperationalConfiguration();void refreshDiagnosticsSettings();});
 guildSyncSocket.on('disconnect',()=>void liveConfiguration.pause().catch(error=>Log('Configuration workers could not pause: '+error.message)));
 
 let guildSyncApplicationDiscordPostingEnabled = true;

@@ -31,6 +31,9 @@ import './user-administration.css';
 import {reconcileDataRows,syncDataHTML,syncDataText} from './live-data-view.js';
 import {createConfigurationPanel,createAccordionState,wireReportAccordions} from './admin-configuration.js';
 import {createCommunityStatisticsPanel} from './community-statistics.js';
+import {createSystemDiagnosticsPanel} from './system-diagnostics.js';
+import './system-diagnostics.css';
+import './desktop-diagnostics.css';
 import {createGuildFundraisingPanel} from './guild-fundraising-report.js';
 import './style.css';
 import './member-history-shortcuts.css';
@@ -70,7 +73,16 @@ import {
   CollectGuildSyncTraderData,
   CommitGuildSyncTraderData,
   CollectGuildSyncChatData,
-  CommitGuildSyncChatData
+  CommitGuildSyncChatData,
+  GetDesktopDiagnostics,
+  SetDesktopDiagnosticReporting,
+  CreateDesktopDiagnosticReport,
+  MarkDesktopDiagnosticReport,
+  ExportDesktopDiagnostics,
+  RecordDesktopDiagnosticConnection,
+  RecordDesktopDiagnosticAuth,
+  RecordDesktopDiagnosticSync,
+  RecordDesktopDiagnosticEvent
 } from '../bindings/GuildSync/app.js';
 
 import * as AppBridge from '../bindings/GuildSync/app.js';
@@ -113,6 +125,14 @@ let userSettingsSaving = false;
 let userSettingsError = '';
 let userSettingsInfo = null;
 let userSettingsForm = { savedVarsDir: '' };
+let desktopDiagnosticsInfo = null;
+let desktopDiagnosticsLoading = false;
+let desktopDiagnosticsError = '';
+let desktopDiagnosticsNotice = '';
+let desktopDiagnosticsLogsOpen = false;
+let desktopDiagnosticsSaving = false;
+let desktopDiagnosticsSubmitting = false;
+let desktopDiagnosticsAutoTimer = null;
 let userSwitchBusy = false;
 let userSwitchTransition = false;
 let desktopVersionAccepted = false;
@@ -310,6 +330,12 @@ const communityStatisticsPanel=createCommunityStatisticsPanel({request:(event,pa
 const guildFundraisingPanel=createGuildFundraisingPanel({request:(event,payload)=>emitSocketWithAck(event,payload,180000),getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const adminConfigurationPanel=createConfigurationPanel({canEdit:()=>guildSyncSession?.user?.role === 'admin'});
 const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payload)=>emitSocketWithAck(event,payload,30000),canAdmin:()=>guildSyncSession?.user?.role === 'admin'});
+const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
+  request:(event,payload)=>emitSocketWithAck(event,payload,60000),
+  getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',
+  canAccess:()=>guildSyncSession?.user?.role === 'admin',
+  onChange:()=>renderGuildSyncTabLayout()
+});
 let raffleBonusRaffles = [];
 let selectedBonusRaffle = '';
 let raffleBonusSettingsRequested = false;
@@ -866,6 +892,7 @@ function refreshActiveTabData(tab = activeGuildSyncTab) {
   pendingTabDataRefreshes.delete(tab);
   // Reports reloads Community Highlights on every tab click, even when collapsed.
   if (tab === 'settings') communityStatisticsPanel.load(document);
+  if (tab === 'admin') systemDiagnosticsPanel.refreshActive();
   if (tab === 'discord-members') refreshDiscordData({ silent: true });
   if (tab === 'eso-members') {
     rosterAutoRefreshAttempted = true;
@@ -885,6 +912,8 @@ function navigateGuildSyncTab(nextTab) {
   if (hadHistory) closeHistoryDialogsForNavigation();
   const changed = nextTab !== activeGuildSyncTab;
   activeGuildSyncTab = nextTab;
+  // Live health and log streams only run while the administration tab is open.
+  systemDiagnosticsPanel.setActive(nextTab === 'admin');
   refreshActiveTabData();
   if (changed || hadHistory) renderGuildSyncTabLayout();
 }
@@ -2056,23 +2085,55 @@ function renderReportsPanel() {
 }
 
 function renderAdminPanel() {
+  const canDiagnostics = guildSyncSession?.user?.role === 'admin';
+  // Losing the administrator role closes the diagnostics destinations immediately;
+  // the server independently rejects any in-flight request and live subscription.
+  if (!canDiagnostics && systemDiagnosticsPanel.section !== 'overview') {
+    systemDiagnosticsPanel.setSection('overview', { load: false });
+  }
+  const section = systemDiagnosticsPanel.section;
+  const title = section === 'health' ? 'System Health' : section === 'logs' ? 'System Logs' : section === 'settings' ? 'System Diagnostics Settings' : 'Admin';
+  const subtitle = section === 'health'
+    ? 'Operational status, versions and recent incidents for every GuildSync service.'
+    : section === 'logs'
+      ? 'Search, filter and export the centralized GuildSync service logs.'
+      : section === 'settings'
+        ? 'Configure centralized logging, health monitoring, retention and administrative cleanup.'
+        : 'Raffle bonus settings, Discord reminders and administrator configuration.';
   return `
     <div class="guildsync-tab-panel reports-panel admin-panel" data-active-tab="admin">
-      <div class="discord-data-header reports-header">
+      <div class="discord-data-header reports-header admin-reports-header">
         <div>
-          <h2 class="discord-data-title">Admin</h2>
-          <p class="discord-data-subtitle">Raffle bonus settings, Discord reminders and administrator configuration.</p>
+          <p class="admin-breadcrumb">Administration <span aria-hidden="true">›</span> <strong>${escapeHtml(title)}</strong></p>
+          <h2 class="discord-data-title">${escapeHtml(title)}</h2>
+          <p class="discord-data-subtitle">${escapeHtml(subtitle)}</p>
         </div>
       </div>
 
+      <nav class="admin-destinations" aria-label="Administration destinations">
+        ${renderAdminDestination('overview', 'Administration', 'Settings, reminders and configuration', section)}
+        ${canDiagnostics ? renderAdminDestination('health', 'System Health', 'Operational status and incidents', section) : ''}
+        ${canDiagnostics ? renderAdminDestination('logs', 'System Logs', 'Centralized log search and exports', section) : ''}
+        ${canDiagnostics ? renderAdminDestination('settings', 'Diagnostics Settings', 'Logging, health monitoring and cleanup', section) : ''}
+      </nav>
+
       <div class="reports-scroll-area">
+        ${section === 'health' ? systemDiagnosticsPanel.renderHealth() : section === 'logs' ? systemDiagnosticsPanel.renderLogs() : section === 'settings' ? systemDiagnosticsPanel.renderSettings() : `
         ${renderRaffleBonusSettings()}
         ${discordReminderControls.render()}
         ${adminConfigurationPanel.render()}
-        ${sheetsExportQueuePanel.render()}
+        ${sheetsExportQueuePanel.render()}`}
       </div>
     </div>
   `;
+}
+
+function renderAdminDestination(id, label, description, active) {
+  const current = id === active;
+  return `<button type="button" class="admin-destination${current ? ' is-active' : ''}" data-admin-destination="${id}"${current ? ' aria-current="page"' : ''}>
+    <span class="admin-destination-label">${escapeHtml(label)}</span>
+    <span class="admin-destination-description">${escapeHtml(description)}</span>
+  </button>`;
 }
 
 
@@ -2088,6 +2149,13 @@ function wireReportPanels() {
     adminConfigurationPanel.wire({request:(event,payload)=>emitSocketWithAck(event,payload,120000),rerender:renderGuildSyncTabLayout});
     discordReminderControls.wire({root:document.querySelector('.admin-panel'),rerender:renderGuildSyncTabLayout});
     sheetsExportQueuePanel.wire(document.querySelector('.admin-panel'));
+    document.querySelectorAll('[data-admin-destination]').forEach(button => button.addEventListener('click', () => {
+      if (button.dataset.adminDestination === systemDiagnosticsPanel.section) return;
+      systemDiagnosticsPanel.setSection(button.dataset.adminDestination);
+      renderGuildSyncTabLayout();
+    }));
+    systemDiagnosticsPanel.setActive(true);
+    systemDiagnosticsPanel.wire({root:document.querySelector('.admin-panel'),rerender:renderGuildSyncTabLayout});
     wireRaffleBonusSettings();
     return;
   }
@@ -9080,7 +9148,14 @@ async function refreshDiscordData(options = {}) {
 }
 
 function emitSocketWithAck(eventName, payload = {}, timeoutMs = 30000) {
-  return new Promise((resolve, reject) => {
+  const diagnosticKind = ({
+    'guildsync:sending-roster-data': 'roster',
+    'guildsync:sending-banking-data': 'banking',
+    'guildsync:sending-trader-data': 'trader',
+    'guildsync:sending-chat-data': 'chat',
+    'guildsync:eso-guild-application-message': 'applications'
+  })[eventName] || '';
+  const request = new Promise((resolve, reject) => {
     const requestGeneration=sessionGeneration;
     const requestSocket=socket;
     if (!(canUseUserSwitch(guildSyncSession.user) && ['guildsync:request-user-switch-options','guildsync:set-user-switch'].includes(eventName)) && !(eventName === 'guildsync:set-role-view' && (guildSyncSession.user?.actual_role || guildSyncSession.user?.role) === 'admin') && !canPerformGuildSyncEvent(guildSyncSession.user?.role,eventName)) {
@@ -9117,6 +9192,14 @@ function emitSocketWithAck(eventName, payload = {}, timeoutMs = 30000) {
       if(requestGeneration!==sessionGeneration || requestSocket!==socket){reject(new Error('Account session changed.'));return;}
       resolve(response);
     });
+  });
+  if (!diagnosticKind) return request;
+  return request.then(response => {
+    if (typeof RecordDesktopDiagnosticSync === 'function') void Promise.resolve(RecordDesktopDiagnosticSync(diagnosticKind, response?.ok !== false, response?.message || `${diagnosticKind} synchronization acknowledged.`)).catch(() => {});
+    return response;
+  }, error => {
+    if (typeof RecordDesktopDiagnosticSync === 'function') void Promise.resolve(RecordDesktopDiagnosticSync(diagnosticKind, false, formatError(error))).catch(() => {});
+    throw error;
   });
 }
 
@@ -9661,7 +9744,7 @@ function handleCurrentAccountProfile(user) {
   const previousRole=guildSyncSession.user.role;guildSyncSession.user={...user};
   if(previousRole!==user.role)void voiceHotkey.invalidateAccess();
   if(previousRole!==user.role){
-    userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();
+    userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();systemDiagnosticsPanel.reset();
     if (!canEditGuildSyncRole(user.role)) { bankingMoveDialogOpen=false;manualBiweeklyTicketDialogOpen=false; }
     renderGuildSyncTabLayout();
     void syncGuildSyncFileWatcherWithAuthState({silent:true});
@@ -10069,7 +10152,7 @@ function applyUserSwitchProfile(user) {
  stopESOStatusPolling(); stopDepositMailAvailabilityPolling(); stopRosterRefreshPolling();
  window.clearTimeout(depositMailPendingWriteAutoTimer); depositMailPendingWriteAutoTimer=null;
  disconnectSocket(false);
- userAdministrationPanel.reset(); adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear();
+ userAdministrationPanel.reset(); adminConfigurationPanel.clear(); sheetsExportQueuePanel.clear(); systemDiagnosticsPanel.reset();
  pendingTabDataRefreshes.clear(); userSwitchOptions=[];
 
   voiceHotkey.stop();
@@ -10317,8 +10400,13 @@ function openUserSettingsDialog() {
   userSettingsError = '';
   userSettingsInfo = null;
   userSettingsForm = { savedVarsDir: savedVarsDirAccountValue };
+  desktopDiagnosticsInfo = null;
+  desktopDiagnosticsError = '';
+  desktopDiagnosticsNotice = '';
+  desktopDiagnosticsLogsOpen = false;
   renderGuildSyncTabLayout();
   void loadUserSettingsDialogValues();
+  void loadDesktopDiagnostics();
 }
 
 function closeUserSettingsDialog() {
@@ -10338,6 +10426,221 @@ async function loadUserSettingsDialogValues() {
   if (userSettingsDialogOpen) {
     renderGuildSyncTabLayout();
   }
+}
+
+function formatDesktopDiagnosticDate(value) {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Unknown';
+}
+
+function desktopDiagnosticsStatus(message, tone = '') {
+  if (!message) return '';
+  return `<p class="desktop-diagnostics-message${tone ? ` ${tone}` : ''}" role="status">${escapeHtml(message)}</p>`;
+}
+
+function renderDesktopDiagnosticsSection() {
+  if (!desktopDiagnosticsInfo) {
+    return `<section class="user-settings-diagnostics" aria-labelledby="desktopDiagnosticsHeading">
+      <div class="user-settings-diagnostics-heading"><div><h4 id="desktopDiagnosticsHeading">Diagnostics</h4><p>Local troubleshooting information for this computer.</p></div></div>
+      ${desktopDiagnosticsError ? `<div class="discord-data-error">${escapeHtml(desktopDiagnosticsError)}</div>` : '<p class="roster-history-muted">Loading local diagnostics...</p>'}
+    </section>`;
+  }
+  const view = desktopDiagnosticsInfo;
+  const settings = view.settings || {};
+  const state = view.state || {};
+  const storage = view.storage || {};
+  const addons = state.addOns || {};
+  const saved = state.savedVariables || {};
+  const watcher = state.fileWatcher || {};
+  const queue = Number(state.queuePending || 0);
+  const statusTone = settings.reportingActive ? 'ok' : 'muted';
+  return `<section class="user-settings-diagnostics" aria-labelledby="desktopDiagnosticsHeading">
+    <div class="user-settings-diagnostics-heading">
+      <div><h4 id="desktopDiagnosticsHeading">Diagnostics</h4><p>GuildSync ${escapeHtml(view.version || '')} · ${escapeHtml(view.os || '')}/${escapeHtml(view.arch || '')}. Local troubleshooting information for this computer; ordinary connection heartbeats continue whether detailed reporting is on or off.</p></div>
+      <span class="desktop-diagnostics-badge ${statusTone}">${escapeHtml(settings.reportingStatus || 'Off')}</span>
+    </div>
+    ${desktopDiagnosticsError ? `<div class="discord-data-error">${escapeHtml(desktopDiagnosticsError)}</div>` : ''}
+    ${desktopDiagnosticsNotice ? desktopDiagnosticsStatus(desktopDiagnosticsNotice, 'ok') : ''}
+    <dl class="desktop-diagnostics-facts">
+      <div><dt>Backend</dt><dd>${escapeHtml(state.backendConnected ? 'Connected' : 'Disconnected')}</dd></div>
+      <div><dt>Authentication</dt><dd>${escapeHtml(state.authStatus || 'Unknown')}${state.authRole ? ` · ${escapeHtml(state.authRole)}` : ''}</dd></div>
+      <div><dt>ESO</dt><dd>${escapeHtml(state.esoRunning ? 'Running' : 'Not detected')}</dd></div>
+      <div><dt>AddOns</dt><dd>${escapeHtml(addons.message || 'Not checked')}</dd></div>
+      <div><dt>SavedVariables</dt><dd>${escapeHtml(saved.message || 'Not checked')}</dd></div>
+      <div><dt>File watcher</dt><dd>${escapeHtml(watcher.watching ? `Watching ${watcher.enabledFiles || 0} file(s)` : 'Stopped')}</dd></div>
+      <div><dt>Last sync attempt</dt><dd>${escapeHtml(state.lastSyncAt ? (state.lastSyncOk ? 'Succeeded' : 'Failed') : 'None')}${state.lastSyncAt ? ` · ${escapeHtml(formatDesktopDiagnosticDate(state.lastSyncAt))}` : ''}</dd></div>
+      <div><dt>Last successful synchronization</dt><dd>${escapeHtml(formatDesktopDiagnosticDate(state.lastSuccessfulSyncAt))}${state.lastSyncKind ? ` · ${escapeHtml(state.lastSyncKind)}` : ''}</dd></div>
+      <div><dt>Diagnostic queue</dt><dd>${queue ? `${queue} report pending` : 'Empty'}</dd></div>
+      <div><dt>Last upload</dt><dd>${escapeHtml(formatDesktopDiagnosticDate(state.lastUploadAt))}${state.lastUploadMessage ? ` · ${escapeHtml(state.lastUploadMessage)}` : ''}</dd></div>
+      <div><dt>Local log storage</dt><dd>${Number(storage.files || 0)} file(s), ${Math.ceil(Number(storage.bytes || 0) / 1024)} KB of ${Math.ceil(Number(storage.maxBytes || 0) / 1024)} KB</dd></div>
+    </dl>
+    ${state.lastSyncMessage ? `<p class="roster-history-muted">Last sync detail: ${escapeHtml(state.lastSyncMessage)}</p>` : ''}
+    <form id="desktopDiagnosticsSettingsForm" class="desktop-diagnostics-settings-form">
+      <label class="desktop-diagnostics-toggle"><input id="desktopDiagnosticsReportingEnabled" type="checkbox" ${settings.reportingActive ? 'checked' : ''} ${desktopDiagnosticsSaving ? 'disabled' : ''}> <span><strong>Enable remote diagnostic reporting</strong><small>Off by default. Sends detailed desktop diagnostic entries through your authenticated GuildSync connection so administrators can troubleshoot installation and synchronization issues.</small></span></label>
+      <label class="desktop-diagnostics-duration">Temporary reporting
+        <select id="desktopDiagnosticsTemporaryHours" ${desktopDiagnosticsSaving ? 'disabled' : ''}>
+          <option value="0" ${Number(settings.temporaryHours || 0) === 0 ? 'selected' : ''}>Until I turn it off</option>
+          <option value="1" ${Number(settings.temporaryHours) === 1 ? 'selected' : ''}>For 1 hour</option>
+          <option value="24" ${Number(settings.temporaryHours) === 24 ? 'selected' : ''}>For 24 hours</option>
+          <option value="72" ${Number(settings.temporaryHours) === 72 ? 'selected' : ''}>For 72 hours</option>
+          <option value="168" ${Number(settings.temporaryHours) === 168 ? 'selected' : ''}>For 7 days</option>
+        </select>
+      </label>
+      <button class="discord-secondary-button" type="submit" ${desktopDiagnosticsSaving ? 'disabled' : ''}>${desktopDiagnosticsSaving ? 'SAVING...' : 'SAVE DIAGNOSTIC REPORTING'}</button>
+    </form>
+    <div class="desktop-diagnostics-disclosure">
+      <strong>What is transmitted</strong>
+      <p>Application version, operating system and architecture, startup/shutdown events, backend connectivity, authentication status without credentials, ESO process and AddOn/SavedVariables detection, file watcher status, synchronization success or failure, relevant error messages, last successful synchronization, and queue/upload status. Recent local diagnostic entries are included when you submit a report.</p>
+      <p><strong>Never transmitted:</strong> authentication tokens or credentials, complete SavedVariables contents, private messages, personal filesystem paths, or unrelated personal information.</p>
+    </div>
+    <div class="desktop-diagnostics-actions">
+      <button id="viewDesktopDiagnosticLogsButton" class="discord-secondary-button" type="button">${desktopDiagnosticsLogsOpen ? 'HIDE LOCAL LOGS' : 'VIEW LOCAL LOGS'}</button>
+      <button id="copyDesktopDiagnosticLogsButton" class="discord-secondary-button" type="button">COPY LOGS</button>
+      <button id="exportDesktopDiagnosticLogsButton" class="discord-secondary-button" type="button">EXPORT LOGS...</button>
+      <button id="submitDesktopDiagnosticReportButton" class="refresh-discord-button" type="button" ${desktopDiagnosticsSubmitting ? 'disabled' : ''}>${desktopDiagnosticsSubmitting ? 'SENDING...' : 'SEND DIAGNOSTIC REPORT NOW'}</button>
+    </div>
+    <p class="roster-history-muted">Sending a report now is a one-time action and does not turn on automatic reporting.</p>
+    ${desktopDiagnosticsLogsOpen ? `<pre class="desktop-diagnostics-log" tabindex="0" aria-label="Local diagnostic log">${escapeHtml(view.logText || 'No local diagnostic entries yet.')}</pre>` : ''}
+  </section>`;
+}
+
+async function loadDesktopDiagnostics() {
+  if (desktopDiagnosticsLoading) return;
+  desktopDiagnosticsLoading = true;
+  desktopDiagnosticsError = '';
+  try {
+    desktopDiagnosticsInfo = await GetDesktopDiagnostics();
+  } catch (error) {
+    desktopDiagnosticsError = formatError(error);
+  } finally {
+    desktopDiagnosticsLoading = false;
+    if (userSettingsDialogOpen) renderGuildSyncTabLayout();
+  }
+}
+
+async function saveDesktopDiagnosticsSettings(event) {
+  event?.preventDefault();
+  if (desktopDiagnosticsSaving) return;
+  desktopDiagnosticsSaving = true;
+  desktopDiagnosticsError = '';
+  desktopDiagnosticsNotice = '';
+  renderGuildSyncTabLayout();
+  try {
+    const enabled = Boolean(document.querySelector('#desktopDiagnosticsReportingEnabled')?.checked);
+    const temporaryHours = enabled ? Number(document.querySelector('#desktopDiagnosticsTemporaryHours')?.value || 0) : 0;
+    desktopDiagnosticsInfo = await SetDesktopDiagnosticReporting(enabled, temporaryHours);
+    desktopDiagnosticsNotice = enabled ? `Remote diagnostic reporting is on${temporaryHours ? ` for ${temporaryHours} hour(s)` : ''}.` : 'Remote diagnostic reporting is off.';
+    if (enabled) void uploadDesktopDiagnosticsIfEnabled();
+  } catch (error) {
+    desktopDiagnosticsError = formatError(error);
+  } finally {
+    desktopDiagnosticsSaving = false;
+    renderGuildSyncTabLayout();
+  }
+}
+
+function fallbackCopyText(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  if (!copied) throw new Error('The clipboard is not available.');
+}
+
+async function copyDesktopDiagnosticLogs() {
+  const logText = String(desktopDiagnosticsInfo?.logText || '');
+  if (!logText) {
+    desktopDiagnosticsNotice = 'There are no local diagnostic entries to copy yet.';
+    renderGuildSyncTabLayout();
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(logText);
+    else fallbackCopyText(logText);
+    desktopDiagnosticsNotice = 'Local diagnostic logs copied.';
+  } catch (error) {
+    desktopDiagnosticsError = formatError(error);
+  }
+  renderGuildSyncTabLayout();
+}
+
+async function exportDesktopDiagnosticLogs() {
+  try {
+    const path = await ExportDesktopDiagnostics();
+    if (path) desktopDiagnosticsNotice = `Diagnostic logs saved as ${String(path).split(/[\\/]/).pop()}.`;
+  } catch (error) {
+    desktopDiagnosticsError = formatError(error);
+  }
+  renderGuildSyncTabLayout();
+}
+
+function submitDesktopDiagnosticReport(report) {
+  return new Promise((resolve, reject) => {
+    if (!socket?.connected || desktopSupport.blocked) {
+      reject(new Error('GuildSync is not connected to the backend.'));
+      return;
+    }
+    let finished = false;
+    const timer = window.setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      reject(new Error('The diagnostic report timed out.'));
+    }, 30000);
+    socket.emit('guildsync:desktop-diagnostic-report', report, response => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      if (!response?.ok) reject(new Error(response?.message || 'The backend rejected the diagnostic report.'));
+      else resolve(response);
+    });
+  });
+}
+
+async function submitDesktopDiagnosticReportNow() {
+  if (desktopDiagnosticsSubmitting) return;
+  desktopDiagnosticsSubmitting = true;
+  desktopDiagnosticsError = '';
+  desktopDiagnosticsNotice = '';
+  renderGuildSyncTabLayout();
+  let report = null;
+  try {
+    report = await CreateDesktopDiagnosticReport(true);
+    if (!report?.reportId) throw new Error(report?.unavailable || 'Could not prepare a diagnostic report.');
+    const response = await submitDesktopDiagnosticReport(report);
+    desktopDiagnosticsInfo = await MarkDesktopDiagnosticReport(report.reportId, true, `Manual report accepted (${Number(response?.accepted || 0)} entries).`);
+    desktopDiagnosticsNotice = 'Diagnostic report sent to GuildSync.';
+  } catch (error) {
+    desktopDiagnosticsError = formatError(error);
+    if (report?.reportId) desktopDiagnosticsInfo = await MarkDesktopDiagnosticReport(report.reportId, false, formatError(error));
+  } finally {
+    desktopDiagnosticsSubmitting = false;
+    renderGuildSyncTabLayout();
+  }
+}
+
+async function uploadDesktopDiagnosticsIfEnabled() {
+  if (!socket?.connected || !desktopVersionAccepted || desktopSupport.blocked) return;
+  let report = null;
+  try {
+    report = await CreateDesktopDiagnosticReport(false);
+    if (!report?.reportId) return;
+    const response = await submitDesktopDiagnosticReport(report);
+    desktopDiagnosticsInfo = await MarkDesktopDiagnosticReport(report.reportId, true, `Automatic report accepted (${Number(response?.accepted || 0)} entries).`);
+  } catch (error) {
+    if (report?.reportId) desktopDiagnosticsInfo = await MarkDesktopDiagnosticReport(report.reportId, false, formatError(error));
+  }
+  if (userSettingsDialogOpen) renderGuildSyncTabLayout();
+}
+
+function startDesktopDiagnosticsAutoUpload() {
+  if (desktopDiagnosticsAutoTimer) return;
+  desktopDiagnosticsAutoTimer = window.setInterval(() => void uploadDesktopDiagnosticsIfEnabled(), 5 * 60 * 1000);
 }
 
 async function saveUserSettingsDialog() {
@@ -10413,6 +10716,7 @@ function renderUserSettingsDialog() {
             <button id="saveUserSettingsButton" class="refresh-discord-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>${userSettingsSaving ? 'SAVING...' : 'SAVE'}</button>
           </div>
         </div>
+        ${renderDesktopDiagnosticsSection()}
       </div>
     </div>
   `;
@@ -10433,6 +10737,14 @@ function wireUserSettingsDialog() {
     userSettingsForm = { savedVarsDir: String(event.target.value || '') };
   });
   document.querySelector('#saveUserSettingsButton')?.addEventListener('click', () => void saveUserSettingsDialog());
+  document.querySelector('#desktopDiagnosticsSettingsForm')?.addEventListener('submit', event => void saveDesktopDiagnosticsSettings(event));
+  document.querySelector('#viewDesktopDiagnosticLogsButton')?.addEventListener('click', () => {
+    desktopDiagnosticsLogsOpen = !desktopDiagnosticsLogsOpen;
+    renderGuildSyncTabLayout();
+  });
+  document.querySelector('#copyDesktopDiagnosticLogsButton')?.addEventListener('click', () => void copyDesktopDiagnosticLogs());
+  document.querySelector('#exportDesktopDiagnosticLogsButton')?.addEventListener('click', () => void exportDesktopDiagnosticLogs());
+  document.querySelector('#submitDesktopDiagnosticReportButton')?.addEventListener('click', () => void submitDesktopDiagnosticReportNow());
 }
 
 function openProfileMenu() {
@@ -10511,6 +10823,7 @@ async function startDiscordLogin() {
 }
 
 async function logoutGuildSync() {
+  systemDiagnosticsPanel.reset();
   voiceHotkey.stop();discordReminderControls.resetAccess();
   try {
     guildSyncSession = await LogoutGuildSync();
@@ -10600,6 +10913,9 @@ function connectSocket() {
 
   onCurrentSocket('connect', () => {
     desktopVersionAccepted = false;
+    systemDiagnosticsPanel.onSocketConnected();
+    if (typeof RecordDesktopDiagnosticConnection === 'function') void Promise.resolve(RecordDesktopDiagnosticConnection(true, 'Connected to the GuildSync backend.')).catch(() => {});
+    window.setTimeout(() => void uploadDesktopDiagnosticsIfEnabled(), 5000);
     updateStatusDot();
     window.clearTimeout(desktopVersionHandshakeTimer);
     desktopVersionHandshakeTimer=window.setTimeout(()=>{
@@ -10618,6 +10934,10 @@ function connectSocket() {
 
   onCurrentSocket('guildsync:presence',payload=>setGuildSyncPresence(payload));
   onCurrentSocket('guildsync:users-changed',payload=>userAdministrationPanel.changed(payload));
+  onCurrentSocket('guildsync:system-health-update',payload=>systemDiagnosticsPanel.applyHealthUpdate(payload));
+  onCurrentSocket('guildsync:system-log-events',payload=>systemDiagnosticsPanel.applyLogEvents(payload));
+  onCurrentSocket('guildsync:system-health-subscription-revoked',payload=>systemDiagnosticsPanel.healthRevoked(payload));
+  onCurrentSocket('guildsync:system-logs-subscription-revoked',payload=>systemDiagnosticsPanel.logsRevoked(payload));
   onCurrentSocket('guildsync:account-profile',user=>{if(socket===connectedSocket)handleCurrentAccountProfile(user);});
   onCurrentSocket('guildsync:user-switch-changed',payload=>{if(socket===connectedSocket)applyUserSwitchProfile(payload?.user);});
   onCurrentSocket('guildsync:account-removed',()=>void logoutGuildSync());
@@ -10625,6 +10945,7 @@ function connectSocket() {
 
   onCurrentSocket('connect_error', error => {
     if (error?.data?.supported === false) desktopSupport.receive(error.data);
+    if (typeof RecordDesktopDiagnosticConnection === 'function') void Promise.resolve(RecordDesktopDiagnosticConnection(false, formatError(error))).catch(() => {});
     userAdministrationPanel.stop();
     updateStatusDot();
     stopVersionCheckTimer();
@@ -10635,6 +10956,8 @@ function connectSocket() {
     window.clearTimeout(desktopVersionHandshakeTimer);
     void voiceHotkey.connection(false);
     userAdministrationPanel.stop();
+    systemDiagnosticsPanel.onSocketDisconnected();
+    if (typeof RecordDesktopDiagnosticConnection === 'function') void Promise.resolve(RecordDesktopDiagnosticConnection(false, 'Disconnected from the GuildSync backend.')).catch(() => {});
     updateStatusDot();
     stopVersionCheckTimer();
     stopESOStatusPolling();
@@ -11369,6 +11692,11 @@ function updateStatusDot() {
 }
 
 async function syncGuildSyncFileWatcherWithAuthState(options = {}) {
+  if (typeof RecordDesktopDiagnosticAuth === 'function') void Promise.resolve(RecordDesktopDiagnosticAuth(
+    Boolean(guildSyncSession?.logged_in),
+    Boolean(guildSyncSession?.allowed),
+    String(guildSyncSession?.user?.role || '')
+  )).catch(() => {});
   try {
     if (canIngestGuildSyncData() && desktopVersionAccepted) {
       await syncUserSettingsFromBackend();
@@ -11419,6 +11747,7 @@ function handleGuildSyncSavedVarsFileModified(payload = {}) {
   const displayName = label ? `${label} saved variables (${fileName})` : fileName;
 
   logGuildSyncFileWatcher(`SavedVariables change detected: ${fileName}${filePath ? ` (${filePath})` : ''}. Key: ${normalizedKey}.`, payload);
+  if (typeof RecordDesktopDiagnosticEvent === 'function') void Promise.resolve(RecordDesktopDiagnosticEvent('savedvariables.change', 'INFO', `${label || normalizedKey} SavedVariables change detected.`)).catch(() => {});
 
   addSystemMessage(`saved-vars-file-updated-${key}`, `${displayName} has been updated.`, {
     ttlMs: TRANSIENT_MESSAGE_TTL_MS
@@ -11805,5 +12134,6 @@ function escapeAttribute(value) {
   return escapeHtml(value);
 }
 
+startDesktopDiagnosticsAutoUpload();
 wireGuildSyncEvents();
 showSplash();

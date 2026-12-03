@@ -44,6 +44,11 @@ export function createBotSystemHealth({client,socket,logger,env=process.env,sche
  const connected=()=>{void tick();void queue.flush();};
  const disconnected=()=>registry.report('backend-socket',{state:'Offline',connected:false,reason:'Backend socket disconnected.'});
  socket.on('connect',connected);socket.on('disconnect',disconnected);
- const timer=schedule?setInterval(()=>{void tick();},settings.heartbeatMs):null;timer?.unref?.();void tick();
- return {...producer,configure,tick,async stop(){if(stopped)return;stopped=true;clearInterval(timer);socket.off('connect',connected);socket.off('disconnect',disconnected);registry.report('discord-bot',{state:'Stopping',reason:'Graceful shutdown requested.'});await queue.close();configureHealthReporter(null);}};
+ let timer=schedule?setInterval(()=>{void tick();},settings.heartbeatMs):null;timer?.unref?.();void tick();
+ const configureSettings=next=>{
+  Object.assign(settings,next);
+  clearInterval(timer);timer=null;
+  if(schedule){timer=setInterval(()=>{void tick();},settings.heartbeatMs);timer.unref?.();}
+ };
+ return {...producer,configure,configureSettings,tick,async stop(){if(stopped)return;stopped=true;clearInterval(timer);socket.off('connect',connected);socket.off('disconnect',disconnected);registry.report('discord-bot',{state:'Stopping',reason:'Graceful shutdown requested.'});await queue.close();configureHealthReporter(null);}};
 }

@@ -10,7 +10,8 @@ export function systemHealthSettings(env=process.env){
  const staleMs=Math.max(heartbeatMs*2,limit(env.SYSTEM_HEALTH_STALE_SECONDS,45,10,3600)*1000);
  return {heartbeatMs,staleMs,unreachableMs:Math.max(staleMs+heartbeatMs,limit(env.SYSTEM_HEALTH_UNREACHABLE_SECONDS,90,15,7200)*1000),
   dbCheckMs:limit(env.SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS,30,10,3600)*1000,retentionDays:limit(env.SYSTEM_HEALTH_HISTORY_RETENTION_DAYS,30,1,365),
-  dbTimeoutMs:limit(env.SYSTEM_HEALTH_DB_TIMEOUT_MS,3000,100,10000),maxHistoryRows:limit(env.SYSTEM_HEALTH_HISTORY_MAX_ROWS,500000,100,5000000)};
+  dbTimeoutMs:limit(env.SYSTEM_HEALTH_DB_TIMEOUT_MS,3000,100,10000),maxHistoryRows:limit(env.SYSTEM_HEALTH_HISTORY_MAX_ROWS,500000,100,5000000),
+  optionalComponentsEnabled:!/^(false|0)$/i.test(String(env.SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED ?? 'true'))};
 }
 export function sanitizeHealthRecord(record){
  if(!record||!HEALTH_STATES.has(record.state)||!/^[\w.-]{1,80}$/.test(record.component||''))throw Error('Invalid health component.');

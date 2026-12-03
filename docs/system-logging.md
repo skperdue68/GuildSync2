@@ -1,12 +1,27 @@
 # Centralized logging: backend and Discord bot
 
-This stage adds logging infrastructure to `feature/system-health-and-logging`, plus the authenticated administrator APIs for the log viewer. The dashboard UI and desktop/browser log collection remain later stages of the approved overall design.
+This stage adds logging infrastructure to `feature/system-health-and-logging`, the authenticated administrator APIs for the log viewer, and the System Logs administration page that uses them.
+
+For the consolidated feature guide, deployment steps, troubleshooting and developer examples, see [System Health and Centralized Logging](system-health-and-logging.md). This page retains the detailed logging API and storage contract.
 
 ## Behavior
 
 Existing `Log(message)` calls remain valid and default to INFO. Both original import locations remain supported: the backend entrypoint exports Log, and the bot's `src/helper.js` exports Log. New explicit methods are `Log.trace`, `Log.debug`, `Log.info`, `Log.warn`, `Log.error`, and `Log.fatal`. Pass an Error and/or metadata as additional arguments, for example `Log.error('Upload failed.', error, {correlationId: requestId})`; do not stringify the Error or pass a credential/session ID as the correlation ID.
 
 Messages, Error stacks/causes, multiline text and structured metadata are retained within size limits. Legacy service prefixes remain in console output, with a host-local timestamp as before. Runtime console log/info/warn/error/debug/trace calls are captured once using saved original console methods; the logger's own console writes do not pass through the capture bridge again. Clear failures/warnings in the entrypoints are explicitly classified; unrelated legacy messages remain INFO. Discord client warn/error/debug events are connected to these levels. DEBUG and TRACE are opt-in through the minimum level.
+
+### Severity definitions
+
+| Severity | Numeric | Meaning |
+| --- | --- | --- |
+| `TRACE` | 0 | Very detailed diagnostic flow; disabled by default. |
+| `DEBUG` | 1 | Developer troubleshooting detail; opt-in. |
+| `INFO` | 2 | Normal lifecycle, successful work and important state changes; the default and legacy `Log(message)` level. |
+| `WARN` | 3 | Recoverable or unexpected condition that needs attention. |
+| `ERROR` | 4 | A failed operation where the process continues. |
+| `FATAL` | 5 | Process-fatal failure written immediately before a nonzero exit. |
+
+`SYSTEM_LOG_LEVEL` and the per-service overrides filter events below the configured minimum. Unknown levels fall back to INFO. The administrator UI labels `WARN` as **Warning** and `INFO` as **Informational**, while retaining the stored value.
 
 Every stored event carries a UUID, UTC occurrence timestamp, server UTC receipt timestamp, severity, service, process instance ID, hostname, message, and optional metadata/error stack/correlation ID/packaged version. Services are `backend` and `discord-bot`. The receiver binds bot submissions to the bot service regardless of the source name in the payload. Instance IDs and original event IDs remain stable during retry/replay, including after restarting from fallback files.
 
@@ -41,14 +56,32 @@ Socket.IO events use the existing authenticated socket and the same permission: 
 
 Filter values are validated against known services/severities and clamped: at most 16 services or severities, 8 search words, 200 rows per page, 250 pages / 50,000 row offset, a 366-day range and 2,000 series buckets. Search, phrase, correlation and time filters are parameterized `LIKE`/`=` predicates; only validated integers and fixed formats are interpolated. Exports re-apply redaction and prefix spreadsheet formula characters, and are clipped rather than downloading the whole table.
 
+## Administration interface
+
+Admin → System Logs provides case-insensitive word search or exact-phrase search, service and severity filters, 1h/24h/7d/30d and custom ranges, ascending/descending order, page sizes up to 200, and optional instance/hostname/version/correlation filters. Filtering, searching, sorting, paging and aggregation all run in the backend; the browser never receives an unbounded result. Totals by severity and service are shown above the rows, and selecting a total re-filters the page.
+
+Rows expand in place to show the redacted message, stack trace, metadata and correlation/event IDs, with links to matching entries and to that service's health. Export downloads the current filter as CSV through the authenticated socket (live-connection cap 2,000 rows; the HTTP route uses `SYSTEM_LOG_EXPORT_MAX_ROWS`).
+
+Live tail subscribes the current filter with `guildsync:subscribe-system-logs`, prepends matching entries, deduplicates by row ID and bounds the retained list. Disconnecting or losing authorization stops the stream and marks the page stale; totals refresh separately. Filters, expanded rows, page and scroll position are retained during automatic refreshes. Empty results, database/API failures and expired sessions each have a distinct state.
+
+Admin → Diagnostics Settings provides the routine controls without editing `.env`: collection on/off, the global and per-service stored severity, retention and row caps, live streaming, console output, batch/flush timing, pending-queue limits, and fallback storage budgets. Health heartbeat, stale/unreachable thresholds, database-check interval, history retention and optional-component monitoring live on the same page. Each setting shows its effective value, whether it came from a built-in default, the startup `.env` or a GuildSync administrator override, and whether it applies live (these settings do). Values are range-checked; stale/unreachable relationships and resource ceilings are validated before a save.
+
+The page also shows stored-entry counts, oldest/newest rows, approximate table size when the database exposes it, pending queue depth, dropped and failed counts, the last successful flush, fallback file status and the last retention cleanup. Administrators can export logs, run retention cleanup, delete entries older than a chosen date and reset diagnostic statistics. Every destructive action needs a second confirmation, and all settings and cleanup operations are written to `guildsync_admin_audit`, which ordinary log retention never deletes.
+
+Opt-in desktop diagnostic reports are written to the same store with service `desktop` and appear in the System Logs service filter as **Desktop clients**. They are rate-limited and validated at ingestion, capped per client, and never include credentials, SavedVariables contents, messages, or personal filesystem paths. See [desktop diagnostics](desktop-diagnostics.md) for the client controls and data boundary.
+
+`migrations/20261203_admin_audit.sql` documents the additive audit table; the backend also creates it idempotently at startup. It is deliberately outside `guildsync_system_logs`, so log retention and delete-before actions cannot remove audit rows.
+
 ## Configuration
 
-Set these in each service's `.env`; all changes require a restart. Backend and bot examples include the full list. No new credentials or direct bot database access are required.
+Set startup defaults in each service's `.env`; routine values can be changed live from Admin → Diagnostics Settings. Backend and bot examples include the full list. No new credentials or direct bot database access are required.
 
 | Setting | Default | Meaning / validated bounds |
 | --- | --- | --- |
 | SYSTEM_LOG_ENABLED | true | Central persistence, buffering and fallback. Protected console output remains separately controlled. |
 | SYSTEM_LOG_LEVEL | INFO | Minimum TRACE, DEBUG, INFO, WARN, ERROR or FATAL. |
+| SYSTEM_LOG_BACKEND_LEVEL | (inherit) | Optional backend-only stored minimum; blank/inherit uses SYSTEM_LOG_LEVEL. |
+| SYSTEM_LOG_BOT_LEVEL | (inherit) | Optional Discord-bot stored minimum; blank/inherit uses SYSTEM_LOG_LEVEL. |
 | SYSTEM_LOG_RETENTION_DAYS | 30 | Backend expiry, 1–365 days. |
 | SYSTEM_LOG_MAX_ROWS | 500000 | Backend row cap, 100–5,000,000 rows. |
 | SYSTEM_LOG_BATCH_SIZE | 100 | Maximum records in a producer batch, 1–500. Wire byte limits may split it further. |
@@ -59,6 +92,8 @@ Set these in each service's `.env`; all changes require a restart. Backend and b
 | SYSTEM_LOG_FALLBACK_DIR | logs/system-fallback | Relative to this service root or an absolute trusted, service-owned directory; do not share a spool between processes. |
 | SYSTEM_LOG_FALLBACK_FILE_BYTES | 1048576 | Per-segment ceiling, 32 KiB–10 MiB. |
 | SYSTEM_LOG_FALLBACK_FILES | 5 | Retained segments including active, 1–20; default fallback cap 5 MiB per service. |
+| SYSTEM_LOG_FALLBACK_MAX_BYTES | 5242880 | Total fallback budget, 32 KiB–256 MiB; the oldest segments are removed first. |
+| SYSTEM_LOG_FALLBACK_RETENTION_DAYS | 30 | Fallback files older than 1–365 days are removed. |
 | SYSTEM_LOG_QUEUE_LIMIT | 1000 | In-memory event ceiling, 1–10,000. |
 | SYSTEM_LOG_QUEUE_BYTES | 4194304 | In-memory byte ceiling, 32 KiB–16 MiB. Either queue limit can drop an event. |
 | SYSTEM_LOG_WRITE_TIMEOUT_MS | 3000 | Sink/transport deadline, 50–10,000 ms. |
@@ -72,7 +107,7 @@ Bad numbers fall back or clamp to the documented bounds; unknown levels use INFO
 
 Log calls enqueue in bounded memory and keep running. Scheduled flushes drain existing fallback segments before newer memory entries. Failed batches are written to private JSONL segments using an atomic temporary-file rename. Recovery deletes a segment only after all its event batches are acknowledged; partial replay can resend previously written IDs safely. When storage is full, the oldest fallback segments are evicted and counted as dropped; memory overflow drops new events. Disk failure retains what fits in memory and increments failure counters. This is bounded best-effort delivery, not unlimited/lossless storage.
 
-`getSystemLogger().stats()` returns queued records/bytes, persisted delivery attempts, replayed events, failed attempts and dropped entries. Persisted counts include idempotent retry attempts; they are not a count of unique database rows. Database/file error paths do not call the failing sink recursively. A stuck underlying transport cannot spawn overlapping retry work. Error counters and local console remain useful when central storage is unavailable; the later health panel can surface them.
+`getSystemLogger().stats()` returns queued records/bytes, persisted delivery attempts, replayed events, failed attempts and dropped entries. Persisted counts include idempotent retry attempts; they are not a count of unique database rows. Database/file error paths do not call the failing sink recursively. A stuck underlying transport cannot spawn overlapping retry work. Error counters and local console remain useful when central storage is unavailable; System Health surfaces the logging queue counters and a Warning when failures increase.
 
 Passwords, JWTs, Discord/bot/API tokens, authorization and cookie fields, session identifiers, private keys and known secret environment values are redacted before console output, disk writes and transmission. The backend validates/redacts received bot events again. Request body/payload fields and user-home path components are suppressed. Sanitization is bounded in depth, fields, nodes and text; oversized/cyclic/unserializable metadata is summarized. Do not deliberately log secrets or full SavedVariables, chat/DM bodies, or arbitrary request objects; pattern-based redaction is a defense, not permission to collect them.
 
@@ -86,4 +121,4 @@ Existing `GUILDSYNC_GOOGLE_SHEETS_LOG_FILE` output remains available, now saniti
 
 Automated tests cover all levels and legacy arguments, Error stacks/causes, multiline/metadata, known and unknown credentials (including Basic/Digest auth), byte/count limits, disk failures/rotation/restart replay, database failures, SQL-backed uniqueness/row retention, pool deadlines/late cleanup, authenticated local Socket.IO recovery, partial acknowledgments, process shutdown and a real fatal child process. SQL behavior is exercised with an in-memory SQLite dialect adapter, not a live MariaDB instance; a disposable MariaDB deployment test remains recommended before rollout.
 
-This stage changes no Go/Wails runtime or web UI behavior, sends no real Discord messages in tests, and deploys nothing. The later System Health/viewer stages remain in the [overall implementation plan](superpowers/plans/2026-12-02-system-health-and-logging.md).
+The completed feature also includes the System Health registry/dashboard, the System Logs viewer, live and historical sockets, Diagnostics Settings, admin audit records and opt-in desktop diagnostic reporting. See [the feature guide](system-health-and-logging.md) and the [test report](system-health-and-logging-test-report.md) for the final scope and validation limits.

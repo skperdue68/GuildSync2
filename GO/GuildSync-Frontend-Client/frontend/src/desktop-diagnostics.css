@@ -1,0 +1,34 @@
+/* Desktop-only diagnostics controls in the User Settings dialog. */
+.user-settings-dialog { overflow-y: auto; }
+.user-settings-diagnostics {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, .28);
+}
+.user-settings-diagnostics-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.user-settings-diagnostics-heading h4 { margin: 0 0 4px; color: #f3f5fa; font-size: 15px; }
+.user-settings-diagnostics-heading p { margin: 0; color: #aeb8c8; font-size: 12px; line-height: 1.45; }
+.desktop-diagnostics-badge { flex: 0 0 auto; border: 1px solid #64748b; border-radius: 999px; padding: 3px 9px; color: #dbeafe; font-size: 11px; font-weight: 700; }
+.desktop-diagnostics-badge.ok { border-color: #34d399; color: #a7f3d0; }
+.desktop-diagnostics-badge.muted { color: #aeb8c8; }
+.desktop-diagnostics-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 14px; margin: 14px 0; }
+.desktop-diagnostics-facts div { min-width: 0; padding: 7px 9px; border: 1px solid rgba(100, 116, 139, .35); border-radius: 5px; background: rgba(15, 23, 42, .35); }
+.desktop-diagnostics-facts dt { color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.desktop-diagnostics-facts dd { margin: 2px 0 0; color: #e5e7eb; font-size: 12px; overflow-wrap: anywhere; }
+.desktop-diagnostics-settings-form { display: grid; gap: 10px; margin-top: 12px; }
+.desktop-diagnostics-toggle { display: flex; align-items: flex-start; gap: 9px; color: #e5e7eb; font-size: 13px; }
+.desktop-diagnostics-toggle input { margin-top: 3px; }
+.desktop-diagnostics-toggle span { display: grid; gap: 3px; }
+.desktop-diagnostics-toggle small { color: #aeb8c8; font-size: 11px; line-height: 1.45; }
+.desktop-diagnostics-duration { display: flex; align-items: center; gap: 9px; color: #dbe3ee; font-size: 12px; }
+.desktop-diagnostics-duration select { min-width: 175px; padding: 6px 8px; border: 1px solid #64748b; border-radius: 4px; background: #18212e; color: #f3f5fa; }
+.desktop-diagnostics-settings-form > button { justify-self: start; }
+.desktop-diagnostics-disclosure { margin: 12px 0; padding: 10px 12px; border-left: 3px solid #60a5fa; background: rgba(30, 64, 175, .12); color: #cbd5e1; font-size: 11px; line-height: 1.5; }
+.desktop-diagnostics-disclosure strong { color: #f3f5fa; }
+.desktop-diagnostics-disclosure p { margin: 4px 0 0; }
+.desktop-diagnostics-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.desktop-diagnostics-actions button { min-height: 34px; }
+.desktop-diagnostics-message { margin: 8px 0; font-size: 12px; }
+.desktop-diagnostics-message.ok { color: #a7f3d0; }
+.desktop-diagnostics-log { max-height: 280px; overflow: auto; margin: 10px 0 0; padding: 10px; border: 1px solid #334155; border-radius: 5px; background: #0b1220; color: #dbe3ee; font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .desktop-diagnostics-facts { grid-template-columns: 1fr; } .desktop-diagnostics-duration { align-items: flex-start; flex-direction: column; } }

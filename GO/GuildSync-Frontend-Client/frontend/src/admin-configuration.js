@@ -128,7 +128,10 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
  };
  const render=()=>{
   const editable=canEdit();
-  const groups=configuration?[...new Set(configuration.settings.map(s=>s.group))]:[];
+ // System Diagnostics has its own admin destination with audited saves and
+ // statistics; keep those settings out of the generic configuration form.
+ const settings=configuration?configuration.settings.filter(s=>s.surface!=='diagnostics'):[];
+ const groups=configuration?[...new Set(settings.map(s=>s.group))]:[];
   return `<article class="report-option-card admin-configuration-card"><div class="report-option-copy">
    <h3><button type="button" class="report-section-toggle" data-report-toggle="configuration" aria-expanded="false" aria-controls="adminConfigurationContent">Administrator Configuration <span aria-hidden="true">▾</span></button></h3>
    <div id="adminConfigurationContent" class="report-section-content" inert><div class="report-section-inner">
@@ -138,8 +141,8 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    ${configuration.botDefaultsReported?'':'<p>Bot defaults have not been reported yet. Connect the updated bot before editing its settings.</p>'}
    <form id="adminConfigurationForm">
     ${groups.map((group,groupIndex)=>{
-     const settings=configuration.settings.filter(setting=>setting.group===group);
-     const sections=[...new Set(settings.map(setting=>setting.section || ''))];
+    const settings=configuration.settings.filter(setting=>setting.group===group&&setting.surface!=='diagnostics');
+    const sections=[...new Set(settings.map(setting=>setting.section || ''))];
      const open=openGroups.has(group);
      const description=groupDescriptions[group]||'';
      return `<details class="configuration-group" data-config-group="${escape(group)}"${open?' open':''}>

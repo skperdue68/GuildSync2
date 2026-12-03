@@ -24,11 +24,15 @@ export function registerSystemLogRoutes(app, { query, requireAdmin, exportRowLim
  // Exports download as a file so a large result is not doubled by JSON encoding.
  app.get('/api/guildsync/system-logs/export', requireAdmin, async (req, res) => {
   try {
-   const result = await query.exportCsv(req.query || {}, { maxRows: exportRowLimit });
-   res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/csv; charset=utf-8',
+   const format = String(req.query?.format || 'csv').toLowerCase();
+   const result = query.exportFormatted
+    ? await query.exportFormatted(req.query || {}, { maxRows: exportRowLimit, format })
+    : await query.exportCsv(req.query || {}, { maxRows: exportRowLimit });
+   const type = format === 'json' ? 'application/json; charset=utf-8' : format === 'text' ? 'text/plain; charset=utf-8' : 'text/csv; charset=utf-8';
+   res.set({ 'Cache-Control': 'no-store', 'Content-Type': type,
     'Content-Disposition': `attachment; filename="${result.filename}"`,
     'X-GuildSync-Export-Rows': String(result.rows), 'X-GuildSync-Export-Truncated': String(result.truncated) });
-   res.send(result.csv);
+   res.send(result.content ?? result.csv);
   } catch (error) {
    const detail = failure(error);
    res.status(detail.status).json({ ok: false, message: detail.message });
@@ -48,7 +52,12 @@ export function registerSystemLogAdminSocket(socket, { query, authorize, live = 
  handle('guildsync:request-system-log-statistics', payload => query.statistics(payload));
  handle('guildsync:request-system-log-series', payload => query.series(payload));
  handle('guildsync:request-system-log-filters', () => query.filterValues());
- handle('guildsync:request-system-log-export', payload => query.exportCsv(payload, { maxRows: exportRowLimit }));
+ handle('guildsync:request-system-log-export', async payload => {
+  const format = String(payload?.format || 'csv').toLowerCase();
+  if (!query.exportFormatted) return query.exportCsv(payload, { maxRows: exportRowLimit });
+  const result = await query.exportFormatted(payload, { maxRows: exportRowLimit, format });
+  return format === 'csv' ? { ...result, csv: result.content } : result;
+ });
 
  const subscribe = async (payload, callback) => {
   if (typeof callback !== 'function') return;

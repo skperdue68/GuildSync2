@@ -1,5 +1,7 @@
 # System health monitoring
 
+For the consolidated feature guide covering permissions, logging, database schema, deployment, rollback, troubleshooting and extension examples, see [System Health and Centralized Logging](system-health-and-logging.md). This page retains the detailed health API and runtime contract.
+
 The backend and Discord bot report cross-platform health independently of centralized log collection. Stored timestamps are UTC; administration clients should format them in the administrator's local timezone.
 
 ## Status and evidence
@@ -22,6 +24,16 @@ The bot uses its existing authenticated Socket.IO connection for guildsync:repor
 
 GET /health/live exposes only a liveness boolean; GET /health/ready exposes cached readiness and returns 503 when not ready. Neither exposes private diagnostics or queries the database per request. A completely offline backend cannot report its own status through its own web interface. External monitoring can be added separately.
 
+## Administration interface
+
+The Admin tab carries four destinations: Administration (the existing settings), System Health, System Logs and Diagnostics Settings. The diagnostics destinations are shown to GuildSync administrators, but the server still performs its separate system-administrator allowlist check, so a guild administrator who is not listed sees an explicit access-required state instead of cached data.
+
+System Health shows the overall state and refresh time, component counts (Operational, Degraded, Warning, Offline, Unknown, Disabled), and one row per reporting service with its state, version, uptime, last heartbeat, last successful operation, response latency and pending/failed work. Expanding a row loads component metrics, connected instances, recent state changes and recent warnings/errors. Below the services are log activity counts, a warnings/errors chart for the selected period, recent outages and recoveries, recent significant errors, and a desktop-connection overview listing connection IDs, versions, activity and uptime without account names or tokens.
+
+Every status keeps a written label and glyph as well as a colour. Manual refresh and 60-second automatic refresh are available; live snapshots use `guildsync:subscribe-system-health`. Live, stale and unavailable data are distinguished by a badge and the last-refreshed time. Disconnects, partial API failures and 403 responses keep the last good snapshot while naming what failed. Counts, log statistics and service details link into System Logs with the service, severity and period already applied. Expanded services, the selected period and scroll position survive routine refreshes.
+
+The dashboard is rendered from `web/src/system-diagnostics.js`, which is byte-identical in the desktop and web clients. `system-diagnostics-ui.test.js` covers status wording, counts, click-through filters, partial failures, refusals, live merges, stale markers, session changes and the shared-client parity rule.
+
 ## Persistence and resource limits
 
 The additive, idempotent migrations/20261202_system_health.sql is also initialized automatically. guildsync_service_health stores latest observations; guildsync_health_history stores unique producer/event transitions. Older replay cannot overwrite a newer sequence from the same collector. Previous collector snapshots are historical, not current proof after a restart.
@@ -30,7 +42,7 @@ Heartbeats default to 15 seconds, stale Warning at 45 seconds and Unreachable at
 
 Transition history reuses the logging subsystem's bounded asynchronous queue, redaction, stable event IDs, rotated fallback and safe replay, in a separate logs/health-fallback directory per service. SYSTEM_LOG memory/disk/rotation/timeout limits also apply to this queue. Queue failures never become business-operation failures. Health history exposes its own queue counters. Remote registry entries expire after 24 hours; capacity is 512 components/128 remote producers with atomic registration rejection. Durable history retention defaults to 30 days/500,000 transitions with cleanup each minute.
 
-Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTEM_HEALTH_STALE_SECONDS, SYSTEM_HEALTH_UNREACHABLE_SECONDS, SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS, SYSTEM_HEALTH_DB_TIMEOUT_MS, SYSTEM_HEALTH_HISTORY_RETENTION_DAYS, SYSTEM_HEALTH_HISTORY_MAX_ROWS and SYSTEM_HEALTH_FALLBACK_DIR. Restart services after changing settings.
+Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTEM_HEALTH_STALE_SECONDS, SYSTEM_HEALTH_UNREACHABLE_SECONDS, SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS, SYSTEM_HEALTH_DB_TIMEOUT_MS, SYSTEM_HEALTH_HISTORY_RETENTION_DAYS, SYSTEM_HEALTH_HISTORY_MAX_ROWS, SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED and SYSTEM_HEALTH_FALLBACK_DIR. Heartbeat, threshold, database-check, history-retention and optional-monitoring values can be changed live in Admin → Diagnostics Settings; the section shows their effective values and source. The stale threshold must be at least twice the heartbeat interval, and unreachable must exceed stale plus one heartbeat. Settings changes and destructive log actions are retained in `guildsync_admin_audit` separately from log cleanup.
 
 ## Extending and validating
 
@@ -38,6 +50,6 @@ Use registry.register for additional components, report for connection/configura
 
 Focused backend system-health*.test.js and bot src/system-health.test.js cover synthetic sockets, workers, outages, recovery and multiple instances. Run full suites before deployment. Live MariaDB and platform-specific operator checks remain deployment validation; tests never send real guild messages.
 
-## Stage verification (2026-12-02)
+## Final verification (2026-12-03)
 
-Verified against master 705b73e: 1,041 backend tests, 296 bot tests, 118 frontend tests, go test ./..., server packaging regression, production web build and Wails 3 production build passed. SQL-backed tests use a SQLite dialect adapter; native MariaDB deployment has not been exercised. The requested independent review was unavailable because its service returned a usage limit; no independent approval is claimed.
+Verified with `origin/master` at `877287b`: 1,110 backend tests, 238 bot tests, 118 desktop frontend tests, `go test ./...`, the production web build, the Windows Wails 3 build and pure-Go cross-compiles passed. SQL-backed tests use an in-memory SQLite dialect adapter; native MariaDB deployment, live Discord/OAuth startup, browser walkthroughs and native macOS/Linux runtime tests were not executed. See the [test report](system-health-and-logging-test-report.md) for exact commands and limitations. No independent approval is claimed.
