@@ -11,6 +11,13 @@ const plural = (value, one, many) => `${value} ${value === 1 ? one : many}`;
 
 export const HEALTH_PERIODS = ['1h', '24h', '7d', '30d'];
 export const HEALTH_PERIOD_LABELS = { '1h': 'Last hour', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+// 15 minutes and a custom range are sent as explicit bounds; the query layer only
+// names the four fixed periods.
+export const LOG_PERIODS = ['15m', '1h', '24h', '7d', '30d', 'custom'];
+export const LOG_PERIOD_LABELS = { ...HEALTH_PERIOD_LABELS, '15m': 'Last 15 minutes', custom: 'Custom range' };
+export const LOG_VIEWS = ['table', 'console'];
+export const LOG_MODES = ['live', 'history'];
+export const LOG_PREFERENCES_KEY = 'guildsync-system-logs-preferences';
 export const LOG_SERVICES = [{ id: 'backend', label: 'Backend server' }, { id: 'discord-bot', label: 'Discord bot' }];
 export const LOG_SEVERITIES = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'];
 export const LOG_PAGE_SIZES = [25, 50, 100, 200];
@@ -43,7 +50,8 @@ export const SERVICE_LABELS = {
  backend: 'Backend Server',
  'discord-bot': 'Discord Bot',
  desktop: 'Desktop Clients',
- database: 'MariaDB'
+ database: 'MariaDB',
+ sheets: 'Sheets Exports'
 };
 
 export function statusMeta(state) {
@@ -156,7 +164,7 @@ export function severityTotals(bySeverity = []) {
 export function emptyLogFilter() {
  return {
   services: [], severities: [], search: '', phrase: '', period: '24h', from: '', to: '',
-  sort: 'desc', instanceId: '', hostname: '', version: '', correlationId: ''
+  sort: 'desc', instanceId: '', hostname: '', version: '', correlationId: '', afterRowId: 0
  };
 }
 
@@ -166,10 +174,11 @@ export function normalizeLogFilter(input = {}) {
  filter.severities = list(input.severities).map(value => text(value).toUpperCase()).filter(value => LOG_SEVERITIES.includes(value)).slice(0, 16);
  filter.search = text(input.search).slice(0, 200);
  filter.phrase = text(input.phrase).slice(0, 500);
- filter.period = HEALTH_PERIODS.includes(input.period) ? input.period : '24h';
+ filter.period = LOG_PERIODS.includes(input.period) ? input.period : '24h';
  filter.from = text(input.from);
  filter.to = text(input.to);
  filter.sort = input.sort === 'asc' ? 'asc' : 'desc';
+ filter.afterRowId = Math.max(0, Number(input.afterRowId) || 0);
  for (const key of ['instanceId', 'hostname', 'version', 'correlationId']) filter[key] = text(input[key]);
  // A word search and an exact phrase are mutually exclusive in the query layer.
  if (filter.phrase) filter.search = '';
@@ -182,13 +191,18 @@ export function buildLogQuery(filter = {}, { page = 1, limit = 50 } = {}) {
  if (normalized.services.length) query.services = normalized.services;
  if (normalized.severities.length) query.severities = normalized.severities;
  for (const key of ['search', 'phrase', 'instanceId', 'hostname', 'version', 'correlationId']) if (normalized[key]) query[key] = normalized[key];
- if (normalized.from || normalized.to) {
+ if (normalized.afterRowId) query.afterRowId = normalized.afterRowId;
+ if (normalized.period === '15m') {
+  const to = Date.now();
+  query.from = new Date(to - 15 * 60000).toISOString();
+  query.to = new Date(to).toISOString();
+ } else if (normalized.from || normalized.to) {
   const from = normalized.from ? new Date(normalized.from) : null;
   const to = normalized.to ? new Date(normalized.to) : null;
   if (from && Number.isFinite(from.getTime())) query.from = from.toISOString();
   if (to && Number.isFinite(to.getTime())) query.to = to.toISOString();
-  if (!query.from && !query.to) query.period = normalized.period;
- } else {
+  if (!query.from && !query.to && normalized.period !== 'custom') query.period = normalized.period;
+ } else if (normalized.period !== 'custom') {
   query.period = normalized.period;
  }
  return query;
@@ -202,13 +216,78 @@ export function describeLogFilter(filter = {}) {
  if (normalized.search) parts.push(`Search: "${normalized.search}"`);
  if (normalized.phrase) parts.push(`Exact phrase: "${normalized.phrase}"`);
  if (normalized.from || normalized.to) parts.push(`Range: ${normalized.from ? formatClock(normalized.from) : 'start'} to ${normalized.to ? formatClock(normalized.to) : 'now'}`);
- else parts.push(HEALTH_PERIOD_LABELS[normalized.period] || normalized.period);
+ else parts.push(LOG_PERIOD_LABELS[normalized.period] || normalized.period);
  if (normalized.instanceId) parts.push(`Instance: ${normalized.instanceId}`);
  if (normalized.hostname) parts.push(`Host: ${normalized.hostname}`);
  if (normalized.version) parts.push(`Version: ${normalized.version}`);
  if (normalized.correlationId) parts.push(`Correlation: ${normalized.correlationId}`);
  parts.push(normalized.sort === 'asc' ? 'Oldest first' : 'Newest first');
  return parts.join(' · ');
+}
+
+export function defaultLogPreferences() {
+ return { mode: 'history', view: 'table', sort: 'desc', limit: 50, autoScroll: true, monospace: false };
+}
+
+const preferenceStorage = storage => {
+ if (storage !== undefined) return storage;
+ try { return globalThis.localStorage || null; } catch { return null; }
+};
+
+export function readLogPreferences(storage) {
+ const base = defaultLogPreferences();
+ const store = preferenceStorage(storage);
+ if (!store || typeof store.getItem !== 'function') return base;
+ try {
+  const parsed = JSON.parse(store.getItem(LOG_PREFERENCES_KEY) || '{}') || {};
+  return {
+   mode: LOG_MODES.includes(parsed.mode) ? parsed.mode : base.mode,
+   view: LOG_VIEWS.includes(parsed.view) ? parsed.view : base.view,
+   sort: parsed.sort === 'asc' ? 'asc' : 'desc',
+   limit: LOG_PAGE_SIZES.includes(Number(parsed.limit)) ? Number(parsed.limit) : base.limit,
+   autoScroll: parsed.autoScroll === undefined ? base.autoScroll : Boolean(parsed.autoScroll),
+   monospace: Boolean(parsed.monospace)
+  };
+ } catch { return base; }
+}
+
+export function saveLogPreferences(storage, preferences = {}) {
+ const store = preferenceStorage(storage);
+ if (!store || typeof store.setItem !== 'function') return false;
+ try { store.setItem(LOG_PREFERENCES_KEY, JSON.stringify(preferences)); return true; } catch { return false; }
+}
+
+const escapeRegExp = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Highlighting works on the raw value and escapes every segment separately, so log
+// text can never introduce markup while matches still get a <mark>.
+export function highlightLogText(value, filter = {}) {
+ const source = String(value ?? '');
+ const phrase = text(filter.phrase);
+ const terms = phrase ? [phrase] : text(filter.search).split(/\s+/).filter(Boolean);
+ if (!source || !terms.length) return escape(source);
+ const pattern = new RegExp(terms.map(escapeRegExp).join('|'), 'gi');
+ let output = '', last = 0, marks = 0, match;
+ while ((match = pattern.exec(source)) && marks < 80) {
+  if (match.index < last) { pattern.lastIndex += 1; continue; }
+  output += escape(source.slice(last, match.index));
+  output += `<mark class="diag-highlight">${escape(match[0])}</mark>`;
+  last = match.index + match[0].length;
+  marks += 1;
+ }
+ return output + escape(source.slice(last));
+}
+
+export function formatLogEntryText(row = {}) {
+ const head = [formatClock(row.receivedAt || row.occurredAt), severityMeta(row.severity).label, serviceLabel(row.service)].filter(Boolean).join(' · ');
+ const lines = [head, String(row.message ?? '')];
+ if (row.instanceId) lines.push(`Instance: ${row.instanceId}`);
+ if (row.hostname) lines.push(`Host: ${row.hostname}`);
+ if (row.version) lines.push(`Version: ${row.version}`);
+ if (row.correlationId) lines.push(`Correlation: ${row.correlationId}`);
+ if (row.stack) lines.push('Stack:', String(row.stack));
+ if (row.metadata !== null && row.metadata !== undefined) lines.push(`Metadata: ${JSON.stringify(row.metadata)}`);
+ return lines.join('\n');
 }
 
 // Health cards link into System Logs with the same period and a sensible severity
@@ -615,32 +694,58 @@ function ensurePeriod(period) {
  return HEALTH_PERIODS.includes(period) ? period : '24h';
 }
 
-function renderLogFilters(filter, filterValues, limit) {
+function renderLogFilters(filter, filterValues, limit, state = {}) {
  const services = LOG_SERVICES.concat(list(filterValues?.services).filter(service => !LOG_SERVICES.some(item => item.id === service)).map(service => ({ id: service, label: service })));
-   const options = (values, current = '') => list(values).map(value => `<option value="${escape(value)}"${value === current ? ' selected' : ''}>${escape(value)}</option>`).join('');
+ const mode = state.mode === 'live' ? 'live' : 'history';
+ const view = state.view === 'console' ? 'console' : 'table';
+ const selectedServices = filter.services.length ? `${filter.services.length} selected` : 'All services';
+ const selectedSeverities = filter.severities.length ? `${filter.severities.length} selected` : 'All levels';
+ const option = (value, label, current = '') => `<option value="${escape(value)}"${value === current ? ' selected' : ''}>${escape(label)}</option>`;
  return `<form class="diag-log-filters" data-diag-log-form>
+  <div class="diag-log-modebar">
+   <div class="diag-segmented" role="group" aria-label="Log viewing mode">
+    <button type="button" class="diag-segment${mode === 'live' ? ' is-active' : ''}" data-diag-action="set-mode" data-mode="live" aria-pressed="${mode === 'live'}">Live</button>
+    <button type="button" class="diag-segment${mode === 'history' ? ' is-active' : ''}" data-diag-action="set-mode" data-mode="history" aria-pressed="${mode === 'history'}">Historical</button>
+   </div>
+   <span class="diag-mode-hint">${mode === 'live' ? 'Follow newly arriving entries that match these filters.' : 'Search and page through stored entries.'}</span>
+   <div class="diag-log-viewbar">
+    <label class="diag-check"><input type="checkbox" data-diag-autoscroll ${state.autoScroll === false ? '' : 'checked'}> Auto-scroll</label>
+    <label class="diag-check"><input type="checkbox" data-diag-monospace ${state.monospace ? 'checked' : ''}> Monospace</label>
+    <div class="diag-segmented" role="group" aria-label="Log layout">
+     <button type="button" class="diag-segment${view === 'table' ? ' is-active' : ''}" data-diag-action="set-view" data-view="table" aria-pressed="${view === 'table'}">Table</button>
+     <button type="button" class="diag-segment${view === 'console' ? ' is-active' : ''}" data-diag-action="set-view" data-view="console" aria-pressed="${view === 'console'}">Console</button>
+    </div>
+   </div>
+  </div>
   <div class="diag-filter-primary">
    <label class="diag-field diag-search-field">Search messages and stack traces
-    <input type="search" name="search" maxlength="200" value="${escape(filter.search)}" placeholder="Words to find, e.g. timeout sheets">
+    <input type="search" name="search" maxlength="200" value="${escape(filter.phrase || filter.search)}" placeholder="Words to find, e.g. timeout sheets" autocomplete="off">
    </label>
    <label class="diag-check"><input type="checkbox" name="phrase" ${filter.phrase ? 'checked' : ''}> Match exact phrase</label>
-   <label class="diag-field">Period
-    <select name="period">${HEALTH_PERIODS.map(value => `<option value="${value}" ${value === filter.period ? 'selected' : ''}>${escape(HEALTH_PERIOD_LABELS[value])}</option>`).join('')}</select>
+   <label class="diag-field">Time range
+    <select name="period" data-diag-log-quick>${LOG_PERIODS.map(value => option(value, LOG_PERIOD_LABELS[value], filter.period)).join('')}</select>
    </label>
    <label class="diag-field">Sort
-    <select name="sort"><option value="desc" ${filter.sort === 'desc' ? 'selected' : ''}>Newest first</option><option value="asc" ${filter.sort === 'asc' ? 'selected' : ''}>Oldest first</option></select>
+    <select name="sort" data-diag-log-quick>${option('desc', 'Newest first', filter.sort)}${option('asc', 'Oldest first', filter.sort)}</select>
    </label>
    <label class="diag-field">Rows
-    <select data-diag-log-limit>${LOG_PAGE_SIZES.map(size => `<option value="${size}" ${size === limit ? 'selected' : ''}>${size} per page</option>`).join('')}</select>
+    <select data-diag-log-limit>${LOG_PAGE_SIZES.map(size => option(String(size), `${size} per page`, String(limit))).join('')}</select>
    </label>
   </div>
+  <p class="diag-hint">Search is case-insensitive. An exact phrase replaces the word search; matches are highlighted in the results.</p>
   <div class="diag-filter-groups">
-   <fieldset class="diag-filter-group"><legend>Service</legend>${services.map(service => `<label class="diag-check"><input type="checkbox" name="service" value="${escape(service.id)}" ${filter.services.includes(service.id) ? 'checked' : ''}> ${escape(service.label)}</label>`).join('')}</fieldset>
-   <fieldset class="diag-filter-group"><legend>Severity</legend>${LOG_SEVERITIES.map(severity => `<label class="diag-check diag-tone-${severityMeta(severity).tone}"><input type="checkbox" name="severity" value="${severity}" ${filter.severities.includes(severity) ? 'checked' : ''}> ${escape(severityMeta(severity).label)}</label>`).join('')}</fieldset>
+   <details class="diag-multi">
+    <summary><span>Service</span><strong>${escape(selectedServices)}</strong></summary>
+    <fieldset class="diag-multi-list"><legend class="diag-visually-hidden">Services</legend>${services.map(service => `<label class="diag-check"><input type="checkbox" name="service" value="${escape(service.id)}" ${filter.services.includes(service.id) ? 'checked' : ''}> ${escape(service.label)}</label>`).join('')}</fieldset>
+   </details>
+   <details class="diag-multi">
+    <summary><span>Severity</span><strong>${escape(selectedSeverities)}</strong></summary>
+    <fieldset class="diag-multi-list"><legend class="diag-visually-hidden">Severities</legend>${LOG_SEVERITIES.map(severity => `<label class="diag-check diag-tone-${severityMeta(severity).tone}"><input type="checkbox" name="severity" value="${severity}" ${filter.severities.includes(severity) ? 'checked' : ''}> ${escape(severityMeta(severity).label)}</label>`).join('')}</fieldset>
+   </details>
   </div>
   <div class="diag-filter-actions">
    <button type="submit" class="refresh-discord-button">Apply filters</button>
-   <button type="button" class="diag-secondary" data-diag-action="reset-log-filters">Reset</button>
+   <button type="button" class="diag-secondary" data-diag-action="reset-log-filters">Clear all filters</button>
    <p class="diag-filter-summary">${escape(describeLogFilter(filter))}</p>
   </div>
   <details class="diag-advanced">
@@ -648,24 +753,24 @@ function renderLogFilters(filter, filterValues, limit) {
    <div class="diag-advanced-grid">
     <label class="diag-field">Custom from<input type="datetime-local" name="from" value="${escape(filter.from)}"></label>
     <label class="diag-field">Custom to<input type="datetime-local" name="to" value="${escape(filter.to)}"></label>
-    <label class="diag-field">Instance<select name="instanceId"><option value="">Any instance</option>${options(filterValues?.instances, filter.instanceId)}</select></label>
-    <label class="diag-field">Hostname<select name="hostname"><option value="">Any host</option>${options(filterValues?.hostnames, filter.hostname)}</select></label>
-    <label class="diag-field">Application version<select name="version"><option value="">Any version</option>${options(filterValues?.versions, filter.version)}</select></label>
+    <label class="diag-field">Service instance<select name="instanceId"><option value="">Any instance</option>${list(filterValues?.instances).map(value => option(value, value, filter.instanceId)).join('')}</select></label>
+    <label class="diag-field">Hostname<select name="hostname"><option value="">Any host</option>${list(filterValues?.hostnames).map(value => option(value, value, filter.hostname)).join('')}</select></label>
+    <label class="diag-field">Application version<select name="version"><option value="">Any version</option>${list(filterValues?.versions).map(value => option(value, value, filter.version)).join('')}</select></label>
     <label class="diag-field">Correlation ID<input name="correlationId" maxlength="128" value="${escape(filter.correlationId)}" placeholder="Exact correlation ID"></label>
    </div>
-   <p class="diag-hint">A custom range replaces the period when either date is set. Choose an exact phrase or a word search, not both.</p>
+   <p class="diag-hint">A custom range replaces the quick range when either date is set. The retained window is bounded by the deployment's retention settings.</p>
   </details>
  </form>`;
 }
 
-function renderLogDetail(row) {
+function renderLogDetailBody(row, filter) {
  const metadata = row.metadata && typeof row.metadata === 'object' ? JSON.stringify(row.metadata, null, 2) : '';
  const received = Date.parse(String(row.receivedAt || ''));
- const around = filter => Number.isFinite(received)
-  ? { ...filter, period: 'custom', from: new Date(received - 5 * 60000).toISOString(), to: new Date(received + 5 * 60000).toISOString() }
-  : filter;
+ const around = target => Number.isFinite(received)
+  ? { ...target, period: 'custom', from: new Date(received - 5 * 60000).toISOString(), to: new Date(received + 5 * 60000).toISOString() }
+  : target;
  const correlationLink = around({ correlationId: row.correlationId, severities: [] });
- return `<td colspan="5"><div class="diag-log-detail">
+ return `<div class="diag-log-detail">
   <dl class="diag-detail-grid">
    <div><dt>Received</dt><dd>${escape(formatClock(row.receivedAt))}</dd></div>
    <div><dt>Occurred</dt><dd>${escape(formatClock(row.occurredAt))}</dd></div>
@@ -676,14 +781,69 @@ function renderLogDetail(row) {
    <div><dt>Correlation ID</dt><dd>${escape(row.correlationId || '—')}</dd></div>
    <div><dt>Event ID</dt><dd>${escape(row.id || '—')}</dd></div>
   </dl>
-  <h4>Message</h4><p class="diag-log-full">${escape(row.message)}</p>
-  ${row.stack ? `<h4>Stack trace</h4><pre class="diag-log-stack">${escape(row.stack)}</pre>` : ''}
+  <h4>Message</h4><pre class="diag-log-full">${highlightLogText(row.message, filter)}</pre>
+  ${row.stack ? `<h4>Stack trace</h4><pre class="diag-log-stack">${highlightLogText(row.stack, filter)}</pre>` : ''}
   ${metadata ? `<h4>Metadata</h4><pre class="diag-log-stack">${escape(metadata)}</pre>` : ''}
   <div class="diag-log-entry-actions">
+   <button type="button" class="diag-link" data-diag-action="copy-log" data-row="${escape(row.rowId)}">Copy entry</button>
    ${row.correlationId ? `<button type="button" class="diag-link" data-diag-action="open-logs" data-correlation-id="${escape(row.correlationId)}" data-period="${escape(correlationLink.period)}" data-from="${escape(correlationLink.from || '')}" data-to="${escape(correlationLink.to || '')}">All entries with this correlation ID</button>` : ''}
    <button type="button" class="diag-link" data-diag-action="open-health" data-service="${escape(row.service)}">View service health</button>
   </div>
- </div></td>`;
+ </div>`;
+}
+
+function renderLogDetail(row, filter) {
+ return `<td colspan="6">${renderLogDetailBody(row, filter)}</td>`;
+}
+
+function selectionBox(row, selected, label = 'Select entry') {
+ return `<input type="checkbox" class="diag-select" data-diag-select-row data-row="${escape(row.rowId)}" ${selected.has(Number(row.rowId)) ? 'checked' : ''} aria-label="${escape(label)}">`;
+}
+
+function renderLogTable(rows, { filter, expanded, selected, monospace, now = Date.now() }) {
+ return `<div class="diag-table-shell"><table class="diag-table diag-log-table">
+  <thead><tr>
+   <th scope="col" class="diag-select-col"><input type="checkbox" class="diag-select" data-diag-select-all ${rows.length && rows.every(row => selected.has(Number(row.rowId))) ? 'checked' : ''} aria-label="Select all loaded entries"></th>
+   <th scope="col">Received</th><th scope="col">Severity</th><th scope="col">Service</th><th scope="col">Message</th><th scope="col">Instance</th>
+  </tr></thead>
+  <tbody>${rows.map(row => {
+   const isOpen = expanded.has(Number(row.rowId));
+   const isSelected = selected.has(Number(row.rowId));
+   const id = `diag-log-${row.rowId}`;
+   return `<tr class="diag-log-row diag-tone-${severityMeta(row.severity).tone}${isOpen ? ' is-open' : ''}${isSelected ? ' is-selected' : ''}">
+    <td class="diag-select-cell">${selectionBox(row, selected)}</td>
+    <td class="diag-log-time"><button type="button" class="diag-log-toggle" data-diag-action="toggle-log" data-row="${escape(row.rowId)}" aria-expanded="${isOpen}" aria-controls="${id}">${chevron}<time datetime="${escape(row.receivedAt || '')}" title="${escape(formatClock(row.receivedAt))}">${escape(formatRelative(row.receivedAt, now))}</time></button></td>
+    <td>${severityBadge(row.severity)}</td>
+    <td>${escape(serviceLabel(row.service))}</td>
+    <td class="diag-log-message${monospace ? ' is-monospace' : ''}"><span class="diag-log-text">${highlightLogText(row.message, filter)}</span> <button type="button" class="diag-link diag-row-copy" data-diag-action="copy-log" data-row="${escape(row.rowId)}" title="Copy this log entry">Copy</button></td>
+    <td>${escape(row.instanceId || '—')}</td>
+   </tr>${isOpen ? `<tr class="diag-log-detail-row" id="${id}">${renderLogDetail(row, filter)}</tr>` : ''}`;
+  }).join('')}</tbody></table></div>`;
+}
+
+function renderLogConsole(rows, { filter, expanded, selected, monospace }) {
+ return `<ol class="diag-console" aria-label="System log entries">
+  ${rows.map(row => {
+   const isOpen = expanded.has(Number(row.rowId));
+   const isSelected = selected.has(Number(row.rowId));
+   const id = `diag-console-${row.rowId}`;
+   return `<li class="diag-console-entry diag-tone-${severityMeta(row.severity).tone}${isSelected ? ' is-selected' : ''}" id="${id}">
+    <div class="diag-console-head">
+     ${selectionBox(row, selected)}
+     <button type="button" class="diag-console-toggle" data-diag-action="toggle-log" data-row="${escape(row.rowId)}" aria-expanded="${isOpen}" aria-controls="${id}-detail">
+      <time datetime="${escape(row.receivedAt || '')}">${escape(formatClock(row.receivedAt))}</time>
+      ${severityBadge(row.severity)}
+      <span class="diag-console-service">${escape(serviceLabel(row.service))}</span>
+      ${row.instanceId ? `<small>${escape(row.instanceId)}</small>` : ''}
+      ${chevron}
+     </button>
+     <button type="button" class="diag-link" data-diag-action="copy-log" data-row="${escape(row.rowId)}">Copy</button>
+    </div>
+    <pre class="diag-console-message${monospace ? ' is-monospace' : ''}">${highlightLogText(row.message, filter)}</pre>
+    ${isOpen ? `<div class="diag-console-detail" id="${id}-detail">${renderLogDetailBody(row, filter)}</div>` : ''}
+   </li>`;
+  }).join('')}
+ </ol>`;
 }
 
 export function renderSystemLogs(view = {}) {
@@ -692,71 +852,99 @@ export function renderSystemLogs(view = {}) {
   loading = false, error = '', accessDenied = false, accessMessage = '', expanded = new Set(),
   live = false, connected = true, autoRefresh = false, lastUpdated = 0, now = Date.now(),
   exporting = false, exportMessage = '', exportError = '', filterValues = null, limit = 50,
-  liveCount = 0, liveError = ''
+  liveCount = 0, liveError = '', mode = 'history', viewStyle = 'table', paused = false,
+  following = true, autoScroll = true, monospace = false, selected = new Set(),
+  copyMessage = '', copyError = '', retentionNote = ''
  } = view;
  if (accessDenied) return `<div class="system-diagnostics" data-system-diagnostics data-diag-section="logs">${renderAccessDenied({ accessMessage, section: 'logs' })}</div>`;
+ const activeMode = LOG_MODES.includes(mode) ? mode : 'history';
+ const activeView = LOG_VIEWS.includes(viewStyle) ? viewStyle : 'table';
  const fresh = freshness({ lastUpdated, connected, live, autoRefresh, now });
  const totals = severityTotals(stats?.bySeverity);
  const total = Number(pagination?.total ?? stats?.total ?? 0);
+ const countedTotal = Number(stats?.total ?? total);
  const page = Math.max(1, Number(pagination?.page) || 1);
  const pageSize = Math.max(1, Number(pagination?.limit) || limit);
  const pages = Math.max(1, Math.ceil(total / pageSize));
  const serviceStats = list(stats?.byService);
- return `<div class="system-diagnostics" data-system-diagnostics data-diag-section="logs">
+ const selectedCount = selected.size;
+ const activeSeverity = filter.severities.length === 1 ? filter.severities[0] : '';
+ const liveLabel = activeMode !== 'live' ? 'Historical mode' : paused ? 'Live paused' : connected ? 'Live mode' : 'Live disconnected';
+ const showPill = activeMode === 'live' && liveCount > 0 && (paused || !following);
+ const resultRows = list(rows);
+ const emptyText = activeMode === 'live' ? 'Waiting for matching live entries' : 'No log entries match these filters';
+ return `<div class="system-diagnostics" data-system-diagnostics data-diag-section="logs" data-log-mode="${activeMode}" data-log-view="${activeView}">
   <section class="diag-banner diag-tone-${fresh.tone}" aria-live="polite">
    <div class="diag-banner-main">
     <span class="diag-hero-glyph" aria-hidden="true">▤</span>
     <div><h3>${total ? `${count(total)} matching ${total === 1 ? 'entry' : 'entries'}` : 'System logs'}</h3>
      <p>${escape(describeLogFilter(filter))}</p>
-     <p class="diag-banner-meta"><span class="diag-freshness diag-tone-${fresh.tone}">${escape(fresh.label)}</span> ${escape(fresh.detail)}${liveCount ? ` · ${count(liveCount)} live ${liveCount === 1 ? 'entry' : 'entries'} received` : ''}</p>
+     <p class="diag-banner-meta"><span class="diag-freshness diag-tone-${fresh.tone}">${escape(fresh.label)}</span> ${escape(fresh.detail)} · ${escape(liveLabel)}${liveCount ? ` · ${count(liveCount)} new ${liveCount === 1 ? 'entry' : 'entries'}` : ''}</p>
     </div>
    </div>
    <div class="diag-banner-actions">
-    <label class="diag-check"><input type="checkbox" data-diag-live-logs ${live ? 'checked' : ''} ${connected ? '' : 'disabled'}> Live tail</label>
-    <label class="diag-check"><input type="checkbox" data-diag-auto-logs ${autoRefresh ? 'checked' : ''}> Automatic refresh</label>
-    <button type="button" class="diag-secondary" data-diag-action="export-logs" ${exporting || loading ? 'disabled' : ''}>${exporting ? 'Exporting…' : 'Export CSV'}</button>
+    ${activeMode === 'live' ? `<button type="button" class="diag-secondary" data-diag-action="toggle-pause">${paused ? 'Resume live' : 'Pause live'}</button>` : ''}
+    ${activeMode === 'history' ? `<label class="diag-check"><input type="checkbox" data-diag-auto-logs ${autoRefresh ? 'checked' : ''}> Automatic refresh</label>` : ''}
     <button type="button" class="refresh-discord-button" data-diag-action="refresh-logs" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : 'Refresh'}</button>
    </div>
   </section>
   ${liveError ? `<p class="diag-warning" role="status">${escape(liveError)}</p>` : ''}
-  ${!connected ? '<p class="diag-warning" role="status">The GuildSync websocket is disconnected. Filters and exported rows use the last known connection; live tail is paused until it reconnects.</p>' : ''}
-  ${error ? `<div class="diag-banner diag-banner-error" role="status"><strong>Log request failed.</strong> ${escape(error)}${rows.length ? ' Showing the last loaded rows.' : ''} <button type="button" class="diag-link" data-diag-action="refresh-logs">Retry</button></div>` : ''}
+  ${!connected ? '<p class="diag-warning" role="status">The GuildSync websocket is disconnected. Filters and downloaded rows use the last known connection; live mode reconnects and fills the gap when the socket returns.</p>' : ''}
+  ${error ? `<div class="diag-banner diag-banner-error" role="status"><strong>Log request failed.</strong> ${escape(error)}${resultRows.length ? ' Showing the last loaded rows.' : ''} <button type="button" class="diag-link" data-diag-action="refresh-logs">Retry</button></div>` : ''}
   ${exportMessage ? `<p class="diag-success" role="status">${escape(exportMessage)}</p>` : ''}
   ${exportError ? `<p class="diag-error" role="status">${escape(exportError)}</p>` : ''}
-  ${renderLogFilters(filter, filterValues, limit)}
-  <section class="diag-log-stats" aria-label="Matching log entry counts">
-   <button type="button" class="diag-log-count" data-diag-action="filter-severity" data-severity=""><span>All severities</span><strong>${count(total)}</strong></button>
-   ${LOG_SEVERITIES.map(severity => `<button type="button" class="diag-log-count diag-tone-${severityMeta(severity).tone}" data-diag-action="filter-severity" data-severity="${severity}"><span>${escape(severityMeta(severity).label)}</span><strong>${count(totals[severity])}</strong></button>`).join('')}
+  ${copyMessage ? `<p class="diag-success" role="status">${escape(copyMessage)}</p>` : ''}
+  ${copyError ? `<p class="diag-error" role="status">${escape(copyError)}</p>` : ''}
+  ${retentionNote ? `<p class="diag-warning" role="status">${escape(retentionNote)}</p>` : ''}
+  ${renderLogFilters(filter, filterValues, limit, { mode: activeMode, view: activeView, autoScroll, monospace })}
+  <section class="diag-log-counters" aria-label="Matching log entry counts">
+   <div class="diag-log-stats">
+    <button type="button" class="diag-log-count${filter.severities.length ? '' : ' is-active'}" data-diag-action="filter-severity" data-severity="" aria-pressed="${filter.severities.length ? 'false' : 'true'}"><span>Matching entries</span><strong>${count(countedTotal)}</strong></button>
+    ${LOG_SEVERITIES.map(severity => `<button type="button" class="diag-log-count diag-tone-${severityMeta(severity).tone}${activeSeverity === severity ? ' is-active' : ''}" data-diag-action="filter-severity" data-severity="${severity}" aria-pressed="${activeSeverity === severity}"><span>${escape(severityMeta(severity).label)}</span><strong>${count(totals[severity])}</strong></button>`).join('')}
+   </div>
+   <p class="diag-note">Counters apply the current search, service and time filters; severity counters ignore the severity selection so they stay useful for switching levels.</p>
   </section>
   ${statsError ? `<p class="diag-error" role="status">${escape(statsError)}</p>` : ''}
   ${serviceStats.length ? `<p class="diag-note">Matching services: ${serviceStats.map(row => `${escape(serviceLabel(row.service))} ${count(row.count)}`).join(' · ')}</p>` : ''}
+  <div class="diag-log-toolbar">
+   <div class="diag-copy-actions">
+    <button type="button" class="diag-secondary" data-diag-action="copy-selected" ${selectedCount ? '' : 'disabled'}>Copy selected${selectedCount ? ` (${count(selectedCount)})` : ''}</button>
+    <button type="button" class="diag-secondary" data-diag-action="copy-results" ${loading || (!total && !resultRows.length) ? 'disabled' : ''}>Copy filtered results</button>
+    <span class="diag-download-group" role="group" aria-label="Download filtered logs"><span>Download</span>
+     <button type="button" class="diag-secondary" data-diag-action="download-logs" data-format="csv" ${exporting || (!total && !resultRows.length) ? 'disabled' : ''}>CSV</button>
+     <button type="button" class="diag-secondary" data-diag-action="download-logs" data-format="text" ${exporting || (!total && !resultRows.length) ? 'disabled' : ''}>Text</button>
+     <button type="button" class="diag-secondary" data-diag-action="download-logs" data-format="json" ${exporting || (!total && !resultRows.length) ? 'disabled' : ''}>JSON</button>
+    </span>
+   </div>
+   <span class="diag-toolbar-note">${activeMode === 'live' ? (paused ? 'Live updates are paused; resume to stream new matches.' : 'New matching entries stream in automatically.') : 'Showing one page of stored entries; use Table or Console for a different layout.'}</span>
+  </div>
+  ${showPill ? `<button type="button" class="diag-new-entries" data-diag-action="follow-live"><span aria-hidden="true">↓</span> ${count(liveCount)} new ${liveCount === 1 ? 'entry' : 'entries'} · ${paused ? 'Resume and jump to latest' : 'Jump to latest'}</button>` : ''}
   <section class="diag-log-results" aria-busy="${loading}" aria-label="System log entries">
-   ${rows.length ? `<div class="diag-table-shell"><table class="diag-table diag-log-table">
-    <thead><tr><th scope="col">Received</th><th scope="col">Severity</th><th scope="col">Service</th><th scope="col">Message</th><th scope="col">Instance</th></tr></thead>
-    <tbody>${rows.map(row => {
-     const isOpen = expanded.has(row.rowId);
-     const id = `diag-log-${row.rowId}`;
-     return `<tr class="diag-log-row diag-tone-${severityMeta(row.severity).tone}${isOpen ? ' is-open' : ''}">
-      <td class="diag-log-time"><button type="button" class="diag-log-toggle" data-diag-action="toggle-log" data-row="${escape(row.rowId)}" aria-expanded="${isOpen}" aria-controls="${id}">${chevron}<time datetime="${escape(row.receivedAt || '')}" title="${escape(formatClock(row.receivedAt))}">${escape(formatRelative(row.receivedAt, now))}</time></button></td>
-      <td>${severityBadge(row.severity)}</td>
-      <td>${escape(serviceLabel(row.service))}</td>
-      <td class="diag-log-message">${escape(row.message)}</td>
-      <td>${escape(row.instanceId || '—')}</td>
-     </tr>${isOpen ? `<tr class="diag-log-detail-row" id="${id}">${renderLogDetail(row)}</tr>` : ''}`;
-    }).join('')}</tbody></table></div>` : loading ? '<p class="diag-loading" role="status">Loading matching log entries…</p>' : `<div class="diag-empty-state"><h3>No log entries match these filters</h3><p>${escape(describeLogFilter(filter))}</p><button type="button" class="diag-secondary" data-diag-action="reset-log-filters">Reset filters</button></div>`}
+   ${resultRows.length
+    ? activeView === 'console'
+     ? renderLogConsole(resultRows, { filter, expanded, selected, monospace })
+     : renderLogTable(resultRows, { filter, expanded, selected, monospace, now })
+    : loading ? '<p class="diag-loading" role="status">Loading matching log entries…</p>'
+    : `<div class="diag-empty-state"><h3>${escape(emptyText)}</h3><p>${escape(describeLogFilter(filter))}</p><button type="button" class="diag-secondary" data-diag-action="reset-log-filters">Clear all filters</button></div>`}
   </section>
-  <nav class="diag-pagination" aria-label="System log pages">
-   <button type="button" class="diag-secondary" data-diag-action="page-prev" ${page <= 1 || loading ? 'disabled' : ''}>Previous</button>
-   <span>Page ${count(page)} of ${count(pages)} · ${count(total)} ${total === 1 ? 'entry' : 'entries'}</span>
-   <button type="button" class="diag-secondary" data-diag-action="page-next" ${page >= pages || loading ? 'disabled' : ''}>Next</button>
-  </nav>
+  ${activeMode === 'live'
+   ? `<p class="diag-pagination-note">Showing the latest ${count(resultRows.length)} matching ${resultRows.length === 1 ? 'entry' : 'entries'}${total ? ` of ${count(total)} in this window` : ''}${selectedCount ? ` · ${count(selectedCount)} selected` : ''}. Downloads include matching stored entries up to the connection's export limit.</p>`
+   : `<nav class="diag-pagination" aria-label="System log pages">
+   <span>${count(resultRows.length)} of ${count(total)} entries${selectedCount ? ` · ${count(selectedCount)} selected` : ''}</span>
+   <div class="diag-pagination-controls">
+    <button type="button" class="diag-secondary" data-diag-action="page-prev" ${page <= 1 || loading ? 'disabled' : ''}>Previous</button>
+    <span>Page ${count(page)} of ${count(pages)}</span>
+    <button type="button" class="diag-secondary" data-diag-action="page-next" ${page >= pages || loading ? 'disabled' : ''}>Next</button>
+   </div>
+  </nav>`}
  </div>`;
 }
 
-function saveCsv(csv, filename) {
+function saveCsv(content, filename) {
  try {
   if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return false;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const type = /\.json$/i.test(filename || '') ? 'application/json;charset=utf-8' : /\.txt$/i.test(filename || '') ? 'text/plain;charset=utf-8' : 'text/csv;charset=utf-8';
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -771,9 +959,27 @@ function saveCsv(csv, filename) {
 
 const permissionFailure = error => /system administrator|administrator access|system diagnostics|permission|not authorized|forbidden|access is required/i.test(String(error?.message || error || ''));
 
+const copyToClipboard = async value => {
+ if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+  await navigator.clipboard.writeText(String(value));
+  return true;
+ }
+ if (typeof document === 'undefined') return false;
+ const area = document.createElement('textarea');
+ area.value = String(value);
+ area.setAttribute('readonly', '');
+ area.style.position = 'fixed';
+ area.style.opacity = '0';
+ document.body.append(area);
+ area.select();
+ const copied = typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
+ area.remove();
+ return copied;
+};
+
 export function createSystemDiagnosticsPanel({
  request, getSessionKey = () => 'default', canAccess = () => false, now = Date.now,
- onChange = () => {}, download = saveCsv,
+ onChange = () => {}, download = saveCsv, copy = copyToClipboard, storage,
  schedule = (work, delay) => (typeof setInterval === 'function' ? setInterval(work, delay) : null),
  cancel = timer => { if (timer && typeof clearInterval === 'function') clearInterval(timer); }
 } = {}) {
@@ -781,8 +987,10 @@ export function createSystemDiagnosticsPanel({
  let active = false;
  let sessionKey = getSessionKey();
  let generation = 0;
+ const preferences = readLogPreferences(storage);
  const timers = { health: null, logs: null };
  const wired = new WeakSet();
+ const scrollBound = new WeakSet();
  let health, logs;
 
  const freshHealth = () => ({
@@ -792,10 +1000,12 @@ export function createSystemDiagnosticsPanel({
   lastUpdated: 0, live: true, subscribed: false, liveError: '', connected: true, autoRefresh: true
  });
  const freshLogs = () => ({
-  filter: emptyLogFilter(), rows: [], pagination: null, stats: null, statsError: '',
-  loading: false, error: '', accessDenied: false, accessMessage: '', expanded: new Set(),
-  limit: 50, live: false, subscribed: false, liveCount: 0, liveError: '', exportBusy: false,
-  exportMessage: '', exportError: '', filterValues: null, lastUpdated: 0, connected: true, autoRefresh: false
+  filter: { ...emptyLogFilter(), sort: preferences.sort }, rows: [], pagination: null, stats: null, statsError: '',
+  loading: false, error: '', accessDenied: false, accessMessage: '', expanded: new Set(), selected: new Set(),
+  limit: preferences.limit, live: preferences.mode === 'live', mode: preferences.mode, viewStyle: preferences.view,
+  subscribed: false, subscribedQuery: '', paused: false, following: true, autoScroll: preferences.autoScroll, monospace: preferences.monospace,
+  liveCount: 0, liveError: '', exportBusy: false, exportMessage: '', exportError: '', copyMessage: '', copyError: '',
+  filterValues: null, lastUpdated: 0, connected: true, autoRefresh: false, lastRowId: 0, retentionNote: ''
  });
  health = freshHealth();
  logs = freshLogs();
@@ -826,13 +1036,70 @@ export function createSystemDiagnosticsPanel({
  const stopTimers = () => { stopTimer('health'); stopTimer('logs'); };
  const connected = () => health.connected;
 
+ const savePreferences = () => saveLogPreferences(storage, {
+  mode: logs.mode, view: logs.viewStyle, sort: logs.filter.sort,
+  limit: logs.limit, autoScroll: logs.autoScroll, monospace: logs.monospace
+ });
+
+ const byReceived = (left, right) => {
+  const a = Date.parse(left.receivedAt || left.occurredAt || '') || 0;
+  const b = Date.parse(right.receivedAt || right.occurredAt || '') || 0;
+  return a - b || (Number(left.rowId) || 0) - (Number(right.rowId) || 0);
+ };
+
+ // Live batches and reconnect catch-up share one merge so a row can never be
+ // inserted twice, and old rows fall away without changing the sort order.
+ function mergeLiveRows(incoming, { countNew = false } = {}) {
+  const existing = new Set(logs.rows.map(row => Number(row.rowId)));
+  const fresh = list(incoming).filter(row => row && !existing.has(Number(row.rowId)));
+  if (!fresh.length) return 0;
+  const combined = [...logs.rows, ...fresh].sort(byReceived);
+  logs.rows = combined.slice(-500);
+  logs.lastRowId = logs.rows.reduce((max, row) => Math.max(max, Number(row.rowId) || 0), logs.lastRowId);
+  if (countNew && (!logs.following || !logs.autoScroll || logs.paused)) logs.liveCount += fresh.length;
+  return fresh.length;
+ }
+
+ function logScrollHost() {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector('.reports-scroll-area');
+ }
+
+ function atNewest(host) {
+  if (!host) return true;
+  if (logs.filter.sort === 'asc') return host.scrollHeight - host.scrollTop - host.clientHeight < 96;
+  return host.scrollTop < 96;
+ }
+
+ function scrollToNewest() {
+  const host = logScrollHost();
+  if (!host) return;
+  host.scrollTop = logs.filter.sort === 'asc' ? host.scrollHeight : 0;
+ }
+
+ async function catchUpLive() {
+  if (logs.mode !== 'live' || logs.paused || !logs.lastRowId || !connected()) return 0;
+  let after = logs.lastRowId, added = 0;
+  for (let round = 0; round < 10; round += 1) {
+   const query = { ...buildLogQuery(logs.filter, { page: 1, limit: 200 }), sort: 'asc', afterRowId: after };
+   const response = await request('guildsync:request-system-logs', query);
+   if (!response?.ok) throw Error(response?.message || 'Missed live entries could not be recovered.');
+   const batch = list(response.logs);
+   added += mergeLiveRows(batch);
+   const next = batch.reduce((max, row) => Math.max(max, Number(row.rowId) || 0), after);
+   if (batch.length < 200 || next <= after) break;
+   after = next;
+  }
+  return added;
+ }
+
  async function unsubscribe(kind) {
   try {
    if (kind === 'health' && health.subscribed) await request('guildsync:unsubscribe-system-health', {});
    if (kind === 'logs' && logs.subscribed) await request('guildsync:unsubscribe-system-logs', {});
   } catch { /* A disconnected socket has nothing left to unsubscribe. */ }
   if (kind === 'health') health.subscribed = false;
-  if (kind === 'logs') logs.subscribed = false;
+  if (kind === 'logs') { logs.subscribed = false; logs.subscribedQuery = ''; }
  }
 
  async function syncHealthSubscription() {
@@ -852,11 +1119,21 @@ export function createSystemDiagnosticsPanel({
 
  async function syncLogSubscription() {
   if (!logs.live || !active || section !== 'logs' || !connected() || !canAccess()) { await unsubscribe('logs'); return; }
+  const query = buildLogQuery(logs.filter, { page: 1, limit: 1 });
+  // A live subscription follows new rows; a fixed time window would stop
+  // matching as soon as it elapsed, so the historical range stays on the load.
+  delete query.period;
+  delete query.from;
+  delete query.to;
+  const key = JSON.stringify(query);
+  // A filter change must replace the server-side subscription, not reuse the old one.
+  if (logs.subscribed && logs.subscribedQuery !== key) await unsubscribe('logs');
   if (logs.subscribed) return;
   try {
-   const response = await request('guildsync:subscribe-system-logs', buildLogQuery(logs.filter, { page: 1, limit: 1 }));
+   const response = await request('guildsync:subscribe-system-logs', query);
    if (!response?.ok || !response.subscription) throw Error(response?.message || 'Live log streaming is unavailable.');
    logs.subscribed = true;
+   logs.subscribedQuery = key;
    logs.liveError = '';
   } catch (error) {
    logs.subscribed = false;
@@ -876,7 +1153,8 @@ export function createSystemDiagnosticsPanel({
  }
  function startLogsTimer() {
   stopTimer('logs');
-  if (!active || section !== 'logs' || !logs.autoRefresh || !canAccess()) return;
+  // Live mode has the socket subscription; polling would replace the buffered rows.
+  if (!active || section !== 'logs' || logs.mode === 'live' || !logs.autoRefresh || !canAccess()) return;
   timers.logs = schedule(() => {
    if (!active || section !== 'logs') return;
    if (typeof document !== 'undefined' && (document.hidden || document.activeElement?.closest?.('[data-system-diagnostics]'))) return;
@@ -981,9 +1259,11 @@ export function createSystemDiagnosticsPanel({
   logs.exportMessage = '';
   logs.accessDenied = false;
   if (!quiet) onChange();
-  const page = Math.max(1, Number(logs.page) || 1);
+  const page = logs.mode === 'live' ? 1 : Math.max(1, Number(logs.page) || 1);
   const listQuery = buildLogQuery(logs.filter, { page, limit: logs.limit });
-  const statsQuery = buildLogQuery(logs.filter, { page: 1, limit: 1 });
+  // Counters deliberately ignore the severity selection: the totals must still
+  // show how many entries each severity would offer when switching filters.
+  const statsQuery = buildLogQuery({ ...logs.filter, severities: [] }, { page: 1, limit: 1 });
   const [rows, stats, filters] = await Promise.allSettled([
    request('guildsync:request-system-logs', listQuery),
    request('guildsync:request-system-log-statistics', statsQuery),
@@ -991,11 +1271,15 @@ export function createSystemDiagnosticsPanel({
   ]);
   if (current !== generation) return false;
   if (rows.status === 'fulfilled' && rows.value?.ok) {
-   logs.rows = list(rows.value.logs);
+   logs.rows = list(rows.value.logs).sort(byReceived);
    logs.pagination = rows.value.pagination || { page, limit: logs.limit, total: logs.rows.length, hasMore: false };
    logs.page = Number(logs.pagination.page) || page;
+   logs.lastRowId = logs.rows.reduce((max, row) => Math.max(max, Number(row.rowId) || 0), 0);
    logs.liveCount = 0;
+   logs.selected = new Set();
+   if (!quiet) logs.following = true;
    logs.error = '';
+   logs.retentionNote = '';
   } else {
    const reason = rows.status === 'rejected' ? rows.reason : Error(rows.value?.message || 'System logs are unavailable.');
    logs.error = permissionMessage(reason);
@@ -1007,9 +1291,9 @@ export function createSystemDiagnosticsPanel({
   logs.loading = false;
   logs.lastUpdated = now();
   onChange();
-  if (logs.live && active && section === 'logs') void syncLogSubscription();
+    if (logs.live && !logs.paused && active && section === 'logs') void syncLogSubscription();
   return true;
- }
+}
 
  function setPeriod(period) {
   health.period = ensurePeriod(period);
@@ -1026,9 +1310,11 @@ export function createSystemDiagnosticsPanel({
 
  function openLogs(filter = {}) {
   section = 'logs';
-  logs.filter = normalizeLogFilter(filter);
+  // Preserve the administrator's sort choice when another page links here.
+  logs.filter = normalizeLogFilter({ sort: logs.filter.sort, ...filter });
   logs.page = 1;
   logs.expanded = new Set();
+  logs.selected = new Set();
   logs.rows = [];
   logs.pagination = null;
   logs.stats = null;
@@ -1037,7 +1323,13 @@ export function createSystemDiagnosticsPanel({
   logs.accessDenied = false;
   logs.exportMessage = '';
   logs.exportError = '';
+  logs.copyMessage = '';
+  logs.copyError = '';
+  logs.retentionNote = '';
   logs.liveCount = 0;
+  logs.lastRowId = 0;
+  logs.paused = false;
+  logs.following = true;
   logs.lastUpdated = 0;
   if (active) void loadLogs();
   return true;
@@ -1069,15 +1361,17 @@ export function createSystemDiagnosticsPanel({
    return;
   }
   if (section === 'health') {
+   await unsubscribe('logs');
    startHealthTimer();
    if (!health.summary && !health.loading) void loadHealth();
    else if (health.live && !health.subscribed) void syncHealthSubscription();
    return;
   }
   if (section === 'logs') {
+   await unsubscribe('health');
    startLogsTimer();
    if (!logs.lastUpdated && !logs.loading) void loadLogs();
-   else if (logs.live && !logs.subscribed) void syncLogSubscription();
+   else if (logs.live && !logs.paused && !logs.subscribed) void syncLogSubscription();
    return;
   }
   await unsubscribe('health');
@@ -1109,19 +1403,20 @@ export function createSystemDiagnosticsPanel({
  }
 
  function applyLogEvents(payload) {
-  if (!payload?.ok || !active || section !== 'logs' || !canAccess() || !Array.isArray(payload.logs)) return false;
-  const existing = new Set(logs.rows.map(row => row.rowId));
-  let added = 0;
-  for (const row of payload.logs) {
-   if (!row || existing.has(row.rowId)) continue;
-   logs.rows.unshift(row);
-   existing.add(row.rowId);
-   added += 1;
+  if (!payload?.ok || logs.mode !== 'live' || !active || section !== 'logs' || !canAccess() || !Array.isArray(payload.logs)) return false;
+  if (logs.paused) {
+   const arrivals = payload.logs.filter(row => Number(row?.rowId) > logs.lastRowId).length;
+   if (arrivals) { logs.liveCount += arrivals; logs.lastUpdated = now(); onChange(); }
+   return false;
   }
-  logs.rows = logs.rows.slice(0, 500);
-  logs.liveCount += added + (Number(payload.dropped) || 0);
+  const added = mergeLiveRows(payload.logs, { countNew: true });
+  const dropped = Number(payload.dropped) || 0;
+  if (dropped && (!logs.following || !logs.autoScroll)) logs.liveCount += dropped;
   logs.lastUpdated = now();
-  if (added) onChange();
+  if (added) {
+   onChange();
+   if (logs.following && logs.autoScroll) queueMicrotask(scrollToNewest);
+  }
   return added > 0;
  }
 
@@ -1154,7 +1449,18 @@ export function createSystemDiagnosticsPanel({
   setConnected(true);
   if (!active) return;
   if (section === 'health') { void loadHealth({ quiet: true }); if (health.live) void syncHealthSubscription(); }
-  if (section === 'logs') { void loadLogs({ quiet: true }); if (logs.live) void syncLogSubscription(); }
+  if (section === 'logs') {
+   if (logs.mode === 'live') {
+    void (async () => {
+     try { await catchUpLive(); } catch (error) { logs.liveError = permissionMessage(error); }
+     if (!logs.lastUpdated && !logs.loading) await loadLogs({ quiet: true });
+     else await syncLogSubscription();
+     onChange();
+    })();
+   } else {
+    void loadLogs({ quiet: true });
+   }
+  }
   onChange();
  }
 
@@ -1163,20 +1469,78 @@ export function createSystemDiagnosticsPanel({
   if (active && (section === 'health' || section === 'logs')) onChange();
  }
 
- async function exportLogs() {
+ async function downloadLogs(format = 'csv') {
   if (!canAccess() || logs.exportBusy) return false;
+  const requested = ['csv', 'text', 'json'].includes(String(format).toLowerCase()) ? String(format).toLowerCase() : 'csv';
   logs.exportBusy = true;
   logs.exportMessage = '';
   logs.exportError = '';
+  logs.retentionNote = '';
   onChange();
   try {
-   const response = await request('guildsync:request-system-log-export', buildLogQuery(logs.filter, { page: 1, limit: logs.limit }));
-   if (!response?.ok) throw Error(response?.message || 'The log export could not be created.');
-   const saved = download(response.csv || '', response.filename || 'guildsync-system-logs.csv');
-   logs.exportMessage = `${saved ? 'Exported' : 'Prepared'} ${count(response.rows)} ${Number(response.rows) === 1 ? 'row' : 'rows'}${response.truncated ? ' (the live connection export stops at its row limit)' : ''}.`;
+   const response = await request('guildsync:request-system-log-export', { ...buildLogQuery(logs.filter, { page: 1, limit: logs.limit }), format: requested });
+   if (!response?.ok) throw Error(response?.message || 'The log download could not be created.');
+   const content = response.content ?? response.csv ?? '';
+   const fallback = `guildsync-system-logs.${requested === 'json' ? 'json' : requested === 'text' ? 'txt' : 'csv'}`;
+   const saved = download(content, response.filename || fallback);
+   logs.exportMessage = `${saved ? 'Downloaded' : 'Prepared'} ${count(response.rows)} ${Number(response.rows) === 1 ? 'entry' : 'entries'} as ${requested.toUpperCase()}.`;
+   if (response.truncated) logs.retentionNote = `The download stopped at the connection's ${count(response.maxRows || 2000)} row limit; narrow the filters for a complete file.`;
   } catch (error) {
    if (markDenied(error, logs)) logs.exportError = '';
    else logs.exportError = permissionMessage(error);
+  } finally {
+   logs.exportBusy = false;
+   onChange();
+  }
+  return true;
+ }
+
+ async function exportLogs() {
+  return downloadLogs('csv');
+ }
+
+ async function copyEntries(rows, message) {
+  const values = list(rows);
+  if (!values.length) return false;
+  logs.copyError = '';
+  logs.copyMessage = '';
+  try {
+   const copied = await copy(values.map(formatLogEntryText).join('\n\n'));
+   if (!copied) throw Error('The clipboard is unavailable in this window.');
+   logs.copyMessage = message(values.length);
+  } catch (error) {
+   logs.copyError = permissionMessage(error);
+  }
+  onChange();
+  return true;
+ }
+
+ async function copyLog(rowId) {
+  const row = logs.rows.find(item => Number(item.rowId) === Number(rowId));
+  return row ? copyEntries([row], () => 'Copied the selected log entry.') : false;
+ }
+
+ function copySelected() {
+  const rows = logs.rows.filter(row => logs.selected.has(Number(row.rowId)));
+  return rows.length ? copyEntries(rows, number => `Copied ${count(number)} selected ${number === 1 ? 'entry' : 'entries'}.`) : false;
+ }
+
+ async function copyResults() {
+  if (!canAccess() || logs.exportBusy) return false;
+  logs.copyError = '';
+  logs.copyMessage = '';
+  logs.exportBusy = true;
+  onChange();
+  try {
+   const response = await request('guildsync:request-system-log-export', { ...buildLogQuery(logs.filter, { page: 1, limit: logs.limit }), format: 'text' });
+   if (!response?.ok) throw Error(response?.message || 'The filtered log text could not be created.');
+   const copied = await copy(response.content ?? response.text ?? '');
+   if (!copied) throw Error('The clipboard is unavailable in this window.');
+   logs.copyMessage = `Copied ${count(response.rows)} filtered ${Number(response.rows) === 1 ? 'entry' : 'entries'}.`;
+   if (response.truncated) logs.retentionNote = `The clipboard copy stopped at the connection's ${count(response.maxRows || 2000)} row limit; narrow the filters for complete results.`;
+  } catch (error) {
+   if (markDenied(error, logs)) logs.copyError = '';
+   else logs.copyError = permissionMessage(error);
   } finally {
    logs.exportBusy = false;
    onChange();
@@ -1189,29 +1553,124 @@ export function createSystemDiagnosticsPanel({
   else { logs.autoRefresh = Boolean(value); startLogsTimer(); }
  }
 
+ async function setMode(next, { load = true } = {}) {
+  if (!LOG_MODES.includes(next)) return false;
+  if (logs.mode === next) return true;
+  logs.mode = next;
+  logs.live = next === 'live';
+  logs.paused = false;
+  logs.liveCount = 0;
+  logs.liveError = '';
+  logs.following = true;
+  logs.selected = new Set();
+  logs.expanded = new Set();
+  logs.rows = [];
+  logs.lastRowId = 0;
+  logs.copyMessage = '';
+  logs.copyError = '';
+  savePreferences();
+  startLogsTimer();
+  if (next === 'history') await unsubscribe('logs');
+  if (active && section === 'logs' && load) return loadLogs();
+  onChange();
+  return true;
+ }
+
  function setLiveLogs(value) {
-  logs.live = Boolean(value);
-  if (logs.live) void syncLogSubscription();
-  else void unsubscribe('logs');
+  return setMode(value ? 'live' : 'history');
+ }
+
+ function setView(next) {
+  if (!LOG_VIEWS.includes(next)) return false;
+  logs.viewStyle = next;
+  savePreferences();
+  onChange();
+  return true;
+ }
+
+ function setAutoScroll(value) {
+  logs.autoScroll = Boolean(value);
+  logs.following = logs.autoScroll;
+  if (logs.autoScroll) logs.liveCount = 0;
+  savePreferences();
+  onChange();
+  if (logs.autoScroll) queueMicrotask(scrollToNewest);
+  return true;
+ }
+
+ function setMonospace(value) {
+  logs.monospace = Boolean(value);
+  savePreferences();
+  onChange();
+  return true;
+ }
+
+ async function togglePause() {
+  if (logs.mode !== 'live') return false;
+  if (logs.paused) {
+   logs.paused = false;
+   logs.following = true;
+   logs.liveCount = 0;
+   try { await catchUpLive(); } catch (error) { logs.liveError = permissionMessage(error); }
+   if (active && section === 'logs' && connected() && !logs.subscribed) await syncLogSubscription();
+   onChange();
+   if (logs.autoScroll) queueMicrotask(scrollToNewest);
+  } else {
+   logs.paused = true;
+   // Keep the subscription so the paused view can count arrivals; rows are
+   // recovered by cursor when the administrator resumes.
+   onChange();
+  }
+  return true;
+ }
+
+ async function followLive() {
+  if (logs.paused) await togglePause();
+  logs.following = true;
+  logs.liveCount = 0;
+  onChange();
+  queueMicrotask(scrollToNewest);
+  return true;
+ }
+
+ function toggleSelected(rowId) {
+  const id = Number(rowId);
+  if (!id) return false;
+  if (logs.selected.has(id)) logs.selected.delete(id); else logs.selected.add(id);
+  onChange();
+  return true;
+ }
+
+ function selectVisible(value) {
+  logs.selected = value ? new Set(logs.rows.map(row => Number(row.rowId))) : new Set();
+  onChange();
+  return true;
  }
 
  function filterBySeverity(severity) {
-  logs.filter = { ...logs.filter, severities: severity ? [String(severity).toUpperCase()] : [] };
+  const target = String(severity || '').toUpperCase();
+  const already = target && logs.filter.severities.length === 1 && logs.filter.severities[0] === target;
+  logs.filter = { ...logs.filter, severities: target && !already ? [target] : [] };
   logs.page = 1;
   logs.expanded = new Set();
+  logs.selected = new Set();
+  logs.lastRowId = 0;
   return loadLogs();
  }
 
  function setPage(page) {
   logs.page = Math.max(1, Math.floor(Number(page) || 1));
   logs.expanded = new Set();
+  logs.selected = new Set();
   return loadLogs();
  }
 
  function resetFilters() {
-  logs.filter = emptyLogFilter();
+  logs.filter = { ...emptyLogFilter(), sort: logs.filter.sort };
   logs.page = 1;
   logs.expanded = new Set();
+  logs.selected = new Set();
+  logs.lastRowId = 0;
   return loadLogs();
  }
 
@@ -1227,6 +1686,7 @@ export function createSystemDiagnosticsPanel({
   filter.severities = data.getAll('severity').map(text).filter(Boolean);
   filter.period = text(data.get('period')) || '24h';
   filter.sort = text(data.get('sort')) || 'desc';
+  filter.afterRowId = 0;
   filter.from = text(data.get('from'));
   filter.to = text(data.get('to'));
   filter.instanceId = text(data.get('instanceId'));
@@ -1266,6 +1726,14 @@ export function createSystemDiagnosticsPanel({
    case 'reset-log-filters': await resetFilters(); return;
    case 'filter-severity': await filterBySeverity(element.dataset.severity || ''); return;
    case 'export-logs': await exportLogs(); return;
+   case 'download-logs': await downloadLogs(element.dataset.format || 'csv'); return;
+   case 'copy-log': await copyLog(element.dataset.row); return;
+   case 'copy-selected': await copySelected(); return;
+   case 'copy-results': await copyResults(); return;
+   case 'set-mode': await setMode(element.dataset.mode, { load: active }); return;
+   case 'set-view': setView(element.dataset.view); return;
+   case 'toggle-pause': await togglePause(); return;
+   case 'follow-live': await followLive(); return;
    default: return;
   }
  }
@@ -1287,8 +1755,17 @@ export function createSystemDiagnosticsPanel({
     if (!form) return;
     event.preventDefault();
     logs.filter = readFilterForm(form);
+    if (logs.filter.period === 'custom' && !logs.filter.from && !logs.filter.to) {
+     logs.retentionNote = 'Choose a start or end time for the custom range before applying.';
+     onChange();
+     return;
+    }
     logs.page = 1;
     logs.expanded = new Set();
+    logs.selected = new Set();
+    logs.lastRowId = 0;
+    logs.retentionNote = '';
+    savePreferences();
     void loadLogs();
    });
    container.addEventListener('change', event => {
@@ -1296,13 +1773,38 @@ export function createSystemDiagnosticsPanel({
     if (target.matches?.('[data-diag-health-period]')) { void setPeriod(target.value); return; }
     if (target.matches?.('[data-diag-auto-health]')) { setAutoRefresh('health', target.checked); rerender(); return; }
     if (target.matches?.('[data-diag-auto-logs]')) { setAutoRefresh('logs', target.checked); rerender(); return; }
-    if (target.matches?.('[data-diag-live-logs]')) { setLiveLogs(target.checked); rerender(); return; }
+    if (target.matches?.('[data-diag-live-logs]')) { void setLiveLogs(target.checked); rerender(); return; }
+    if (target.matches?.('[data-diag-autoscroll]')) { setAutoScroll(target.checked); rerender(); return; }
+    if (target.matches?.('[data-diag-monospace]')) { setMonospace(target.checked); rerender(); return; }
+    if (target.matches?.('[data-diag-select-all]')) { selectVisible(target.checked); return; }
+    if (target.matches?.('[data-diag-select-row]')) { toggleSelected(target.dataset.row); return; }
+    if (target.matches?.('[data-diag-log-quick]')) {
+     // A custom range needs its two date fields, so wait for Apply instead of
+     // immediately querying an empty custom window.
+     if (target.name === 'period' && target.value === 'custom') return;
+     const form = target.closest('[data-diag-log-form]');
+     if (form?.requestSubmit) form.requestSubmit();
+     else form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+     return;
+    }
     if (target.matches?.('[data-diag-log-limit]')) {
      logs.limit = Math.max(1, Math.min(200, Number(target.value) || 50));
      logs.page = 1;
+     logs.selected = new Set();
+     savePreferences();
      void loadLogs();
     }
    });
+   const scrollHost = container.closest?.('.reports-scroll-area');
+   if (scrollHost && !scrollBound.has(scrollHost)) {
+    scrollBound.add(scrollHost);
+    scrollHost.addEventListener('scroll', () => {
+     if (section !== 'logs' || logs.mode !== 'live') return;
+     if (!logs.autoScroll) { logs.following = false; return; }
+     logs.following = atNewest(scrollHost);
+     if (logs.following) logs.liveCount = 0;
+    }, { passive: true });
+   }
   }
   ensureSectionLoaded();
  }
@@ -1329,6 +1831,7 @@ export function createSystemDiagnosticsPanel({
   ensureSession();
   return {
    ...logs,
+   rows: logs.filter.sort === 'asc' ? logs.rows : [...logs.rows].reverse(),
    now: now(),
    accessDenied: logs.accessDenied || !canAccess(),
    accessMessage: logs.accessMessage || 'System administrator access is required to view system logs.'
@@ -1339,10 +1842,12 @@ export function createSystemDiagnosticsPanel({
   render: () => section === 'logs' ? renderSystemLogs(logsView()) : section === 'health' ? renderSystemHealth(healthView()) : '',
   renderHealth: () => renderSystemHealth(healthView()),
   renderLogs: () => renderSystemLogs(logsView()),
-  wire, reset, loadHealth, loadLogs, loadService, exportLogs,
+  wire, reset, loadHealth, loadLogs, loadService, exportLogs, downloadLogs,
   applyHealthUpdate, applyLogEvents, healthRevoked, logsRevoked,
   setConnected, onSocketConnected, onSocketDisconnected,
-  setSection, setActive, setPeriod, setLiveLogs, refreshActive: () => section === 'health' ? loadHealth() : section === 'logs' ? loadLogs() : Promise.resolve(false),
+  setSection, setActive, setPeriod, setLiveLogs, setMode, setView, setAutoScroll, setMonospace,
+  togglePause, followLive, toggleSelected, selectVisible, copyLog, copySelected, copyResults,
+  refreshActive: () => section === 'health' ? loadHealth() : section === 'logs' ? loadLogs() : Promise.resolve(false),
   toggleService, openLogs, openHealth, filterBySeverity, setPage, resetFilters,
   get section() { return section; },
   get active() { return active; },

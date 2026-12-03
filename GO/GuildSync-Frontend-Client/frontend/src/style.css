@@ -4318,6 +4318,10 @@ body {
     bottom: 58px;
   }
 
+  /* The two-row tab bar still ends at 232px when the upload banner is dismissed,
+     so the panel must not reuse the shorter desktop offset and sit under it. */
+  .guildsync-tab-content.web-upload-banner-dismissed { top: 246px; }
+
   .discord-data-body,
   .bank-deposits-body {
     padding: 14px;

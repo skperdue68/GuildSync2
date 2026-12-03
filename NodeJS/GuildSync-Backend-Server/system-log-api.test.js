@@ -149,3 +149,23 @@ test('live subscriptions require authorization and deliver only matching entries
  await live.publish([event('2026-12-03T11:00:00Z')]);
  assert.equal(revocable.emitted.at(-1)[0], 'guildsync:system-logs-subscription-revoked');
 });
+
+test('export format selects JSON and text content types', async () => {
+ const query = fakeQuery({
+  exportFormatted: async (payload, options) => ({
+   content: options.format === 'json' ? '[{"message":"safe"}]' : 'safe log' + String.fromCharCode(10),
+   format: options.format, rows: 0, truncated: false, maxRows: 2, filename: `logs.${options.format}`
+  })
+ });
+ const app = fakeApp();
+ registerSystemLogRoutes(app, { query, requireAdmin: allow, exportRowLimit: 2 });
+ const exportRoute = app.routes.find(item => item.path === '/api/guildsync/system-logs/export');
+ const json = await runRoute(exportRoute, { query: { format: 'json' } });
+ assert.equal(json.statusCode, 200);
+ assert.equal(json.headers['Content-Type'], 'application/json; charset=utf-8');
+ assert.match(json.headers['Content-Disposition'], /filename="logs.json"/);
+ assert.equal(json.body, '[{"message":"safe"}]');
+ const text = await runRoute(exportRoute, { query: { format: 'text' } });
+ assert.equal(text.headers['Content-Type'], 'text/plain; charset=utf-8');
+ assert.equal(text.body, 'safe log' + String.fromCharCode(10));
+});

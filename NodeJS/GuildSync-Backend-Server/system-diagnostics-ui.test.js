@@ -5,7 +5,8 @@ import {
  renderSystemHealth, renderSystemLogs, createSystemDiagnosticsPanel,
  buildLogQuery, describeLogFilter, healthTotals, healthSummaryLine, chartModel, renderLogChart,
  mergeHealthSnapshot, groupServiceHealth, formatDuration, formatRelative, transitionLogFilter,
- statusMeta, severityMeta, SYSTEM_STATUS_META, emptyLogFilter, normalizeLogFilter
+ statusMeta, severityMeta, SYSTEM_STATUS_META, emptyLogFilter, normalizeLogFilter,
+ LOG_PREFERENCES_KEY, readLogPreferences, highlightLogText
 } from './web/src/system-diagnostics.js';
 
 const NOW = Date.parse('2026-12-03T12:00:00.000Z');
@@ -79,11 +80,13 @@ const routes = () => ({
  'guildsync:request-system-health-service': () => ({ ok: true, ...summary().services[1] }),
  'guildsync:request-system-health-events': () => ({ ok: true, logs: logRows() }),
  'guildsync:subscribe-system-health': () => ({ ok: true, subscription: { services: [] } }),
- 'guildsync:subscribe-system-logs': () => ({ ok: true, subscription: { services: [], severities: [] } })
+ 'guildsync:subscribe-system-logs': () => ({ ok: true, subscription: { services: [], severities: [] } }),
+ 'guildsync:unsubscribe-system-logs': () => ({ ok: true }),
+ 'guildsync:unsubscribe-system-health': () => ({ ok: true })
 });
 
-function panelFor({ overrides = {}, canAccess = () => true, session = () => 'session-a' } = {}) {
- const calls = [], downloads = [];
+function panelFor({ overrides = {}, canAccess = () => true, session = () => 'session-a', storage, copy } = {}) {
+ const calls = [], downloads = [], copies = [];
  const table = { ...routes(), ...overrides };
  const request = async (event, payload = {}) => {
   calls.push({ event, payload });
@@ -93,10 +96,11 @@ function panelFor({ overrides = {}, canAccess = () => true, session = () => 'ses
  };
  const panel = createSystemDiagnosticsPanel({
   request, getSessionKey: session, canAccess, now: () => NOW,
-  schedule: () => null, cancel: () => {}, onChange: () => {},
+  schedule: () => null, cancel: () => {}, onChange: () => {}, storage,
+  copy: copy || (async value => { copies.push(String(value)); return true; }),
   download: (csv, filename) => downloads.push({ csv, filename })
  });
- return { panel, calls, downloads };
+ return { panel, calls, downloads, copies };
 }
 
 test('status vocabulary keeps a written label and glyph for every state', () => {
@@ -349,7 +353,7 @@ test('empty, loading, error and export states are explicit', async () => {
  assert.equal(downloads.length, 1);
  assert.match(downloads[0].csv, /received_at/);
  assert.equal(downloads[0].filename, 'guildsync-system-logs-test.csv');
- assert.match(panel.renderLogs(), /Exported 3 rows/);
+ assert.match(panel.renderLogs(), /Downloaded 3 entries as CSV/);
 });
 
 test('live log batches prepend new rows once and honour revocations', async () => {
@@ -357,7 +361,7 @@ test('live log batches prepend new rows once and honour revocations', async () =
  panel.setActive(true);
  panel.setSection('logs', { load: false });
  await panel.loadLogs();
- panel.setLiveLogs(true);
+ await panel.setLiveLogs(true);
  const added = panel.applyLogEvents({
   ok: true,
   logs: [
@@ -368,7 +372,8 @@ test('live log batches prepend new rows once and honour revocations', async () =
  assert.equal(added, true);
  let html = panel.renderLogs();
  assert.match(html, /New live failure/);
- assert.match(html, /1 live entry received/);
+ assert.match(html, /Live mode/);
+ assert.equal(panel.state.logs.live, true);
  assert.equal(panel.state.logs.rows.length, 3);
  panel.applyLogEvents({ ok: true, logs: [{ ...logRows()[0], rowId: 9, message: 'New live failure' }] });
  assert.equal(panel.state.logs.rows.length, 3, 'a repeated live row is not duplicated');
@@ -421,4 +426,108 @@ test('desktop and web keep one diagnostics component and one stylesheet', () => 
    `${file} drifted between the clients`
   );
  }
+});
+
+test('live mode respects filters, pauses without moving, and recovers missed rows by cursor', async () => {
+ const { panel, calls } = panelFor({
+  overrides: {
+   'guildsync:request-system-logs': payload => payload.afterRowId
+    ? { ok: true, logs: [{ ...logRows()[0], rowId: 5, message: 'Missed while reconnecting' }], pagination: { page: 1, limit: 200, total: 1, hasMore: false } }
+    : { ok: true, logs: logRows(), pagination: { page: 1, limit: payload.limit || 50, total: 1, hasMore: false } }
+  }
+ });
+ panel.setActive(true);
+ panel.setSection('logs', { load: false });
+ panel.openLogs({ search: 'gateway', period: '7d' });
+ await panel.loadLogs();
+ await panel.setMode('live');
+ const subscription = calls.filter(call => call.event === 'guildsync:subscribe-system-logs').at(-1);
+ assert.equal(subscription.payload.search, 'gateway');
+ assert.equal(subscription.payload.period, undefined, 'live subscriptions use a rolling window');
+ assert.equal(subscription.payload.from, undefined);
+ assert.equal(panel.state.logs.mode, 'live');
+
+ await panel.togglePause();
+ assert.equal(panel.state.logs.paused, true);
+ assert.equal(panel.applyLogEvents({ ok: true, logs: [{ ...logRows()[0], rowId: 7, message: 'Ignored while paused' }] }), false);
+ assert.doesNotMatch(panel.renderLogs(), /Ignored while paused/);
+ assert.match(panel.renderLogs(), /new entr/);
+
+ await panel.togglePause();
+ assert.equal(panel.state.logs.paused, false);
+ const catchUp = calls.filter(call => call.event === 'guildsync:request-system-logs' && call.payload.afterRowId === 1);
+ assert.ok(catchUp.length, 'resuming asks for rows after the last received id');
+ assert.match(panel.renderLogs(), /Missed while reconnecting/);
+
+ panel.setAutoScroll(false);
+ panel.applyLogEvents({ ok: true, logs: [{ ...logRows()[0], rowId: 8, message: 'Arrived while reading older rows' }] });
+ assert.equal(panel.state.logs.following, false);
+ assert.match(panel.renderLogs(), /new entr/);
+ await panel.followLive();
+ assert.equal(panel.state.logs.following, true);
+ assert.equal(panel.state.logs.liveCount, 0);
+});
+
+test('log views, monospace and preferences persist through the existing storage convention', async () => {
+ const values = new Map();
+ const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+ const { panel } = panelFor({ storage });
+ panel.setSection('logs', { load: false });
+ await panel.setMode('live', { load: false });
+ panel.setView('console');
+ panel.setAutoScroll(false);
+ panel.setMonospace(true);
+ assert.deepEqual(readLogPreferences(storage), { mode: 'live', view: 'console', sort: 'desc', limit: 50, autoScroll: false, monospace: true });
+ const stored = JSON.parse(values.get(LOG_PREFERENCES_KEY));
+ assert.equal(stored.view, 'console');
+ const second = panelFor({ storage }).panel;
+ assert.equal(second.state.logs.mode, 'live');
+ assert.equal(second.state.logs.viewStyle, 'console');
+ assert.equal(second.state.logs.autoScroll, false);
+ assert.equal(second.state.logs.monospace, true);
+});
+
+test('copy and download actions use the filtered results and report retention limits', async () => {
+ const { panel, copies, downloads } = panelFor({
+  overrides: {
+   'guildsync:request-system-log-export': payload => ({
+    ok: true, format: payload.format, rows: 2, maxRows: 2000, truncated: payload.format === 'text',
+    content: payload.format === 'json' ? '[{"message":"Gateway reconnect failed"}]' : 'filtered log text',
+    filename: `guildsync-system-logs.${payload.format === 'json' ? 'json' : payload.format === 'text' ? 'txt' : 'csv'}`
+   })
+  }
+ });
+ panel.setSection('logs', { load: false });
+ await panel.loadLogs();
+ assert.equal(await panel.copyLog(1), true);
+ assert.match(copies.at(-1), /Gateway reconnect failed/);
+ panel.toggleSelected(1);
+ panel.toggleSelected(2);
+ await panel.copySelected();
+ assert.match(copies.at(-1), /Gateway reconnect failed/);
+ assert.match(panel.renderLogs(), /Copied 2 selected entries/);
+ await panel.copyResults();
+ assert.equal(copies.at(-1), 'filtered log text');
+ assert.match(panel.renderLogs(), /Copied 2 filtered entries/);
+ assert.match(panel.renderLogs(), /row limit/);
+ await panel.downloadLogs('json');
+ assert.match(downloads.at(-1).csv, /Gateway reconnect failed/);
+ assert.equal(downloads.at(-1).filename, 'guildsync-system-logs.json');
+ assert.match(panel.renderLogs(), /Downloaded 2 entries as JSON/);
+});
+
+test('highlighting escapes untrusted log text and preserves phrase matches', () => {
+ assert.equal(highlightLogText('Gateway TIMEOUT <b>', { search: 'timeout' }), 'Gateway <mark class="diag-highlight">TIMEOUT</mark> &lt;b&gt;');
+ assert.equal(highlightLogText('Gateway Reconnect failed', { phrase: 'reconnect failed' }), 'Gateway <mark class="diag-highlight">Reconnect failed</mark>');
+ assert.equal(highlightLogText('<img src=x onerror=alert(1)>', { search: 'img' }), '&lt;<mark class="diag-highlight">img</mark> src=x onerror=alert(1)&gt;');
+ const html = renderSystemLogs({
+  filter: { ...emptyLogFilter(), search: 'line' }, rows: [{ ...logRows()[0], message: `line one${String.fromCharCode(10)}line two <script>alert(1)</script>` }],
+  pagination: { page: 1, limit: 50, total: 1 }, stats: { total: 1, bySeverity: [{ severity: 'ERROR', count: 1 }] },
+  viewStyle: 'console', monospace: true, selected: new Set([1]), expanded: new Set([1])
+ });
+ assert.match(html, /diag-console/);
+ assert.match(html, /<mark class="diag-highlight">line<\/mark> one/);
+ assert.doesNotMatch(html, /<script>/);
+ assert.match(html, /&lt;script&gt;/);
+ assert.match(html, /<\/mark> two &lt;script&gt;/);
 });

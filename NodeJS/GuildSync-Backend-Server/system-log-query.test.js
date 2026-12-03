@@ -136,3 +136,26 @@ test('live matching applies every filter and is case-insensitive', () => {
  const phrase = parseLogFilter({ phrase: 'upload failed', period: '24h' }, { now: NOW });
  assert.equal(matchesLogFilter({ ...event, stack: 'Error: UPLOAD FAILED' }, phrase), true);
 });
+
+test('cursor recovery and text/JSON exports use the same bounded, redacted query', async () => {
+ const { pool, query } = queryFor([row({ message: 'CLIENT_SECRET=private-value' })]);
+ await query.list({ afterRowId: 9, limit: 5 });
+ const select = pool.calls.find(call => /ORDER BY/.test(call.sql));
+ assert.match(select.sql, /row_id > \?/);
+ assert.ok(select.params.includes(9));
+
+ const json = await query.exportFormatted({ afterRowId: 9 }, { maxRows: 5, format: 'json' });
+ assert.equal(json.format, 'json');
+ assert.match(json.filename, /\.json$/);
+ const parsed = JSON.parse(json.content);
+ assert.equal(parsed.length, 1);
+ assert.ok(!json.content.includes('private-value'));
+
+ const text = await query.exportFormatted({}, { maxRows: 5, format: 'text' });
+ assert.equal(text.format, 'text');
+ assert.match(text.filename, /\.txt$/);
+ assert.match(text.content, /ERROR backend/);
+ assert.match(text.content, /\[redacted\]/i);
+
+ await assert.rejects(query.exportFormatted({}, { maxRows: 5, format: 'xml' }), /Unknown export format/);
+});
