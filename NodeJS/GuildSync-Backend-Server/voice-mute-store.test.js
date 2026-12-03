@@ -33,7 +33,7 @@ function db() {
 test('single worker lease, revision compare-and-swap, and complete snapshot replacement',async()=>{
  let time=1000;const database=db(),store=createVoiceMuteStore(database,{now:()=>time});
  let state=await store.claim('999','bot-1');assert.equal(state.revision,0);
- await assert.rejects(store.claim('999','bot-2'),error=>{assert.match(error.message,/another/i);assert.match(error.message,/worker bot-1/);assert.match(error.message,/lease 20s remaining/);return true;});await assert.rejects(store.read('999','bot-2'),/lease/i);
+ await assert.rejects(store.claim('999','bot-2'),error=>{assert.equal(error.code,'VOICE_MUTE_LEASE_HELD');assert.match(error.message,/another/i);assert.match(error.message,/worker bot-1/);assert.match(error.message,/lease 20s remaining/);return true;});await assert.rejects(store.read('999','bot-2'),/lease/i);
  state=await store.save('999','bot-1',{...state,moderatorMutes:[{userId:'123',actorId:'124',mutedAt:1000,auditEntryId:'125'}]});
  assert.equal(state.revision,1);assert.equal((await store.read('999','bot-1')).moderatorMutes[0].userId,'123');
  await assert.rejects(store.save('999','bot-1',empty()),/revision/i);

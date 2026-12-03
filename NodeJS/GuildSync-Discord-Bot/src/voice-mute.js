@@ -158,33 +158,48 @@ export function createVoiceMuteController({guild,botId,store,config,now=Date.now
  };
 }
 
-export function createVoiceMuteWorker({client,socket,guildId,config,log=console.log,setIntervalFn=setInterval,clearIntervalFn=clearInterval}) {
- let controller,recovering,stopped=false,starting,connectionId,leased=false,renewing=false,ticking=false;
+const leaseHeld=error=>error?.code==='VOICE_MUTE_LEASE_HELD'||/controls voice mute for this guild/i.test(String(error?.message||''));
+// A second worker can hold the guild lease indefinitely, so back off instead of
+// repeating the rejection every second on both the health row and the log.
+const leaseStandbyMs=10000;
+export function createVoiceMuteWorker({client,socket,guildId,config,log=console.log,setIntervalFn=setInterval,clearIntervalFn=clearInterval,now=Date.now}) {
+ let controller,recovering,stopped=false,starting,connectionId,leased=false,renewing=false,ticking=false,standbyUntil=0,standbyMessage;
  const rpc=(action,state)=>new Promise((resolve,reject)=>{
   if(!socket.connected)return reject(Error('Voice mute backend disconnected.'));
   const identity=socket.id;
   socket.timeout(15000).emit('guildsync:voice-mute-state',{action,state},(error,response)=>{
    if(error)return reject(error);
    if(!socket.connected || socket.id!==identity)return reject(Error('Voice mute backend connection changed.'));
-   if(!response?.ok)return reject(Error(response?.message || 'Voice mute state unavailable.'));
+   if(!response?.ok){const failure=Error(response?.message || 'Voice mute state unavailable.');if(response?.code)failure.code=response.code;return reject(failure);}
    if(action==='claim')leased=true;
    resolve(response.state);
   });
  });
  const pause=()=>{controller?.pause();recovering?.pause();controller=undefined;leased=false;connectionId=undefined;};
+ const standby=error=>{
+  standbyUntil=now()+leaseStandbyMs;
+  // The rejection names the holder, so an unchanged message is not worth repeating.
+  if(error.message===standbyMessage)return;
+  standbyMessage=error.message;log('Voice mute worker standing by: '+error.message);
+ };
  const start=async()=>{
-  if(stopped||!client.isReady()||!socket.connected)return;
+  if(stopped||!client.isReady()||!socket.connected||now()<standbyUntil)return;
   if(starting)return starting;
   const identity=socket.id;
   starting=(async()=>{
    try {
     const guild=await client.guilds.fetch(guildId);await guild.members.fetchMe();
     if(stopped||identity!==socket.id||!socket.connected)return;
-    const next=createVoiceMuteController({guild,botId:client.user.id,config,log,store:{claim:()=>rpc('claim'),save:state=>rpc('save',state)}});
+    const next=createVoiceMuteController({guild,botId:client.user.id,config,log,now,store:{claim:()=>rpc('claim'),save:state=>rpc('save',state)}});
     recovering=next;await next.start();
     if(stopped||!socket.connected||identity!==socket.id||!next.isReady()){next.pause();return;}
     controller=next;connectionId=identity;
-   }catch(error){pause();healthFailure('voice-mute',error);log('Voice mute startup deferred: '+error.message);}
+    if(standbyMessage){standbyMessage=undefined;log('Voice mute worker claimed the guild lease.');}
+   }catch(error){
+    pause();
+    if(leaseHeld(error)){standby(error);return;}
+    standbyMessage=undefined;healthFailure('voice-mute',error);log('Voice mute startup deferred: '+error.message);
+   }
    finally{recovering=undefined;starting=undefined;}
   })();
   return starting;
@@ -193,7 +208,7 @@ export function createVoiceMuteWorker({client,socket,guildId,config,log=console.
  const renew=async()=>{
   if(stopped||!leased||renewing||!socket.connected)return;
   renewing=true;
-  try{await rpc('claim');}catch(error){pause();log('Voice mute lease lost: '+error.message);}finally{renewing=false;}
+  try{await rpc('claim');}catch(error){pause();if(leaseHeld(error)){standby(error);return;}log('Voice mute lease lost: '+error.message);}finally{renewing=false;}
  };
  const tickOperation=async()=>{
   if(stopped||!socket.connected||!client.isReady()||ticking)return;
@@ -237,13 +252,15 @@ export function createVoiceMuteWorker({client,socket,guildId,config,log=console.
   if(before.channelId!==after.channelId)void controller?.channelChanged(after.id).catch(error=>log('Voice mute member reconcile: '+error.message));
  };
  const audit=(entry,guild)=>{if(guild.id===guildId)void controller?.audit(entry).catch(error=>log('Voice mute audit reconcile: '+error.message));};
- socket.on('guildsync:voice-mute-request',request);socket.on('guildsync:voice-mute-access-request',access);socket.on('connect',start);socket.on('disconnect',pause);
+ // A reconnect is worth one immediate attempt even inside a standby window.
+ const reconnect=()=>{standbyUntil=0;void start();};
+ socket.on('guildsync:voice-mute-request',request);socket.on('guildsync:voice-mute-access-request',access);socket.on('connect',reconnect);socket.on('disconnect',pause);
  client.on(Events.ClientReady,start);client.on(Events.VoiceStateUpdate,voice);client.on(Events.GuildAuditLogEntryCreate,audit);
  const timer=setIntervalFn(()=>void tick(),1000),leaseTimer=setIntervalFn(renew,5000);
  timer.unref?.();leaseTimer.unref?.();void start();
  return {tick,async stop(){
   stopped=true;clearIntervalFn(timer);clearIntervalFn(leaseTimer);
-  socket.off('guildsync:voice-mute-request',request);socket.off('guildsync:voice-mute-access-request',access);socket.off('connect',start);socket.off('disconnect',pause);
+  socket.off('guildsync:voice-mute-request',request);socket.off('guildsync:voice-mute-access-request',access);socket.off('connect',reconnect);socket.off('disconnect',pause);
   client.off(Events.ClientReady,start);client.off(Events.VoiceStateUpdate,voice);client.off(Events.GuildAuditLogEntryCreate,audit);
   const previous=controller;pause();await previous?.drain();await starting;
  }};

@@ -98,7 +98,7 @@ export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},
  return {
   identity,register,report,
   failure(component,error,{retry=false}={}){const id=register(component),row=records.get(id);if(row){row.failureSource=row.activeChecks&&row.failureSource!=='operation'?'check':'operation';reportByKey(id,{state:'Degraded',lastFailedOperation:iso(),lastError:error?.message||String(error),failedWorkCount:row.failedWorkCount+1,retryCount:row.retryCount+(retry?1:0),reason:'An operation failed.'});}},
-  success(component,metrics={}){report(component,{state:'Operational',lastSuccessfulOperation:iso(),functionalEvidence:'successful-operation',reason:'Work completed.',metrics});},
+  success(component,metrics={}){report(component,{state:'Operational',lastSuccessfulOperation:iso(),lastError:null,functionalEvidence:'successful-operation',reason:'Work completed.',metrics});},
   reportFor(source,component,patch){return reportByKey(register(component,{identity:source,remote:true,kind:'connection'}),patch);},
   async run(component,operation,{check=false,workCount=()=>1}={}){
    const id=register(component),row=records.get(id);if(!row)return operation();

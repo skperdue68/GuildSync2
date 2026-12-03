@@ -42,7 +42,7 @@ export function registerVoiceMuteSocket(socket, store, {getBot, authorizeUser, i
    if(!['claim','read','save'].includes(payload.action))throw Error('Invalid voice mute storage action.');
    const state=payload.action==='save'?await store.save(guildId,socket.id,payload.state):await store[payload.action](guildId,socket.id);
    reply(callback,{ok:true,state});
-  }catch(error){reply(callback,{ok:false,message:error.message});}
+  }catch(error){reply(callback,{ok:false,message:error.message,...(error?.code?{code:String(error.code)}:{})});}
  });
  socket.on('disconnect',async()=>{
   try {

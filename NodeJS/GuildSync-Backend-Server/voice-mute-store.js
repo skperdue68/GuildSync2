@@ -1,5 +1,7 @@
 const id=value=>typeof value==='string' && /^\d{1,32}$/.test(value);
 const key=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+// A machine-readable rejection lets the losing worker stand by instead of failing health.
+const leaseHeld=message=>Object.assign(Error(message),{code:'VOICE_MUTE_LEASE_HELD'});
 const timestamp=value=>Number.isSafeInteger(value) && value>=0;
 export function validateVoiceMuteSnapshot(state) {
  if(!state || !Number.isSafeInteger(state.revision) || state.revision<0)throw Error('Invalid voice state revision.');
@@ -50,7 +52,7 @@ export function createVoiceMuteStore(db,{now=Date.now,leaseMs=20000}={}) {
    const remaining=Number(row.lease_until)-now();
    // Name the holder and its remaining lease so the losing worker's log identifies
    // which connected bot or backend still owns this guild.
-   if(row.owner_id && row.owner_id!==owner && remaining>0)throw Error(`Another Discord worker controls voice mute for this guild (worker ${String(row.owner_id).slice(0,64)}, lease ${Math.ceil(remaining/1000)}s remaining).`);
+   if(row.owner_id && row.owner_id!==owner && remaining>0)throw leaseHeld(`Another Discord worker controls voice mute for this guild (worker ${String(row.owner_id).slice(0,64)}, lease ${Math.ceil(remaining/1000)}s remaining).`);
    await c.execute('UPDATE guildsync_voice_mute_state SET owner_id=?, lease_until=? WHERE guild_id=?',[owner,now()+leaseMs,guildId]);
    return snapshot(c,guildId,row);
   }),
