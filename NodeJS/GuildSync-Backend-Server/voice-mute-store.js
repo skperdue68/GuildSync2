@@ -47,7 +47,10 @@ export function createVoiceMuteStore(db,{now=Date.now,leaseMs=20000}={}) {
   },
   claim:async(guildId,owner)=>atomic(guildId,async(c,row)=>{
    if(!key(owner))throw Error('Invalid voice mute owner ID.');
-   if(row.owner_id && row.owner_id!==owner && Number(row.lease_until)>now())throw Error('Another Discord worker controls voice mute for this guild.');
+   const remaining=Number(row.lease_until)-now();
+   // Name the holder and its remaining lease so the losing worker's log identifies
+   // which connected bot or backend still owns this guild.
+   if(row.owner_id && row.owner_id!==owner && remaining>0)throw Error(`Another Discord worker controls voice mute for this guild (worker ${String(row.owner_id).slice(0,64)}, lease ${Math.ceil(remaining/1000)}s remaining).`);
    await c.execute('UPDATE guildsync_voice_mute_state SET owner_id=?, lease_until=? WHERE guild_id=?',[owner,now()+leaseMs,guildId]);
    return snapshot(c,guildId,row);
   }),

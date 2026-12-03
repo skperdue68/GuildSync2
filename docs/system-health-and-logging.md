@@ -155,7 +155,7 @@ Each authenticated GuildSync connection — the desktop client or a browser tab 
 | `lastHeartbeat` / `lastCheckAt` | Last producer observation and last completed check. |
 | `startedAt` / `uptimeSeconds` | Process or component start and elapsed uptime. |
 | `lastSuccessfulOperation` / `lastFailedOperation` | Most recent observed success or failure. |
-| `lastError` | Redacted error summary, never a credential or full payload. |
+| `lastError` | Redacted error summary of the failure that is still unresolved, never a credential or full payload. Cleared by the next successful check or operation; `lastFailedOperation` keeps the timestamp. |
 | `responseLatencyMs` | Observed operation or API latency where available. |
 | `pendingWorkCount` / `failedWorkCount` / `retryCount` | Queue and retry evidence where the worker exposes it. |
 | `restartCount` | Reported only when a producer can supply a real value; never invented. |
