@@ -39,6 +39,14 @@ test('unapproved/revoked callers are checked at request time',async()=>{
 test('rejects invalid states, session IDs and unavailable bots',async()=>{
  const h=harness();for(const p of [{state:'mute',sessionId:'s'},{state:'pressed',sessionId:''},{state:'pressed',sessionId:'x'.repeat(65)}])assert.equal((await h.call('guildsync:voice-mute-hotkey',p)).ok,false);
 });
+test('a held lease is reported with its machine-readable code',async()=>{
+ const handlers=new Map();
+ const store={claim:async()=>{const error=Error('Another Discord worker controls voice mute for this guild (worker other-worker, lease 12s remaining).');error.code='VOICE_MUTE_LEASE_HELD';throw error;}};
+ const socket={id:'bot-2',guildSyncAuthenticated:true,guildSyncAuthType:'discord-bot',guildSyncBot:{guild_id:'999'},on:(event,fn)=>handlers.set(event,fn)};
+ registerVoiceMuteSocket(socket,store,{getBot:()=>null,authorizeUser:async()=>true});
+ let result;await handlers.get('guildsync:voice-mute-state')({action:'claim'},r=>result=r);
+ assert.equal(result.ok,false);assert.equal(result.code,'VOICE_MUTE_LEASE_HELD');assert.match(result.message,/another/i);
+});
 test('database snapshot RPC is restricted to a bot with its own numeric guild',async()=>{
  const h=harness();assert.equal((await h.call('guildsync:voice-mute-state',{action:'claim'})).ok,false);
  const b=harness({guildSyncAuthType:'discord-bot',guildSyncBot:{guild_id:'999'}});assert.equal((await b.call('guildsync:voice-mute-state',{action:'claim',guildId:'111'})).ok,false);

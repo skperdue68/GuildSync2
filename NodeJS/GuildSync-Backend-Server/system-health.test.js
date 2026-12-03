@@ -67,14 +67,14 @@ test('component registry is bounded and transitions cannot throw into business p
  const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
  await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
  let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'delivery failed');assert.ok(row.lastFailedOperation);assert.equal(row.failedWorkCount,1);
- await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.ok(row.lastSuccessfulOperation);
+ await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.ok(row.lastSuccessfulOperation);assert.equal(row.lastError,null);
  });
  test('a failure reported during a check clears on the next successful check',async()=>{
  const registry=createHealthRegistry({identity});
  await registry.run('voice-mute',async()=>{registry.failure('voice-mute',Error('Another Discord worker controls voice mute for this guild.'));},{check:true,workCount:()=>0});
  let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'Another Discord worker controls voice mute for this guild.');
  await registry.run('voice-mute',async()=>0,{check:true,workCount:()=>0});
- row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastError,null);
  });
  test('a reported failure is not downgraded by one raised during a check',async()=>{
  const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
@@ -100,9 +100,16 @@ test('component registry is bounded and transitions cannot throw into business p
  await assert.rejects(registry.run('queue',async()=>{throw Error('Another worker controls this lease.');},{check:true,workCount:()=>0}),/Another worker/);
  assert.equal(registry.snapshot().components[0].state,'Degraded');
  await registry.run('queue',async()=>0,{check:true,workCount:()=>0});
- const row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastError,'Another worker controls this lease.');
+ const row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastError,null);assert.ok(row.lastFailedOperation);
  });
- test('capacity rejection is atomic and old remote instances release bounded capacity',()=>{
+ test('a successful report clears the resolved error and keeps the failed attempt',async()=>{
+ const registry=createHealthRegistry({identity});
+ await assert.rejects(registry.run('sheets-export',async()=>{throw Error('upload failed');}),/upload failed/);
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'upload failed');
+ registry.success('sheets-export',{completed:2});
+ row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastError,null);assert.ok(row.lastFailedOperation);assert.equal(row.metrics.completed,2);
+});
+test('capacity rejection is atomic and old remote instances release bounded capacity',()=>{
  let time=1000;const registry=createHealthRegistry({identity,maxComponents:2,now:()=>time});registry.register('local');
  const source={...identity,instanceId:'remote'};
  assert.equal(registry.acceptHeartbeat('discord-bot',source,[{component:'one',state:'Operational'},{component:'two',state:'Operational'}],1),false);

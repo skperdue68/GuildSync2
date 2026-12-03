@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createVoiceMuteController,createVoiceMuteWorker,readVoiceMuteConfig,voiceMuteAccess} from './voice-mute.js';
+import {configureHealthReporter} from './system-health-hooks.js';
 import {EventEmitter} from 'node:events';
 
 test('personal access requires enabled policy, permitted role and known guild rank',()=>{
@@ -124,6 +125,33 @@ test('channel entry reconciles a moderator unmute before restoring persisted mut
  const f=fixture({revision:0,moderatorMutes:[{userId:'low',auditEntryId:'5'}],sessions:[],targets:[],auditCursor:'5'});await f.controller.start();
  f.guild.fetchAuditLogs=async()=>({entries:new Map([['6',{id:'6',action:24,target:{id:'low'},executor:{id:'mod'},changes:[{key:'mute',new:false}],createdTimestamp:100000}]])});
  await f.controller.channelChanged('low');assert.equal(f.calls.length,0);assert.equal(f.state.moderatorMutes.length,0);
+});
+
+test('a lease held by another worker stands by quietly and backs off',async()=>{
+ const failures=[],logs=[];let time=1000,claims=0;
+ configureHealthReporter({failure:(component,error)=>failures.push(error.message),run:(component,operation)=>operation(),success(){},report(){}});
+ const client=new EventEmitter();client.isReady=()=>true;client.user={id:'bot'};client.guilds={fetch:async()=>({id:'g',members:{fetchMe:async()=>({})}})};
+ const socket=new EventEmitter();socket.connected=true;socket.id='standby';
+ socket.timeout=()=>({emit(_event,payload,ack){if(payload.action==='claim'){claims++;return ack(null,{ok:false,code:'VOICE_MUTE_LEASE_HELD',message:'Another Discord worker controls voice mute for this guild (worker other-worker, lease 12s remaining).'});}ack(null,{ok:true,state:{revision:0,moderatorMutes:[],sessions:[],targets:[],auditCursor:null}});}});
+ const worker=createVoiceMuteWorker({client,socket,guildId:'g',config:readVoiceMuteConfig({GUILDSYNC_VOICE_MUTE_ENABLED:'true',GUILDSYNC_VOICE_MUTE_ALLOWED_ROLE_IDS:'Kingpin'}),log:message=>logs.push(message),setIntervalFn:()=>({unref(){}}),clearIntervalFn:()=>{},now:()=>time});
+ try {
+  await worker.tick();await worker.tick();await worker.tick();
+  assert.equal(claims,1,'retries wait for the standby window');
+  assert.deepEqual(failures,[],'a held lease never fails the health check');
+  assert.equal(logs.filter(line=>line.startsWith('Voice mute worker standing by')).length,1);
+  time+=10001;await worker.tick();assert.equal(claims,2,'the claim is retried after backing off');
+  assert.equal(logs.filter(line=>line.startsWith('Voice mute worker standing by')).length,1,'an unchanged holder is logged once');
+ } finally {configureHealthReporter(null);await worker.stop();}
+});
+test('a claim failure other than a held lease still fails the health check',async()=>{
+ const failures=[],logs=[];
+ configureHealthReporter({failure:(component,error)=>failures.push(error.message),run:(component,operation)=>operation(),success(){},report(){}});
+ const client=new EventEmitter();client.isReady=()=>true;client.user={id:'bot'};client.guilds={fetch:async()=>({id:'g',members:{fetchMe:async()=>({})}})};
+ const socket=new EventEmitter();socket.connected=true;socket.id='failure';
+ socket.timeout=()=>({emit(_event,payload,ack){if(payload.action==='claim')return ack(null,{ok:false,message:'Voice mute state unavailable.'});ack(null,{ok:true,state:{revision:0,moderatorMutes:[],sessions:[],targets:[],auditCursor:null}});}});
+ const worker=createVoiceMuteWorker({client,socket,guildId:'g',config:readVoiceMuteConfig({}),log:message=>logs.push(message),setIntervalFn:()=>({unref(){}}),clearIntervalFn:()=>{},now:()=>1000});
+ try {await worker.tick();assert.ok(failures.includes('Voice mute state unavailable.'));assert.ok(logs.some(line=>line.startsWith('Voice mute startup deferred')));}
+ finally {configureHealthReporter(null);await worker.stop();}
 });
 
 function fixture(saved) {
