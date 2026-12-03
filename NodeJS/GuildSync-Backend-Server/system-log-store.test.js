@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA,SYSTEM_LOG_INDEXES} from './system-log-store.js';
@@ -71,6 +72,13 @@ test('ordinary INFO log events reach the live viewer with the historical row ide
   await store.appendBatch('backend',[one]); await nextTurn();
   assert.equal(events.length,2,'a fully replayed batch must not re-emit old entries');
  }finally{panel?.setActive(false);sql.close();}
+});
+
+test('shipped migration creates every index the administrator filters use',async()=>{
+ const migration=readFileSync(new URL('./migrations/20261202_system_logs.sql',import.meta.url),'utf8');
+ // A database provisioned from the migration alone must match the runtime schema;
+ // otherwise the startup migration is the only thing providing these indexes.
+ for(const name of ['uq_system_logs_event','idx_system_logs_time','idx_system_logs_occurred','idx_system_logs_service_time','idx_system_logs_severity_time','idx_system_logs_service_severity_time',...SYSTEM_LOG_INDEXES.map(([index])=>index)])assert.ok(migration.includes(name),`${name} is missing from the shipped migration`);
 });
 
 test('additive schema provides unique replay identity and timestamp/service/severity indexes',async()=>{
