@@ -31,7 +31,7 @@ import './user-administration.css';
 import {reconcileDataRows,syncDataHTML,syncDataText} from './live-data-view.js';
 import {createConfigurationPanel,createAccordionState,wireReportAccordions} from './admin-configuration.js';
 import {createCommunityStatisticsPanel} from './community-statistics.js';
-import {createSystemDiagnosticsPanel} from './system-diagnostics.js';
+import {createSystemDiagnosticsPanel,canViewSystemDiagnostics} from './system-diagnostics.js';
 import './system-diagnostics.css';
 import './desktop-diagnostics.css';
 import {createGuildFundraisingPanel} from './guild-fundraising-report.js';
@@ -333,7 +333,7 @@ const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payloa
 const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
   request:(event,payload)=>emitSocketWithAck(event,payload,60000),
   getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',
-  canAccess:()=>guildSyncSession?.user?.role === 'admin',
+  canAccess:()=>canViewSystemDiagnostics(guildSyncSession?.user),
   onChange:()=>renderGuildSyncTabLayout()
 });
 let raffleBonusRaffles = [];
@@ -2085,9 +2085,10 @@ function renderReportsPanel() {
 }
 
 function renderAdminPanel() {
-  const canDiagnostics = guildSyncSession?.user?.role === 'admin';
-  // Losing the administrator role closes the diagnostics destinations immediately;
-  // the server independently rejects any in-flight request and live subscription.
+  const canDiagnostics = canViewSystemDiagnostics(guildSyncSession?.user);
+  // Losing system-administrator access (role change, another account, or the
+  // allowlist) returns the page to Administration immediately; the server
+  // independently rejects any in-flight request and live subscription.
   if (!canDiagnostics && systemDiagnosticsPanel.section !== 'overview') {
     systemDiagnosticsPanel.setSection('overview', { load: false });
   }
@@ -9741,9 +9742,9 @@ function handleCurrentAccountProfile(user) {
   if(!user)return;
   if(user.user_switch?.epoch===guildSyncSession.user?.user_switch?.epoch && user.user_switch?.revision!=null && Number(user.user_switch.revision)<Number(guildSyncSession.user?.user_switch?.revision||0))return;
   if(user.discord_user_id!==guildSyncSession.user?.discord_user_id || user.role!==guildSyncSession.user?.role || Boolean(user.user_switch?.active)!==Boolean(guildSyncSession.user?.user_switch?.active)){applyUserSwitchProfile(user);return;}
-  const previousRole=guildSyncSession.user.role;guildSyncSession.user={...user};
+  const previousRole=guildSyncSession.user.role,previousSystemAdmin=guildSyncSession.user.system_admin;guildSyncSession.user={...user};
   if(previousRole!==user.role)void voiceHotkey.invalidateAccess();
-  if(previousRole!==user.role){
+  if(previousRole!==user.role||previousSystemAdmin!==user.system_admin){
     userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();systemDiagnosticsPanel.reset();
     if (!canEditGuildSyncRole(user.role)) { bankingMoveDialogOpen=false;manualBiweeklyTicketDialogOpen=false; }
     renderGuildSyncTabLayout();

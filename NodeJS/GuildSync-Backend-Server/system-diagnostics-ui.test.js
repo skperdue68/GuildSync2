@@ -6,7 +6,7 @@ import {
  buildLogQuery, describeLogFilter, healthTotals, healthSummaryLine, chartModel, renderLogChart,
  mergeHealthSnapshot, groupServiceHealth, formatDuration, formatRelative, transitionLogFilter,
  statusMeta, severityMeta, SYSTEM_STATUS_META, emptyLogFilter, normalizeLogFilter,
- LOG_PREFERENCES_KEY, readLogPreferences, highlightLogText
+ LOG_PREFERENCES_KEY, readLogPreferences, highlightLogText, canViewSystemDiagnostics
 } from './web/src/system-diagnostics.js';
 
 const NOW = Date.parse('2026-12-03T12:00:00.000Z');
@@ -411,15 +411,37 @@ test('session changes discard cached diagnostics and non-administrators see the 
  assert.match(panel.renderHealth(), /System administrator access required/);
 });
 
+test('a refused diagnostics load does not reload on every render', async () => {
+ const denied = () => { throw Error('System administrator access is required to view system health.'); };
+ const { panel, calls } = panelFor({ overrides: {
+  'guildsync:request-system-health-summary': denied,
+  'guildsync:request-system-log-series': denied,
+  'guildsync:request-system-health-transitions': denied,
+  'guildsync:request-system-logs': denied
+ } });
+ panel.setSection('health', { load: false });
+ panel.setActive(true);
+ await new Promise(resolve => setTimeout(resolve, 0));
+ const attempted = calls.length;
+ assert.ok(attempted > 0, 'the first activation asks for health');
+ assert.match(panel.renderHealth(), /access required/i);
+ panel.setActive(false);
+ panel.setActive(true);
+ await new Promise(resolve => setTimeout(resolve, 0));
+ assert.equal(calls.length, attempted, 'a refused section must not be requested again until the account changes');
+});
+
 test('both clients mount the destinations, live events and resets from the same main.js edits', () => {
  for (const path of ['./web/src/main.js', '../../GO/GuildSync-Frontend-Client/frontend/src/main.js']) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.match(source, /import \{createSystemDiagnosticsPanel\} from '\.\/system-diagnostics\.js'/);
+  assert.match(source, /import \{createSystemDiagnosticsPanel,canViewSystemDiagnostics\} from '\.\/system-diagnostics\.js'/);
   assert.match(source, /import '\.\/system-diagnostics\.css'/);
   assert.match(source, /renderAdminDestination\('health', 'System Health'/);
   assert.match(source, /renderAdminDestination\('logs', 'System Logs'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('health'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('logs'/);
+  assert.match(source, /canAccess:\(\)=>canViewSystemDiagnostics\(guildSyncSession\?\.user\)/);
+  assert.match(source, /const canDiagnostics = canViewSystemDiagnostics\(guildSyncSession\?\.user\)/);
   assert.match(source, /systemDiagnosticsPanel\.wire\(\{root:document\.querySelector\('\.admin-panel'\)/);
   assert.match(source, /systemDiagnosticsPanel\.setActive\(nextTab === 'admin'\)/);
   assert.match(source, /guildsync:system-health-update/);
@@ -429,6 +451,21 @@ test('both clients mount the destinations, live events and resets from the same 
   assert.match(source, /systemDiagnosticsPanel\.reset\(\)/);
   assert.match(source, /systemDiagnosticsPanel\.onSocketDisconnected\(\)/);
  }
+});
+
+test('diagnostics visibility needs an admin, an unswitched account and the server capability', () => {
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: true }), true);
+ assert.equal(canViewSystemDiagnostics({ role: 'admin' }), true, 'older backends omit the capability and keep the role-only rule');
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: false }), false, 'an unlisted administrator');
+ assert.equal(canViewSystemDiagnostics({ role: 'admin', system_admin: true, user_switch: { active: true } }), false, 'acting as another account');
+ assert.equal(canViewSystemDiagnostics({ role: 'viewer', system_admin: true }), false);
+ assert.equal(canViewSystemDiagnostics(undefined), false);
+});
+
+test('the session and account profiles report whether system diagnostics are available', () => {
+ const source = fs.readFileSync(new URL('./guildsync-backend-server.js', import.meta.url), 'utf8');
+ assert.match(source, /const systemAdminCapability = claims => systemAdminAccess\.capability\(claims, roleViewSessionKey\(claims \|\| \{\}\)\)/);
+ assert.equal((source.match(/system_admin: ?await systemAdminCapability\(claims\)/g) || []).length, 2, 'the session and the account profile both report it');
 });
 
 test('desktop and web keep one diagnostics component and one stylesheet', () => {

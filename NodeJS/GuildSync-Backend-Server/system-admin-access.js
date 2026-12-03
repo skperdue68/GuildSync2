@@ -41,5 +41,16 @@ export function createSystemAdminAccess({ loginDB, roleViews, env = process.env 
   return { userId: id, role, actualRole };
  }
 
- return { configured: allowed.size > 0, ids: parsed.ids, invalid: parsed.invalid, authorize };
+ // One boolean for clients that must not offer the diagnostics destinations. It is
+ // advisory: every request and live subscription still runs authorize().
+ async function capability(claims, roleViewId = '') {
+  try {
+   await authorize({ userId: claims?.sub, claims, roleViewId, switched: Boolean(claims?.user_switch?.active) });
+   return true;
+  } catch {
+   return false;
+  }
+ }
+
+ return { configured: allowed.size > 0, ids: parsed.ids, invalid: parsed.invalid, authorize, capability };
 }

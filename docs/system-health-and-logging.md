@@ -95,7 +95,7 @@ Two checks are required:
 1. The signed-in account must be an allowed GuildSync account with an admin role (including the current role-preview result).
 2. Its Discord user ID must appear in the deployment-level `GUILDSYNC_SYSTEM_ADMIN_IDS` allowlist.
 
-The allowlist is deliberately separate from guild administration. An empty or unset list denies everyone. It is re-read for every HTTP request and socket event, including live subscriptions. A switched account, demotion, logout, stale token, bot connection or voice-only socket cannot retain access. The UI may show the destinations to guild administrators, but the server returns an explicit access-required state when the system-administrator check fails.
+The allowlist is deliberately separate from guild administration. An empty or unset list denies everyone. It is re-read for every HTTP request and socket event, including live subscriptions. A switched account, demotion, logout, stale token, bot connection or voice-only socket cannot retain access. The Admin tab shows the diagnostics destinations only when the session reports that result, so switching accounts or losing administrator access returns the page to Administration; the server still answers an explicit access-required state whenever the check fails.
 
 Responses are private (`no-store`). Do not place these routes behind a shared cache.
 
