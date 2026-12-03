@@ -47,6 +47,8 @@ The summary is held in memory and persisted when the database is available. A co
 
 System Logs is the administrator-facing, searchable view of structured events from the backend, Discord bot and opted-in desktop clients.
 
+Open **Admin → System Logs** during normal operation; an error is not required. Leave the severity selection empty to browse all retained events, or choose **INFO** to focus on routine activity. Start with **Historical → Last 24 hours** for recent activity, or switch to **Live** to watch the next operation. The default stores INFO and higher. To collect more detail, temporarily lower the global or per-service minimum to DEBUG in **Admin → Diagnostics Settings**, then restore it. Changing the minimum does not recover entries that were never stored.
+
 - Existing backend `Log(message)` calls continue to work and default to INFO. The bot's existing `src/helper.js` export also remains supported.
 - Explicit levels are `trace`, `debug`, `info`, `warn`, `error` and `fatal`.
 - Errors preserve message, stack and cause within bounded limits.

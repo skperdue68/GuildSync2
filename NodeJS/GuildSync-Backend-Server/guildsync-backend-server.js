@@ -205,7 +205,7 @@ await initializeVoiceIdentitySchema(loginDB);
 voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SECRET});
   applicationDB = await openAppDataDB();
   systemLogPersistence = startSystemLogPersistence();
-  void systemLogPersistence.store.subscribe(events=>systemLogLive.publish(events));
+  void systemLogPersistence.store.subscribe(events=>systemLogLive.publish(events),{isActive:()=>systemLogLive.size()>0});
   desktopDiagnosticsIngest=createDesktopDiagnosticsIngest({store:systemLogPersistence.store,database:systemLogPersistence.database});
   if(systemLogPersistence.database)systemHealthRuntime.attachDatabase(systemLogPersistence.database);
   await initializeEsoGuildIdentity(applicationDB);
