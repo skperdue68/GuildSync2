@@ -26,7 +26,7 @@ GET /health/live exposes only a liveness boolean; GET /health/ready exposes cach
 
 ## Administration interface
 
-The Admin tab carries four destinations: Administration (the existing settings), System Health, System Logs and Diagnostics Settings. The diagnostics destinations are shown to GuildSync administrators, but the server still performs its separate system-administrator allowlist check, so a guild administrator who is not listed sees an explicit access-required state instead of cached data.
+The Admin tab carries four destinations: Administration (the existing settings), System Health, System Logs and Diagnostics Settings. The diagnostics destinations appear only when the session reports system-administrator access: an allowed GuildSync admin, acting as its own account, named in `GUILDSYNC_SYSTEM_ADMIN_IDS`. Switching to another account, losing the admin role, or being absent from the allowlist hides them and returns the page to Administration. The server still re-checks every request and live subscription, so a stale view never keeps data it may no longer read.
 
 System Health shows the overall state and refresh time, component counts (Operational, Degraded, Warning, Offline, Unknown, Disabled), and one row per reporting service with its state, version, uptime, last heartbeat, last successful operation, response latency and pending/failed work. Expanding a row loads component metrics, connected instances, recent state changes and recent warnings/errors. Below the services are log activity counts, a warnings/errors chart for the selected period, recent outages and recoveries, recent significant errors, and a desktop-connection overview listing connection IDs, versions, activity and uptime without account names or tokens.
 

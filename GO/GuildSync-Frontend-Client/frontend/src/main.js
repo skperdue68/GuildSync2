@@ -333,7 +333,7 @@ const sheetsExportQueuePanel=createSheetsExportQueuePanel({request:(event,payloa
 const systemDiagnosticsPanel=createSystemDiagnosticsPanel({
   request:(event,payload)=>emitSocketWithAck(event,payload,60000),
   getSessionKey:()=>isAuthenticatedSession()?`${guildSyncSession.token}:${guildSyncSession.user?.discord_user_id}:${sessionGeneration}`:'',
-  canAccess:()=>guildSyncSession?.user?.role === 'admin',
+  canAccess:()=>canViewSystemDiagnostics(),
   onChange:()=>renderGuildSyncTabLayout()
 });
 let raffleBonusRaffles = [];
@@ -2084,10 +2084,19 @@ function renderReportsPanel() {
   `;
 }
 
+// Diagnostics need a deployment allowlist entry, not just the guild admin role, and
+// the server refuses them while another account is in use. The session reports that
+// result as system_admin; a backend that predates the field omits it, so the
+// destinations stay visible and the server's access-required state answers instead.
+function canViewSystemDiagnostics(user = guildSyncSession?.user) {
+  return Boolean(user) && user.role === 'admin' && !user.user_switch?.active && user.system_admin !== false;
+}
+
 function renderAdminPanel() {
-  const canDiagnostics = guildSyncSession?.user?.role === 'admin';
-  // Losing the administrator role closes the diagnostics destinations immediately;
-  // the server independently rejects any in-flight request and live subscription.
+  const canDiagnostics = canViewSystemDiagnostics();
+  // Losing system-administrator access (role change, another account, or the
+  // allowlist) returns the page to Administration immediately; the server
+  // independently rejects any in-flight request and live subscription.
   if (!canDiagnostics && systemDiagnosticsPanel.section !== 'overview') {
     systemDiagnosticsPanel.setSection('overview', { load: false });
   }
@@ -9741,9 +9750,9 @@ function handleCurrentAccountProfile(user) {
   if(!user)return;
   if(user.user_switch?.epoch===guildSyncSession.user?.user_switch?.epoch && user.user_switch?.revision!=null && Number(user.user_switch.revision)<Number(guildSyncSession.user?.user_switch?.revision||0))return;
   if(user.discord_user_id!==guildSyncSession.user?.discord_user_id || user.role!==guildSyncSession.user?.role || Boolean(user.user_switch?.active)!==Boolean(guildSyncSession.user?.user_switch?.active)){applyUserSwitchProfile(user);return;}
-  const previousRole=guildSyncSession.user.role;guildSyncSession.user={...user};
+  const previousRole=guildSyncSession.user.role,previousSystemAdmin=guildSyncSession.user.system_admin;guildSyncSession.user={...user};
   if(previousRole!==user.role)void voiceHotkey.invalidateAccess();
-  if(previousRole!==user.role){
+  if(previousRole!==user.role||previousSystemAdmin!==user.system_admin){
     userAdministrationPanel.reset();adminConfigurationPanel.clear();sheetsExportQueuePanel.clear();systemDiagnosticsPanel.reset();
     if (!canEditGuildSyncRole(user.role)) { bankingMoveDialogOpen=false;manualBiweeklyTicketDialogOpen=false; }
     renderGuildSyncTabLayout();

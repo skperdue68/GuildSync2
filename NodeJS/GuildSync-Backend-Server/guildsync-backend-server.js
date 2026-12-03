@@ -544,6 +544,7 @@ app.get('/api/auth/session', async (req, res) => {
         avatar_url: claims.avatar_url || '',
         role: claims.role || 'user',
         actual_role: claims.actual_role || claims.role,
+        system_admin: await systemAdminCapability(claims),
         ...(claims.user_switch ? {user_switch:claims.user_switch} : {})
       }
     });
@@ -804,6 +805,7 @@ async function currentUserSwitchProfile(socket) {
   const [rows]=await loginDB.execute('SELECT discord_user_id, username, global_name, guild_member_name, email, avatar, role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[claims.sub]);
   if(!rows[0])throw Error('Session was logged out.');
   return {...buildGuildSyncUserFromDBUser(rows[0]),role:claims.role,actual_role:claims.actual_role,
+    system_admin:await systemAdminCapability(claims),
     ...(claims.user_switch?{user_switch:claims.user_switch}:{})};
 }
 
@@ -3790,6 +3792,16 @@ function getBearerToken(req) {
 }
 
 const SYSTEM_ADMIN_REQUIRED = 'System administrator access is required to view system diagnostics.';
+
+// Clients hide the diagnostics destinations unless this account may use them. The
+// value is advisory only: every request and live subscription re-runs the check.
+async function systemAdminCapability(claims) {
+  if (!claims?.sub) return false;
+  try {
+    await systemAdminAccess.authorize({ userId: claims.sub, claims, roleViewId: roleViewSessionKey(claims), switched: Boolean(claims.user_switch?.active) });
+    return true;
+  } catch { return false; }
+}
 
 async function authorizeSystemAdminSocket(socket) {
   const deny = message => Object.assign(Error(message || SYSTEM_ADMIN_REQUIRED), { status: 403 });

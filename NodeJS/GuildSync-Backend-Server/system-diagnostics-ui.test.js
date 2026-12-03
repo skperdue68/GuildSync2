@@ -411,6 +411,26 @@ test('session changes discard cached diagnostics and non-administrators see the 
  assert.match(panel.renderHealth(), /System administrator access required/);
 });
 
+test('a refused diagnostics load does not reload on every render', async () => {
+ const denied = () => { throw Error('System administrator access is required to view system health.'); };
+ const { panel, calls } = panelFor({ overrides: {
+  'guildsync:request-system-health-summary': denied,
+  'guildsync:request-system-log-series': denied,
+  'guildsync:request-system-health-transitions': denied,
+  'guildsync:request-system-logs': denied
+ } });
+ panel.setSection('health', { load: false });
+ panel.setActive(true);
+ await new Promise(resolve => setTimeout(resolve, 0));
+ const attempted = calls.length;
+ assert.ok(attempted > 0, 'the first activation asks for health');
+ assert.match(panel.renderHealth(), /access required/i);
+ panel.setActive(false);
+ panel.setActive(true);
+ await new Promise(resolve => setTimeout(resolve, 0));
+ assert.equal(calls.length, attempted, 'a refused section must not be requested again until the account changes');
+});
+
 test('both clients mount the destinations, live events and resets from the same main.js edits', () => {
  for (const path of ['./web/src/main.js', '../../GO/GuildSync-Frontend-Client/frontend/src/main.js']) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -420,6 +440,10 @@ test('both clients mount the destinations, live events and resets from the same 
   assert.match(source, /renderAdminDestination\('logs', 'System Logs'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('health'/);
   assert.match(source, /canDiagnostics \? renderAdminDestination\('logs'/);
+  assert.match(source, /function canViewSystemDiagnostics\(/);
+  assert.match(source, /user\.system_admin !== false/);
+  assert.match(source, /canAccess:\(\)=>canViewSystemDiagnostics\(\)/);
+  assert.match(source, /const canDiagnostics = canViewSystemDiagnostics\(\)/);
   assert.match(source, /systemDiagnosticsPanel\.wire\(\{root:document\.querySelector\('\.admin-panel'\)/);
   assert.match(source, /systemDiagnosticsPanel\.setActive\(nextTab === 'admin'\)/);
   assert.match(source, /guildsync:system-health-update/);
@@ -429,6 +453,12 @@ test('both clients mount the destinations, live events and resets from the same 
   assert.match(source, /systemDiagnosticsPanel\.reset\(\)/);
   assert.match(source, /systemDiagnosticsPanel\.onSocketDisconnected\(\)/);
  }
+});
+
+test('the session and account profiles report whether system diagnostics are available', () => {
+ const source = fs.readFileSync(new URL('./guildsync-backend-server.js', import.meta.url), 'utf8');
+ assert.match(source, /async function systemAdminCapability\(claims\)/);
+ assert.equal((source.match(/system_admin: ?await systemAdminCapability\(claims\)/g) || []).length, 2, 'the session and the account profile both report it');
 });
 
 test('desktop and web keep one diagnostics component and one stylesheet', () => {

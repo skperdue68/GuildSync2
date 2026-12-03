@@ -1107,6 +1107,11 @@ export function createSystemDiagnosticsPanel({
   if (!permissionFailure(error)) return false;
   target.accessDenied = true;
   target.accessMessage = permissionMessage(error);
+  // A refused identity must not keep polling: each failed load re-rendered, and the
+  // render asked for the same data again, which froze the page for admins outside
+  // the deployment allowlist. Reconnect or an account change clears the state.
+  if (target === health) stopTimer('health');
+  if (target === logs) stopTimer('logs');
   return true;
  };
  const ensureSession = () => {
@@ -1259,9 +1264,11 @@ export function createSystemDiagnosticsPanel({
  async function loadHealth({ quiet = false } = {}) {
   ensureSession();
   if (!canAccess()) {
-   health.accessDenied = true;
-   health.accessMessage = 'System administrator access is required to view system health.';
-   onChange();
+   if (!health.accessDenied) {
+    health.accessDenied = true;
+    health.accessMessage = 'System administrator access is required to view system health.';
+    onChange();
+   }
    return false;
   }
   if (health.loading) return false;
@@ -1312,7 +1319,7 @@ export function createSystemDiagnosticsPanel({
 
 async function loadDiagnostics({quiet=false}={}){
  ensureSession();
- if(!canAccess()){diagnostics.accessDenied=true;diagnostics.error='System administrator access is required to change diagnostic settings.';onChange();return false;}
+ if(!canAccess()){if(!diagnostics.accessDenied){diagnostics.accessDenied=true;diagnostics.error='System administrator access is required to change diagnostic settings.';onChange();}return false;}
  if(diagnostics.loading)return false;
  diagnostics.loading=true;diagnostics.error='';
  if(!quiet)onChange();
@@ -1433,9 +1440,11 @@ async function exportDiagnostics(){
  async function loadLogs({ quiet = false } = {}) {
   ensureSession();
   if (!canAccess()) {
-   logs.accessDenied = true;
-   logs.accessMessage = 'System administrator access is required to view system logs.';
-   onChange();
+   if (!logs.accessDenied) {
+    logs.accessDenied = true;
+    logs.accessMessage = 'System administrator access is required to view system logs.';
+    onChange();
+   }
    return false;
   }
   if (logs.loading) return false;
@@ -1552,6 +1561,7 @@ async function exportDiagnostics(){
   }
   if (section === 'health') {
    await unsubscribe('logs');
+   if (health.accessDenied) return;
    startHealthTimer();
    if (!health.summary && !health.loading) void loadHealth();
    else if (health.live && !health.subscribed) void syncHealthSubscription();
@@ -1559,6 +1569,7 @@ async function exportDiagnostics(){
   }
   if (section === 'logs') {
    await unsubscribe('health');
+   if (logs.accessDenied) return;
    startLogsTimer();
    if (!logs.lastUpdated && !logs.loading) void loadLogs();
    else if (logs.live && !logs.paused && !logs.subscribed) void syncLogSubscription();
@@ -1567,7 +1578,7 @@ async function exportDiagnostics(){
   if (section === 'settings') {
    await unsubscribe('health');
    await unsubscribe('logs');
-   if (!diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
+   if (!diagnostics.accessDenied && !diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
    return;
   }
   await unsubscribe('health');
@@ -1584,9 +1595,11 @@ async function exportDiagnostics(){
 
  function ensureSectionLoaded() {
   if (!active || !canAccess()) return;
-  if (section === 'health' && !health.summary && !health.loading) void loadHealth();
-  if (section === 'logs' && !logs.lastUpdated && !logs.loading) void loadLogs();
-  if (section === 'settings' && !diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
+  // A section the server refused keeps its access-required state instead of
+  // reloading on every render, which is what made the page freeze.
+  if (section === 'health' && !health.accessDenied && !health.summary && !health.loading) void loadHealth();
+  if (section === 'logs' && !logs.accessDenied && !logs.lastUpdated && !logs.loading) void loadLogs();
+  if (section === 'settings' && !diagnostics.accessDenied && !diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
  }
 
  function applyHealthUpdate(payload) {
