@@ -46,11 +46,44 @@ test('component registry is bounded and transitions cannot throw into business p
  assert.equal(registry.snapshot().components.length,2);assert.equal(await registry.run('one',async()=>42),42);
 });
 
- test('idle checks retain unresolved delivery failures until real work succeeds',async()=>{
+ test('a failure reported through failure() survives idle checks until real work succeeds',async()=>{
  const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
  await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'delivery failed');assert.ok(row.lastFailedOperation);assert.equal(row.failedWorkCount,1);
+ await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.ok(row.lastSuccessfulOperation);
+ });
+ test('a failure reported during a check clears on the next successful check',async()=>{
+ const registry=createHealthRegistry({identity});
+ await registry.run('voice-mute',async()=>{registry.failure('voice-mute',Error('Another Discord worker controls voice mute for this guild.'));},{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'Another Discord worker controls voice mute for this guild.');
+ await registry.run('voice-mute',async()=>0,{check:true,workCount:()=>0});
+ row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ });
+ test('a reported failure is not downgraded by one raised during a check',async()=>{
+ const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
+ await registry.run('delivery',async()=>{registry.failure('delivery',Error('check-time failure'));return 0;},{check:true,workCount:()=>0});
+ await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'check-time failure');
+ await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ });
+ test('an intervening check failure does not erase a reported failure',async()=>{
+ const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
+ await assert.rejects(registry.run('delivery',async()=>{throw Error('check failed');},{check:true,workCount:()=>0}),/check failed/);
+ await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'check failed');
+ await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ });
+ test('a degraded row without a recorded failure recovers on the next successful check',async()=>{
+ const registry=createHealthRegistry({identity});registry.register('legacy',{state:'Degraded'});
+ await registry.run('legacy',async()=>0,{check:true,workCount:()=>0});
+ assert.equal(registry.snapshot().components[0].state,'Operational');
+ });
+ test('a failed check degrades only until the next successful check',async()=>{
+ const registry=createHealthRegistry({identity});registry.register('queue');
+ await assert.rejects(registry.run('queue',async()=>{throw Error('Another worker controls this lease.');},{check:true,workCount:()=>0}),/Another worker/);
  assert.equal(registry.snapshot().components[0].state,'Degraded');
- await registry.run('delivery',async()=>1);assert.equal(registry.snapshot().components[0].state,'Operational');
+ await registry.run('queue',async()=>0,{check:true,workCount:()=>0});
+ const row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.equal(row.lastError,'Another worker controls this lease.');
  });
  test('capacity rejection is atomic and old remote instances release bounded capacity',()=>{
  let time=1000;const registry=createHealthRegistry({identity,maxComponents:2,now:()=>time});registry.register('local');

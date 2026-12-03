@@ -32,3 +32,29 @@ test('configured role names select promotion candidates case insensitively',asyn
  const queries=[],store=createOnboardingStore({execute:async(sql,args)=>{queries.push({sql,args});return [[]];}});
  await store.promotionCandidates({gangsterRoleId:' GANGSTERS '});assert.match(queries[0].sql,/LOWER\(TRIM\(r.role_name\)\)=\?/);assert.deepEqual(queries[0].args,['gangsters']);
 });
+
+const connection=(execute)=>({beginTransaction:async()=>{},execute,commit:async()=>{},rollback:async()=>{},release:()=>{}});
+const deadlock=()=>Object.assign(Error('Deadlock found when trying to get lock; try restarting transaction'),{code:'ER_LOCK_DEADLOCK',errno:1213});
+
+test('a deadlocked or timed-out transaction is replayed on a fresh connection',async()=>{
+ let attempts=0;const delays=[];
+ const store=createOnboardingStore({getConnection:async()=>{attempts++;return connection(async()=>{
+  if(attempts===1)throw Object.assign(Error('Lock wait timeout exceeded; try restarting transaction'),{errno:1205});
+  return [[]];});}},{sleep:async ms=>delays.push(ms)});
+ assert.equal(await store.atomic('123',async()=>7),7);
+ assert.equal(attempts,2);assert.deepEqual(delays,[20]);
+});
+
+test('a persistent deadlock fails after the retry budget',async()=>{
+ let attempts=0;
+ const store=createOnboardingStore({getConnection:async()=>{attempts++;return connection(async()=>{throw deadlock();});}},{sleep:async()=>{}});
+ await assert.rejects(store.atomic('123',async()=>1),/Deadlock/);
+ assert.equal(attempts,3);
+});
+
+test('non-deadlock failures are not replayed',async()=>{
+ let attempts=0,sleeps=0;
+ const store=createOnboardingStore({getConnection:async()=>{attempts++;return connection(async()=>{throw Object.assign(Error('missing table'),{code:'ER_NO_SUCH_TABLE'});});}},{sleep:async()=>{sleeps++;}});
+ await assert.rejects(store.atomic('123',async()=>1),/missing table/);
+ assert.equal(attempts,1);assert.equal(sleeps,0);
+});
