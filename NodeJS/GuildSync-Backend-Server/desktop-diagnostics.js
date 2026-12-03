@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { redact } from './system-log-core.js';
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -11,6 +11,7 @@ const MAX_BYTES = 256 * 1024;
 const MAX_MESSAGE = 2000;
 const MAX_STATE_TEXT = 1000;
 const MAX_CLIENT_ROWS = 1200;
+const REPORT_ID = /^[A-Za-z0-9_-]{16,64}$/;
 
 const text = (value, max = MAX_STATE_TEXT) => String(value ?? '').slice(0, max);
 const cleanDate = value => {
@@ -24,17 +25,17 @@ const safeText = value => {
  result = String(redact(result) ?? '');
  return result.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 };
-const safeList = (value, max = 20) => Array.isArray(value) ? value.slice(0, max).map(item => text(item, 80)).filter(Boolean) : [];
+const safeList = (value, max = 20) => Array.isArray(value) ? value.slice(0, max).map(item => safeText(item).slice(0, 80)).filter(Boolean) : [];
 const safeFile = file => ({
- key: text(file?.key, 40), label: text(file?.label, 80), present: Boolean(file?.present),
+ key: safeText(file?.key).slice(0, 40), label: safeText(file?.label).slice(0, 80), present: Boolean(file?.present),
  bytes: Math.max(0, Math.min(Number(file?.bytes) || 0, 1024 * 1024 * 1024)),
  modifiedAt: cleanDate(file?.modifiedAt)
 });
 const safeState = state => ({
  backendConnected: Boolean(state?.backendConnected),
  backendMessage: safeText(state?.backendMessage),
- authStatus: text(state?.authStatus, 80),
- authRole: text(state?.authRole, 40),
+ authStatus: safeText(state?.authStatus).slice(0, 80),
+ authRole: safeText(state?.authRole).slice(0, 40),
  esoRunning: Boolean(state?.esoRunning),
  esoMessage: safeText(state?.esoMessage),
  addOns: {
@@ -56,7 +57,7 @@ const safeState = state => ({
  },
  lastSyncAt: cleanDate(state?.lastSyncAt),
  lastSuccessfulSyncAt: cleanDate(state?.lastSuccessfulSyncAt),
- lastSyncKind: text(state?.lastSyncKind, 64),
+ lastSyncKind: safeText(state?.lastSyncKind).slice(0, 64),
  lastSyncOk: Boolean(state?.lastSyncOk),
  lastSyncMessage: safeText(state?.lastSyncMessage),
  queuePending: Math.max(0, Math.min(Number(state?.queuePending) || 0, 20)),
@@ -64,6 +65,11 @@ const safeState = state => ({
  lastUploadOk: Boolean(state?.lastUploadOk),
  lastUploadMessage: safeText(state?.lastUploadMessage)
 });
+
+const stableEventId = (reportId, index) => {
+ const hex = createHash('sha256').update(`${reportId}:${index}`).digest('hex').slice(0, 32);
+ return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
 
 export function validateDesktopDiagnosticReport(payload, { now = Date.now() } = {}) {
  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw Error('Invalid desktop diagnostic report.');
@@ -85,7 +91,8 @@ export function validateDesktopDiagnosticReport(payload, { now = Date.now() } = 
   cleanEvents.push({ at: new Date(at).toISOString(), level, event: name, message: safeText(event?.message) });
  }
  const report = {
-  clientId, version: text(payload.version, 64) || 'unknown', os, arch,
+  reportId: REPORT_ID.test(String(payload.reportId || '')) ? String(payload.reportId) : '',
+  clientId, version: safeText(payload.version).slice(0, 64) || 'unknown', os, arch,
   manual: payload.manual === true, temporary: payload.temporary === true,
   events: cleanEvents, state: safeState(payload.state)
  };
@@ -98,6 +105,10 @@ export function createDesktopDiagnosticsIngest({ store, database, now = Date.now
  const limits = new Map();
  const rate = (key, manual, at) => {
   const cutoff = at - 3600000, entries = (limits.get(key) || []).filter(entry => entry.at > cutoff);
+  if (!limits.has(key) && limits.size >= 5000) {
+   for (const [candidate, history] of limits) if (!history.some(entry => entry.at > cutoff)) limits.delete(candidate);
+   if (limits.size >= 5000) limits.delete(limits.keys().next().value);
+  }
   const sameKind = entries.filter(entry => entry.manual === manual);
   const max = manual ? 4 : 6;
   if (sameKind.length >= max) throw Error('Too many desktop diagnostic reports. Try again later.');
@@ -120,13 +131,14 @@ export function createDesktopDiagnosticsIngest({ store, database, now = Date.now
   rate(actor + ':' + report.clientId, report.manual, at);
   const instanceId = 'desktop-' + report.clientId;
   const receivedAt = new Date(at).toISOString();
-  const events = report.events.map(event => ({
-   id: randomUUID(), instanceId, timestamp: event.at, severity: event.level,
+  const reportId = report.reportId || randomUUID();
+  const events = report.events.map((event, index) => ({
+   id: stableEventId(reportId, index), instanceId, timestamp: event.at, severity: event.level,
    hostname: 'desktop', message: `${event.event}: ${event.message}`, version: report.version,
    metadata: { source: 'desktop', os: report.os, arch: report.arch, checklist: event.event }
   }));
   events.push({
-   id: randomUUID(), instanceId, timestamp: receivedAt, severity: 'INFO', hostname: 'desktop',
+   id: stableEventId(reportId, 'summary'), instanceId, timestamp: receivedAt, severity: 'INFO', hostname: 'desktop',
    message: `Desktop diagnostic report (${report.manual ? 'manual' : 'automatic'}) from ${report.os}/${report.arch}.`,
    version: report.version, metadata: { source: 'desktop', manual: report.manual, temporary: report.temporary, state: report.state }
   });

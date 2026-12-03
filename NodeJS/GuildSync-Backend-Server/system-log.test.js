@@ -72,6 +72,15 @@ test('queue and bytes are bounded while hung database cannot block callers or sh
  assert.ok(log.stats().failed>0);assert.ok(log.stats().queued<=2);
 });
 
+test('a saturated console queue suppresses the flood but explains the dropped output',async()=>{
+ const printed=[];
+ const log=logger({settings:settings({queueLimit:1,consoleEnabled:true}),consoleObject:{log:(...args)=>printed.push(args),warn:(...args)=>printed.push(args)},writeBatch:async()=>{}});
+ log.info('first');log.info('second');
+ assert.equal(log.stats().queued,1);assert.equal(log.stats().dropped,1);
+ assert.equal(printed.length,2);assert.match(String(printed[1][0]),/queue is full/);
+ await log.close();
+});
+
 test('batches honor threshold, minimum level and acknowledge only successful writes',async()=>{
  const batches=[];let fail=true;
  const log=logger({settings:settings({batchSize:2,level:'WARN'}),writeBatch:async entries=>{if(fail)throw Error('db down');batches.push(entries);}});

@@ -21,10 +21,36 @@ export const SYSTEM_LOG_SCHEMA=`CREATE TABLE IF NOT EXISTS guildsync_system_logs
  INDEX idx_system_logs_service_time (service, received_at, row_id),
  INDEX idx_system_logs_severity_time (severity, received_at, row_id),
  INDEX idx_system_logs_service_severity_time (service, severity, received_at, row_id),
- INDEX idx_system_logs_correlation (correlation_id)
+ INDEX idx_system_logs_correlation (correlation_id),
+ INDEX idx_system_logs_instance_time (instance_id, received_at, row_id),
+ INDEX idx_system_logs_hostname_time (hostname, received_at, row_id),
+ INDEX idx_system_logs_version_time (application_version, received_at, row_id),
+ INDEX idx_system_logs_correlation_time (correlation_id, received_at, row_id)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`;
 
-export async function initializeSystemLogSchema(db){await db.query(SYSTEM_LOG_SCHEMA);}
+// Keep the additive schema safe for an existing deployment. CREATE TABLE IF NOT
+// EXISTS does not add indexes to a table created by an earlier release, so the
+// startup migration checks information_schema before issuing the small set of
+// read-path indexes the administrator queries need.
+export const SYSTEM_LOG_INDEXES = Object.freeze([
+ ['idx_system_logs_instance_time','ALTER TABLE guildsync_system_logs ADD INDEX idx_system_logs_instance_time (instance_id, received_at, row_id)'],
+ ['idx_system_logs_hostname_time','ALTER TABLE guildsync_system_logs ADD INDEX idx_system_logs_hostname_time (hostname, received_at, row_id)'],
+ ['idx_system_logs_version_time','ALTER TABLE guildsync_system_logs ADD INDEX idx_system_logs_version_time (application_version, received_at, row_id)'],
+ ['idx_system_logs_correlation_time','ALTER TABLE guildsync_system_logs ADD INDEX idx_system_logs_correlation_time (correlation_id, received_at, row_id)']
+]);
+export async function initializeSystemLogSchema(db){
+ await db.query(SYSTEM_LOG_SCHEMA);
+ try{
+  const result=await db.query(`SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'guildsync_system_logs'`);
+  const rows=Array.isArray(result?.[0])?result[0]:Array.isArray(result)?result:[];
+  const existing=new Set(rows.map(row=>String(row.INDEX_NAME||row.index_name||'')));
+  for(const [name,sql] of SYSTEM_LOG_INDEXES)if(!existing.has(name)){
+   // Another backend instance may have added the same index between the
+   // introspection and ALTER. Keep applying the remaining independent indexes.
+   try{await db.query(sql);}catch{/* Duplicate, concurrent or non-MySQL migration. */}
+  }
+ }catch{/* A database without information_schema can still use the additive table schema. */}
+}
 
 export function createSystemLogStore({pool,settings,env=process.env}={}){
  let initialized=null,active=0;const listeners=new Set(),pendingListeners=new Set();

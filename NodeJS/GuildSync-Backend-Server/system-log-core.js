@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto';
 export const LOG_LEVELS = Object.freeze({TRACE:0, DEBUG:1, INFO:2, WARN:3, ERROR:4, FATAL:5});
 const secretKey = /password|passwd|secret|token|(?:api|bot|socket|access|client|signing|encryption)[_ -]?key|authorization|cookie|credential|private.?key|service[_ -]?account|session(?:.?id)?$|^jwt$/i;
 const privateBody = /^(?:body|payload|savedvariables|rawlua|chatcontent|dmcontent|receiptbody)$/i;
+const secretCache=new WeakMap();
 const bounded = (v,n) => String(v ?? '').slice(0,n);
 const number = (v,f,min,max) => Number.isFinite(Number(v)) && String(v ?? '').trim()!=='' ? Math.min(max,Math.max(min,Math.floor(Number(v)))) : f;
 const bool = (v,f) => v===undefined ? f : /^(true|1)$/i.test(String(v));
@@ -42,7 +43,8 @@ export function systemLogSettings(env=process.env, root=process.cwd()) {
 export function redact(value, env=process.env) {
  const seen=new WeakSet();
  let nodes=1000,characters=65536;
- const secrets=Object.entries(env).filter(([k,v])=>secretKey.test(k)&&typeof v==='string'&&v.length>=4).map(([,v])=>v).sort((a,b)=>b.length-a.length);
+ let secrets=env&&typeof env==='object'?secretCache.get(env):null;
+ if(!secrets){secrets=Object.entries(env||{}).filter(([k,v])=>secretKey.test(k)&&typeof v==='string'&&v.length>=4).map(([,v])=>v).sort((a,b)=>b.length-a.length);if(env&&typeof env==='object')secretCache.set(env,secrets);}
  const text=value=>{
   if(characters<=0)return '[size limit]';
   let result=bounded(value,Math.min(32768,characters));characters-=result.length;
@@ -165,7 +167,7 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
  const startedAt=now().toISOString();
  const original=Object.fromEntries(['log','info','warn','error','debug','trace'].map(k=>[k,typeof consoleObject[k]==='function'?consoleObject[k].bind(consoleObject):()=>{}]));
  const prefix=service==='discord-bot'?'DISCORD BOT':'GUILDSYNC-NODE';
- const queue=[];let queueBytes=0,inFlight=null,transportPending=false,closed=false,printing=false,transport=writeBatch,timer;
+ const queue=[];let queueBytes=0,inFlight=null,transportPending=false,closed=false,printing=false,saturated=false,transport=writeBatch,timer;
  const counters={dropped:0,failed:0,persisted:0,replayed:0,expired:0,lastSuccessAt:null,lastFailureAt:null,lastFailure:null,statsResetAt:null};
  const fallback=createFallback(settings,counters);
  const syncTimer=()=>{
@@ -176,7 +178,10 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
   if(typeof transport!=='function')throw Error('Log transport unavailable.');
   if(transportPending)throw Error('Previous log transport is still pending.');
   transportPending=true;
-  const operation=Promise.resolve().then(()=>transport(entries.map(e=>normalizeLogEvent(e,service,env)))).finally(()=>{transportPending=false;});
+  // Entries are normalized and redacted when they enter the queue. The central
+  // store normalizes untrusted bot payloads again; doing it here would repeat
+  // the expensive regex pass for every locally produced batch.
+  const operation=Promise.resolve().then(()=>transport(entries)).finally(()=>{transportPending=false;});
   await withLogTimeout(()=>operation,settings.writeTimeoutMs);
   counters.persisted+=entries.length;counters.lastSuccessAt=new Date().toISOString();
  };
@@ -189,6 +194,7 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
    if(!removed && settings.fileFallback)try{removed=await fallback.append(batch);}catch(error){counters.failed+=batch.length;counters.lastFailureAt=new Date().toISOString();counters.lastFailure=bounded(redact(error?.message,env),1000);}
    if(!removed)break;
    const entries=queue.splice(0,removed);for(const e of entries)queueBytes-=Buffer.byteLength(JSON.stringify(e));
+   if(queue.length<settings.queueLimit/2 && queueBytes<settings.queueBytes/2)saturated=false;
   }
  };
  const flush=()=>{
@@ -201,10 +207,19 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
   try {
    if(!Object.hasOwn(LOG_LEVELS,severity))severity='INFO';
    if(LOG_LEVELS[severity]<LOG_LEVELS[settings.level])return;
-   const safeDetails=redact(details,env),error=details.find(v=>v instanceof Error) || (message instanceof Error?message:null);
+   // Saturated queues must not spend the application's time formatting and
+   // redacting entries that cannot be retained. Console output is also paused
+   // during the flood; one non-sensitive warning explains why. It resumes when
+   // the queue has drained enough to accept new entries again.
+   if(settings.enabled && (queue.length>=settings.queueLimit || queueBytes>=settings.queueBytes)){
+    counters.dropped++;
+    if(!saturated){saturated=true;if(settings.consoleEnabled)try{original.warn(`${new Date().toLocaleString()} [${prefix}] Diagnostic log queue is full; additional console entries are suppressed until it drains.`);}catch{counters.failed++;}}
+    return;
+   }
+   const error=details.find(v=>v instanceof Error) || (message instanceof Error?message:null);
    const event=normalizeLogEvent({id:randomUUID(),timestamp:now().toISOString(),severity,service,instanceId,hostname,version,
     message:typeof message==='string'?message:message instanceof Error?message.message:JSON.stringify(redact(message,env)),
-    metadata:safeDetails.length?safeDetails:undefined,stack:error?.stack,
+    metadata:details.length?details:undefined,stack:error?.stack,
     correlationId:details.find(v=>v && typeof v==='object' && !(v instanceof Error) && v.correlationId)?.correlationId},service,env);
    if(settings.consoleEnabled){
     printing=true;

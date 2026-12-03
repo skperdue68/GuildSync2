@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA} from './system-log-store.js';
+import {initializeSystemLogSchema,createSystemLogStore,SYSTEM_LOG_SCHEMA,SYSTEM_LOG_INDEXES} from './system-log-store.js';
 import {registerSystemLogSocket} from './system-log-socket.js';
 const entry=()=>({id:randomUUID(),instanceId:randomUUID(),timestamp:new Date().toISOString(),severity:'ERROR',service:'forged',hostname:'host',message:'failed',metadata:{password:'private-password'},stack:'Error: failed'});
 
@@ -27,12 +27,24 @@ test('SQL-backed replay deduplication and retention keep distinct services and e
 });
 
 test('additive schema provides unique replay identity and timestamp/service/severity indexes',async()=>{
- const statements=[];const db={query:async sql=>statements.push(sql)};
+ const statements=[];const db={query:async sql=>{statements.push(sql);if(sql.includes('information_schema'))return [SYSTEM_LOG_INDEXES.map(([name])=>({INDEX_NAME:name}))];}};
  await initializeSystemLogSchema(db);await initializeSystemLogSchema(db);
- assert.equal(statements.length,2);assert.match(SYSTEM_LOG_SCHEMA,/CREATE TABLE IF NOT EXISTS guildsync_system_logs/);
+ assert.equal(statements.length,4);assert.match(SYSTEM_LOG_SCHEMA,/CREATE TABLE IF NOT EXISTS guildsync_system_logs/);
  for(const column of ['event_id','instance_id','occurred_at','received_at','severity','service','hostname','metadata_json','error_stack','correlation_id','application_version'])assert.ok(SYSTEM_LOG_SCHEMA.includes(column));
  assert.match(SYSTEM_LOG_SCHEMA,/UNIQUE KEY.*service.*instance_id.*event_id/);
- for(const name of ['idx_system_logs_time','idx_system_logs_service_time','idx_system_logs_severity_time','idx_system_logs_service_severity_time'])assert.ok(SYSTEM_LOG_SCHEMA.includes(name));
+ for(const name of ['idx_system_logs_time','idx_system_logs_service_time','idx_system_logs_severity_time','idx_system_logs_service_severity_time','idx_system_logs_instance_time','idx_system_logs_hostname_time','idx_system_logs_version_time','idx_system_logs_correlation_time'])assert.ok(SYSTEM_LOG_SCHEMA.includes(name));
+});
+
+test('existing databases receive only missing read-path indexes',async()=>{
+ const statements=[];const db={query:async sql=>{
+  statements.push(sql);
+  if(sql.includes('information_schema'))return [[{INDEX_NAME:'idx_system_logs_instance_time'},{INDEX_NAME:'idx_system_logs_hostname_time'}]];
+  return [{}];
+ }};
+ await initializeSystemLogSchema(db);
+ assert.equal(statements.length,4);
+ assert.match(statements[2],/idx_system_logs_version_time/);
+ assert.match(statements[3],/idx_system_logs_correlation_time/);
 });
 
 test('one parameterized insert per batch, source binding, replay dedup and retention',async()=>{
@@ -56,6 +68,17 @@ test('a rejecting live consumer cannot crash logging or create unbounded pending
  let calls=0,release;store.subscribe(()=>{calls++;return new Promise(resolve=>release=resolve);});
  await store.appendBatch('backend',[entry()]);await store.appendBatch('backend',[entry()]);
  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);release();
+});
+
+test('a transient database outage rejects the write, then the same stable event succeeds on recovery',async()=>{
+ let offline=true,inserted=0;const event=entry();
+ const pool={query:async()=>[{}],execute:async(sql,args)=>{
+  if(sql.includes('INSERT IGNORE')){if(offline)throw Error('database offline');inserted++;return [{affectedRows:1}];}
+  return [{affectedRows:0}];
+ }};
+ const store=createSystemLogStore({pool,settings:{retentionDays:30,maxRows:100}});
+ await assert.rejects(store.appendBatch('backend',[event]),/offline/);
+ offline=false;assert.deepEqual(await store.appendBatch('backend',[event]),[event.id]);assert.equal(inserted,1);
 });
 
 test('bot ingestion rejects every other auth type, oversized batches, and acknowledges persisted ids only',async()=>{
