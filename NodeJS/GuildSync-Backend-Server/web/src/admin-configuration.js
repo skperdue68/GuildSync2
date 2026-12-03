@@ -73,6 +73,7 @@ function optionLabel(setting,value) {
  return formatConfigurationValue(setting,value)+(hasTwoOptions(setting) && isDefaultValue(setting,value)?' (Default)':'');
 }
 export function createConfigurationPanel({canEdit=()=>false}={}){
+ let generation=0;
  let configuration=null,changes={},loading=false,message='',saving=false,openGroups=new Set();
  // Real receipts for the preview: recent purchases rendered by the backend with the
  // current bonus policy, so the example shows actual tickets, dates and bonuses.
@@ -177,7 +178,16 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    </div></div></div></article>`;
  };
  const wire=({request,rerender})=>{
-  const load=async()=>{if(loading)return;loading=true;message='';try{const response=await request('guildsync:request-admin-configuration',{});if(!response?.ok)throw Error(response?.message || 'Could not load configuration.');configuration=response.configuration;changes={};}catch(error){message=error.message;}finally{loading=false;rerender();}};
+  const load=async()=>{
+   if(loading)return;const current=generation;loading=true;message='';
+   try{
+    const response=await request('guildsync:request-admin-configuration',{});
+    if(current!==generation)return;
+    if(!response?.ok)throw Error(response?.message || 'Could not load configuration.');
+    configuration=response.configuration;changes={};
+   }catch(error){if(current===generation)message=error.message;}
+   finally{if(current===generation){loading=false;rerender();}}
+  };
   if(!configuration&&!loading&&!message)void load();
   document.getElementById('reloadAdminConfiguration')?.addEventListener('click',()=>void load());
   // A redraw replaces the groups, so the browser's open state is mirrored here;
@@ -187,14 +197,15 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
   });
   if(!canEdit())return;
   const loadPreviews=async()=>{
-   if(previewLoading)return;previewLoading=true;previewError='';rerender();
+   if(previewLoading)return;const current=generation;previewLoading=true;previewError='';rerender();
    try{
     const response=await request('guildsync:request-receipt-previews',{limit:3});
+    if(current!==generation)return;
     if(!response?.ok)throw Error(response?.message || 'Could not load receipt previews.');
     previews=Array.isArray(response.examples)?response.examples:[];previewIndex=0;
     if(!previews.length)previewError='No recent raffle purchases are available for a preview.';
-   }catch(error){previewError=error.message;}
-   finally{previewLoading=false;rerender();}
+   }catch(error){if(current===generation)previewError=error.message;}
+   finally{if(current===generation){previewLoading=false;rerender();}}
   };
   document.querySelector?.('[data-config-preview-load]')?.addEventListener('click',()=>{if(canEdit())void loadPreviews();});
   document.querySelector?.('[data-config-preview-select]')?.addEventListener('change',event=>{
@@ -258,11 +269,11 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
   for(const element of document.querySelectorAll('[data-config-default]'))element.addEventListener('click',()=>{if(!canEdit())return;changes[element.dataset.configDefault]=null;rerender();});
   const save=async()=>{
    if(!canEdit()||saving)return;if(!Object.keys(changes).length){message='No changes to save.';rerender();return;}saving=true;message='';
-   const pending={...changes};
+   const current=generation,pending={...changes};
    // Freeze this form during save so edits cannot be silently lost in the acknowledgement.
    rerender();document.getElementById('adminConfigurationForm')?.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=true);
-   try{const response=await request('guildsync:save-admin-configuration',{revision:configuration.revision,changes:pending});if(!response?.ok)throw Error(response?.message || 'Could not save configuration.');configuration=response.configuration;changes={};message='Configuration saved. Backend settings are active; the connected bot applies its settings after active deliveries finish. An offline bot applies them when it reconnects.';}
-   catch(error){message=error.message;}finally{saving=false;rerender();}
+   try{const response=await request('guildsync:save-admin-configuration',{revision:configuration.revision,changes:pending});if(current!==generation)return;if(!response?.ok)throw Error(response?.message || 'Could not save configuration.');configuration=response.configuration;changes={};message='Configuration saved. Backend settings are active; the connected bot applies its settings after active deliveries finish. An offline bot applies them when it reconnects.';}
+   catch(error){if(current===generation)message=error.message;}finally{if(current===generation){saving=false;rerender();}}
   };
   const form=document.getElementById('adminConfigurationForm');
   // Each settings group repeats the footer controls, so saving never requires scrolling to the end.
@@ -276,5 +287,5 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    event.preventDefault();await save();
   });
  };
- return {render,wire,clear(){configuration=null;changes={};message='';previews=[];previewIndex=0;previewError='';previewLoading=false;openGroups=new Set();}};
+ return {render,wire,clear(){generation++;loading=false;saving=false;configuration=null;changes={};message='';previews=[];previewIndex=0;previewError='';previewLoading=false;openGroups=new Set();}};
 }

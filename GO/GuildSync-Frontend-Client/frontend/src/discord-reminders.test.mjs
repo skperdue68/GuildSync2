@@ -140,3 +140,29 @@ test('sync summarizes saved delivery results for the file watcher',async()=>{
  await controls.refreshAccess();
  assert.deepEqual(await controls.sync(),{acks:4,sent:2,failed:1,uncertain:1,deferred:0,cleaned:0});
 });
+
+for (const editable of [false,true]) test(`Admin re-render after a disconnected access request is bounded (editable=${editable})`,async()=>{
+ let requests=0,renders=0;const root={querySelector:()=>null};
+ const controls=createDiscordReminderControls({request:async()=>{requests++;throw Error('GuildSync connection is not supported or not ready.');},canEdit:()=>editable,changed:async()=>{}});
+ const redraw=()=>{renders++;if(renders<40)controls.wire({root,rerender:redraw});};
+ controls.wire({root,rerender:redraw});await new Promise(resolve=>setTimeout(resolve,0));
+ assert.ok(requests <= (editable?1:0),`Admin starved the event loop with ${requests} requests / ${renders} rerenders`);
+});
+test('resetAccess invalidates an old account access response',async()=>{
+ let release;const pending=new Promise(resolve=>release=resolve);
+ const controls=createDiscordReminderControls({request:()=>pending,canEdit:()=>true,changed:async()=>{}});
+ const old=controls.refreshAccess();controls.resetAccess();release({ok:true,officer:true});await old;
+ assert.equal(controls.canOpen(),false,'old account officer access must not reappear after a switch');
+});
+
+test('a failed access load recovers once the connection is ready without a render retry loop',async()=>{
+ let ready=false,requests=0,renders=0;const root={querySelector:()=>null};
+ const controls=createDiscordReminderControls({canEdit:()=>true,changed:async()=>{},request:async payload=>{
+  requests++;if(!ready)throw Error('Connection not ready.');
+  return payload.action==='access'?{ok:true,officer:true}:{ok:true,intervalDays:30,recipients:[{recipient:'@ReadyMember'}]};
+ }});
+ const redraw=()=>{renders++;if(renders<20)controls.wire({root,rerender:redraw});};
+ controls.wire({root,rerender:redraw});await new Promise(resolve=>setTimeout(resolve,0));assert.equal(requests,1);
+ ready=true;await controls.refreshAccess();redraw();await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(controls.canOpen(),true);assert.match(controls.render(),/@ReadyMember/);assert.equal(requests,3);assert.ok(renders<5);
+});

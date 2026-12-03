@@ -69,7 +69,7 @@ for (const path of ['../../GO/GuildSync-Frontend-Client/frontend/src/main.js', '
     const ctx = context();
     const listeners = {};
     Object.assign(ctx, {
-      activeGuildSyncTab: 'admin', saveRaffleBonusSettings() {},
+      userSwitchTransition:false,socket:{connected:true},desktopVersionAccepted:true,activeGuildSyncTab: 'admin', saveRaffleBonusSettings() {},
       FormData: class { constructor(form) { return form; } },
       document: { querySelectorAll: () => [], querySelector: selector => selector === '#raffleBonusSettingsForm'
         ? { addEventListener: (event, handler) => { listeners[event] = handler; } } : null }
@@ -115,7 +115,7 @@ for (const path of ['../../GO/GuildSync-Frontend-Client/frontend/src/main.js', '
   test(`${path}: Return to defaults previews all bonus settings and Save resets the selected scope`,async()=>{
     const ctx=context(),sent=[],listeners={};
     ctx.raffleBonusSettings.envDefaults={enabledByType:{biweekly:false,monthly:true},biweekly:[{hours:120,percent:20},{hours:24,percent:0}],monthly:[{hours:168,percent:40},{hours:24,percent:0}]};
-    Object.assign(ctx,{activeGuildSyncTab:'admin',document:{querySelectorAll:()=>[],querySelector:selector=>selector==='#resetBonusDefaults'?{addEventListener:(_,fn)=>listeners.reset=fn}:null},FormData:class{constructor(form){return form}},emitSocketWithAck:async(event,payload)=>{sent.push(payload);return {ok:true,bonusSettings:ctx.raffleBonusSettings}},refreshBankingDataFromBackend:async()=>{},addSystemMessage(){},TRANSIENT_MESSAGE_TTL_MS:100,formatError:String});
+    Object.assign(ctx,{userSwitchTransition:false,socket:{connected:true},desktopVersionAccepted:true,activeGuildSyncTab:'admin',document:{querySelectorAll:()=>[],querySelector:selector=>selector==='#resetBonusDefaults'?{addEventListener:(_,fn)=>listeners.reset=fn}:null},FormData:class{constructor(form){return form}},emitSocketWithAck:async(event,payload)=>{sent.push(payload);return {ok:true,bonusSettings:ctx.raffleBonusSettings}},refreshBankingDataFromBackend:async()=>{},addSystemMessage(){},TRANSIENT_MESSAGE_TTL_MS:100,formatError:String});
     vm.runInContext(functions+'\n'+source.match(/async function saveRaffleBonusSettings\([^]*?(?=\n(?:async )?function )/)[0],ctx);
     assert.match(vm.runInContext('renderRaffleBonusSettings()',ctx),/id="resetBonusDefaults">Return to defaults<\/button>/);
     vm.runInContext('wireReportPanels()',ctx);listeners.reset();

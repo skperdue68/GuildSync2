@@ -139,6 +139,7 @@ export async function syncReminderAcks(bridge,request) {
 }
 
 export function createDiscordReminderControls({request,bridge,canEdit,changed}) {
+  let generation=0;
   let overview=null,saved=null,pending=[],message='',messageError=false;
   let busy=false,loading=false,accessChecked=false,officerAccess=false,confirmReset=false,rerender=null,loadFailed=false;
   const desktop=Boolean(bridge?.WriteDiscordReminderQueue);
@@ -155,9 +156,10 @@ export function createDiscordReminderControls({request,bridge,canEdit,changed}) 
         </div>
       </div>
     </article>`;
-  async function refreshOverview(){
-    overview=checked(await request({action:'preview'}));
-    pending=getPendingReminderWrites();
+  async function refreshOverview(current=generation){
+    const result=checked(await request({action:'preview'}));
+    if(current!==generation)return;
+    overview=result;pending=getPendingReminderWrites();
   }
   async function reload(text,error=false){
     if(desktop)try{saved=checked(await bridge.CollectDiscordReminderSavedVars());}catch(error){say(error.message,true);}
@@ -166,15 +168,25 @@ export function createDiscordReminderControls({request,bridge,canEdit,changed}) 
     rerender?.();
   }
   async function load(){
-    if(loading||busy)return;
+    if(loading||busy||!canEdit())return;
+    const current=generation;
     loading=true;loadFailed=false;
     try{
-      if(!accessChecked){officerAccess=Boolean(checked(await request({action:'access'})).officer);accessChecked=true;}
+      if(!accessChecked){
+        const access=checked(await request({action:'access'}));
+        if(current!==generation)return;
+        officerAccess=Boolean(access.officer);accessChecked=true;
+      }
       if(!officerAccess)return;
-      if(desktop)try{saved=checked(await bridge.CollectDiscordReminderSavedVars());await syncReminderAcks(bridge,request);}catch(error){say(error.message,true);}
-      await refreshOverview();
-    }catch(error){loadFailed=true;say(error.message,true);}
-    finally{loading=false;rerender?.();}
+      if(desktop)try{
+        const collected=checked(await bridge.CollectDiscordReminderSavedVars());
+        if(current!==generation)return;
+        saved=collected;await syncReminderAcks(bridge,request);
+      }catch(error){if(current===generation)say(error.message,true);}
+      if(current!==generation)return;
+      await refreshOverview(current);
+    }catch(error){if(current===generation){loadFailed=true;say(error.message,true);}}
+    finally{if(current===generation){loading=false;rerender?.();}}
   }
   async function task(root,fn){
     if(busy)return;
@@ -273,7 +285,8 @@ export function createDiscordReminderControls({request,bridge,canEdit,changed}) 
   const wire=({root,rerender:refresh}={})=>{
     if(refresh)rerender=refresh;
     if(!root)return;
-    if(!loading&&(!accessChecked||officerAccess&&!overview&&!loadFailed))void load();
+    // A rejected request must not schedule itself again through the render path.
+    if(canEdit()&&!loading&&!loadFailed&&(!accessChecked||officerAccess&&!overview))void load();
     const panel=root.querySelector('.discord-reminder-panel');
     if(!panel)return;
     panel.querySelector('[data-reminder-config]')?.addEventListener('submit',event=>{
@@ -320,8 +333,14 @@ export function createDiscordReminderControls({request,bridge,canEdit,changed}) 
   };
   if(desktop)startReminderWriteWatcher({bridge,request});
   return {render,wire,canOpen,refresh:load,
-    resetAccess(){officerAccess=false;accessChecked=false;overview=null;saved=null;pending=[];message='';messageError=false;confirmReset=false;loading=false;loadFailed=false;},
-    async refreshAccess(){officerAccess=false;accessChecked=true;loadFailed=false;if(!canEdit())return false;try{officerAccess=Boolean(checked(await request({action:'access'})).officer);}catch{officerAccess=false;}return officerAccess;},
+    resetAccess(){generation++;officerAccess=false;accessChecked=false;overview=null;saved=null;pending=[];message='';messageError=false;confirmReset=false;loading=false;loadFailed=false;},
+    async refreshAccess(){
+      const current=generation;accessChecked=true;loadFailed=false;
+      if(!canEdit()){officerAccess=false;return false;}
+      try{const access=checked(await request({action:'access'}));if(current!==generation)return false;officerAccess=Boolean(access.officer);}
+      catch{if(current!==generation)return false;officerAccess=false;loadFailed=true;}
+      return officerAccess;
+    },
     async sync(){
       if(!canOpen()||!desktop)return null;
       const data=await syncReminderAcks(bridge,request);await changed();
