@@ -5,7 +5,7 @@ const identity={service:'backend',instanceId:'backend-one',hostname:'host',versi
 
 test('all requested states and defaults are supported',()=>{
  assert.deepEqual([...HEALTH_STATES].sort(),['Operational','Degraded','Warning','Unreachable','Offline','Unknown','Disabled','Starting','Stopping'].sort());
- const config=systemHealthSettings({});assert.equal(config.heartbeatMs,15000);assert.equal(config.staleMs,45000);assert.equal(config.unreachableMs,90000);assert.equal(config.dbCheckMs,30000);assert.equal(config.retentionDays,30);
+ const config=systemHealthSettings({});assert.equal(config.heartbeatMs,15000);assert.equal(config.staleMs,45000);assert.equal(config.unreachableMs,90000);assert.equal(config.dbCheckMs,30000);assert.equal(config.retentionDays,30);assert.equal(config.desktopRetentionMs,300000);
 });
 
 test('idle checks are operational without inventing successful work; failure and real recovery retain evidence',async()=>{
@@ -31,6 +31,23 @@ test('fresh, stale, unreachable, disconnected and recovered remote instances rem
  assert.equal(report('bot-one',1),false);assert.equal(report('bot-two',2),true);
  registry.disconnect('discord-bot','bot-two');assert.equal(registry.snapshot().components.find(r=>r.instanceId==='bot-two').state,'Unreachable');
  report('bot-two',3);assert.equal(registry.snapshot().components.find(r=>r.instanceId==='bot-two').state,'Operational');
+});
+
+test('desktop instances are removed after their retention window, even without a disconnect',()=>{
+ let time=1000;const settings={...systemHealthSettings({}),desktopRetentionMs:120000};
+ const registry=createHealthRegistry({identity,now:()=>time,settings});
+ const source={service:'desktop',instanceId:'client-one',hostname:null,version:'2.2.7',startedAt:'2026-12-03T00:00:00.000Z'};
+ registry.reportFor(source,'desktop',{state:'Operational',connected:true});
+ time=200000;registry.reportFor(source,'desktop',{state:'Operational',connected:true});
+ assert.equal(registry.snapshot().components.length,1,'a connected instance is kept');
+ registry.disconnect('desktop','client-one',{graceful:true});
+ assert.equal(registry.snapshot().components[0].state,'Offline');
+ time+=119000;assert.equal(registry.snapshot().components.length,1,'the disconnect stays visible inside the window');
+ time+=2000;assert.deepEqual(registry.snapshot().components,[]);
+ // A client that vanished without a disconnect event is dropped on age alone.
+ const second={...source,instanceId:'client-two'};
+ registry.reportFor(second,'desktop',{state:'Operational',connected:true});
+ time+=121000;assert.deepEqual(registry.snapshot().components,[]);
 });
 
 test('stuck work is degraded even while a process keeps heartbeating; disabled work is not overdue',()=>{

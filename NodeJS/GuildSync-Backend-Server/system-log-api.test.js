@@ -117,6 +117,14 @@ test('socket requests require authorization on every event', async () => {
  assert.deepEqual(result, { ok: false, message: 'System administrator access is required to view system diagnostics.' });
 });
 
+test('replacing a live log subscription adds one socket cleanup listener', () => {
+ const live = createSystemLogLive();
+ const names = [];
+ const socket = { emit() {}, once(name) { names.push(name); } };
+ for (let i = 0; i < 12; i++) live.subscribe(socket, { services: ['backend'] }, async () => {});
+ assert.deepEqual(names, ['disconnect', 'guildsync:account-removed']);
+});
+
 test('live subscriptions require authorization and deliver only matching entries', async () => {
  let clock = 1000;
  const socket = fakeSocket(), live = createSystemLogLive({ now: () => clock, recheckMs: 60000 });

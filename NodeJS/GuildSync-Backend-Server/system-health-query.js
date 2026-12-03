@@ -4,7 +4,12 @@ import { SYSTEM_LOG_PERIODS } from './system-log-query.js';
 
 const bad = message => { const error = new Error(message); error.status = 400; return error; };
 const text = (value, max) => String(value ?? '').slice(0, max).trim();
-const OVERALL_PRIORITY = ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Unknown', 'Operational', 'Disabled'];
+// Unknown means "no evidence yet", so a working system outranks it; only a set with
+// nothing better known reports Unknown.
+const OVERALL_PRIORITY = ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Operational', 'Unknown', 'Disabled'];
+// Client connections say who is using GuildSync, not whether the GuildSync services
+// are healthy, and a closed client must never turn the whole system Offline.
+const CLIENT_SERVICES = new Set(['desktop']);
 
 export function overallHealth(states = []) {
  return OVERALL_PRIORITY.find(state => states.includes(state)) || 'Operational';
@@ -31,7 +36,7 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
    versions,
    components: rows.map(row => ({
     component: row.component, state: row.state, instanceId: row.instanceId, version: row.version || '',
-    connected: row.connected, alive: row.alive ?? null, uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
+    connected: row.connected, alive: row.alive ?? null, clientType: row.metrics?.clientType || '', uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
     lastSuccessfulOperation: row.lastSuccessfulOperation || null, lastFailedOperation: row.lastFailedOperation || null,
     responseLatencyMs: Number.isFinite(row.responseLatencyMs) ? row.responseLatencyMs : null,
     pendingWorkCount: Number.isFinite(row.pendingWorkCount) ? row.pendingWorkCount : null,
@@ -63,16 +68,19 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
     byService.get(row.service).push(row);
    }
    const services = [...byService].map(([name, list]) => serviceSummary(name, list)).sort((a, b) => a.service.localeCompare(b.service));
+   // Desktop connections are reported in their own section, so the component counts
+   // describe services only and a departed client is not an offline component.
+   const serviceRows = rows.filter(row => !CLIENT_SERVICES.has(row.service));
    const counts = {};
-   for (const row of rows) counts[row.state] = (counts[row.state] || 0) + 1;
+   for (const row of serviceRows) counts[row.state] = (counts[row.state] || 0) + 1;
    const range = logRange(input);
    let logs = null;
    try { logs = logQuery ? await logQuery.statistics(range) : null; }
    catch { logs = { unavailable: true, total: null, bySeverity: [], byService: [] }; }
    return {
     generatedAt: current.generatedAt || new Date(now()).toISOString(),
-    overall: overallHealth(rows.map(row => row.state)),
-    components: rows.length,
+    overall: overallHealth(rows.filter(row => !CLIENT_SERVICES.has(row.service)).map(row => row.state)),
+    components: serviceRows.length,
     states: counts,
     services,
     logs,

@@ -154,9 +154,13 @@ test('the health page states its purpose, every metric, and links into filtered 
  assert.match(html, /Recovery/);
  assert.match(html, /Recent significant errors/);
  assert.match(html, /Gateway reconnect failed/);
- assert.match(html, /Desktop clients/);
+ assert.match(html, /Client connections/);
+ assert.match(html, /Active web and desktop sessions/);
  assert.match(html, /Account names and tokens are not shown here/);
+ assert.match(html, /<th scope="col">Type<\/th>/);
+ assert.match(html, /<td>Desktop<\/td>/);
  assert.match(html, /desktop-1/);
+ assert.doesNotMatch(html, /diag-service-desktop/, 'client connections are not listed as a service');
  assert.match(html, /Connected to GuildSync/);
  assert.match(html, /data-diag-action="open-logs" data-services="backend" data-period="24h" data-severities=""/, 'an expanded service links into its logs');
  assert.match(html, /data-diag-action="open-logs" data-service="discord-bot" data-severities="WARN,ERROR,FATAL" data-period="custom"/, 'a state change links into a filtered range');
@@ -295,6 +299,15 @@ test('health state grouping and live merges follow the backend aggregation', () 
  const merged = mergeHealthSnapshot({ logs: { total: 5 }, states: { Operational: 1 } }, { generatedAt: stamp(-1000), components: [{ service: 'backend', component: 'backend', instanceId: 'b1', state: 'Offline' }] });
  assert.equal(merged.overall, 'Offline');
  assert.deepEqual(merged.logs, { total: 5 });
+ const withClients = mergeHealthSnapshot(null, { generatedAt: stamp(-1000), components: [
+  { service: 'backend', component: 'backend', instanceId: 'b1', state: 'Operational' },
+  { service: 'backend', component: 'roster-sync', instanceId: 'b1', state: 'Unknown' },
+  { service: 'desktop', component: 'desktop', instanceId: 'd1', state: 'Offline', metrics: { clientType: 'web' } }
+ ] });
+ assert.equal(withClients.overall, 'Operational', 'a closed desktop client and an unrun component do not degrade the banner');
+ assert.equal(withClients.services.find(service => service.service === 'desktop').components[0].clientType, 'web', 'the client type reaches the connection table');
+ assert.deepEqual(withClients.states, { Operational: 1, Unknown: 1 }, 'client connections are not counted as components');
+ assert.equal(withClients.components, 2, 'component total excludes client connections');
 });
 
 test('a logs load uses the selected filters and exposes totals, rows and paging', async () => {

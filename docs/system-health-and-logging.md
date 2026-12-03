@@ -39,7 +39,7 @@ System Health answers whether the backend, Discord bot, database and background 
 - The dashboard shows component counts, per-service details, connected instances, latency, pending/failed work, log activity, recent warnings/errors and transitions.
 - Health collection is best-effort telemetry. A logging or health failure never fails the business operation being observed.
 
-Implemented sources include the backend process and listeners, the MariaDB dependency, backend background workers, the Discord bot and gateway, the bot's authenticated backend socket, bot workers, and authenticated desktop connections. Desktop rows prove connection liveness through existing Engine.IO heartbeats; they do not prove native worker health.
+Implemented sources include the backend process and listeners, the MariaDB dependency, backend background workers, the Discord bot and gateway, the bot's authenticated backend socket, bot workers, and authenticated web and desktop client connections. Client rows prove connection liveness through existing Engine.IO heartbeats; they do not prove native worker health.
 
 The summary is held in memory and persisted when the database is available. A completely offline backend cannot serve its own dashboard. Use the lightweight `/health/live` and `/health/ready` probes for external liveness/readiness checks.
 
@@ -143,9 +143,9 @@ The bot registers:
 
 Bot feature flags mark irrelevant workers `Disabled`. Gateway readiness and authenticated-socket state are reported separately from individual worker work.
 
-### Desktop clients
+### Client connections
 
-Each authenticated desktop connection is an instance in the `desktop` service. The row reports connection liveness and client version. Account names and tokens are not shown. Detailed diagnostics are separately opt-in.
+Each authenticated GuildSync connection — the desktop client or a browser tab — is an instance in the `desktop` service. The row reports connection liveness, client type (web or desktop) and client version. Account names and tokens are not shown. Detailed diagnostics are separately opt-in and come from the desktop client only.
 
 ### Metrics and evidence
 
@@ -234,6 +234,7 @@ The backend and bot `.env.example` files document the shared settings. The bot d
 | `SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS` | `15` | 5–300 seconds. |
 | `SYSTEM_HEALTH_STALE_SECONDS` | `45` | 10–3,600; forced to at least twice the heartbeat. |
 | `SYSTEM_HEALTH_UNREACHABLE_SECONDS` | `90` | 15–7,200; forced above stale plus one heartbeat. |
+| `SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS` | `300` | 30–86,400; a desktop instance row is removed this long after its last heartbeat. |
 | `SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS` | `30` | 10–3,600 seconds. |
 | `SYSTEM_HEALTH_DB_TIMEOUT_MS` | `3000` | 100–10,000 ms. |
 | `SYSTEM_HEALTH_HISTORY_RETENTION_DAYS` | `30` | 1–365 days. |
@@ -250,7 +251,7 @@ Admin → Diagnostics Settings exposes routine controls without editing `.env`:
 - logging enabled, global/per-service minimum levels, retention, row cap, live callbacks and console output;
 - batch size, flush interval, queue limits, write/shutdown timeouts and export cap;
 - fallback enabled, directory/budget/retention and file rotation;
-- health heartbeat, stale/unreachable thresholds, database-check timing, history retention and optional-component monitoring;
+- health heartbeat, stale/unreachable thresholds, disconnected desktop retention, database-check timing, history retention and optional-component monitoring;
 - stored totals, oldest/newest entry, approximate table size when exposed, queue depth, dropped/failed counts, last successful flush, fallback status and last cleanup.
 
 Settings are validated before saving. Health threshold relationships must remain valid; resource ceilings are enforced. Every setting shows whether its value came from a built-in default, startup environment or an administrator override. The effective source is not hidden.

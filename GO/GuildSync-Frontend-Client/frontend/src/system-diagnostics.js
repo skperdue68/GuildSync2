@@ -135,7 +135,8 @@ export function healthSummaryLine(summary) {
 }
 
 export function overallFromStates(states = {}) {
- for (const state of ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Unknown', 'Operational', 'Disabled']) {
+ // Unknown means "no evidence yet", so a working component outranks it.
+ for (const state of ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Operational', 'Unknown', 'Disabled']) {
   if (Number(states[state]) > 0) return state;
  }
  return 'Operational';
@@ -339,7 +340,7 @@ export function groupServiceHealth(components = []) {
    versions,
    components: rows.map(row => ({
     component: row.component, state: row.state, instanceId: row.instanceId, version: row.version || '',
-    connected: row.connected, alive: row.alive ?? null, uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
+    connected: row.connected, alive: row.alive ?? null, clientType: row.metrics?.clientType || '', uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
     lastSuccessfulOperation: row.lastSuccessfulOperation || null, lastFailedOperation: row.lastFailedOperation || null,
     responseLatencyMs: numeric(row.responseLatencyMs), pendingWorkCount: numeric(row.pendingWorkCount),
     failedWorkCount: numeric(row.failedWorkCount) || 0, hostname: row.hostname || '', lastError: row.lastError || null, reason: row.reason || ''
@@ -360,14 +361,18 @@ export function groupServiceHealth(components = []) {
 
 export function mergeHealthSnapshot(previous, snapshot) {
  const components = list(snapshot?.components);
- const states = {};
- for (const row of components) states[row.state] = (states[row.state] || 0) + 1;
+ // Client connections are not service health: they are listed in the Desktop clients
+ // section, so a departed client neither sets the overall state nor counts as an
+ // offline component.
+ const serviceComponents = components.filter(row => row.service !== 'desktop');
+ const serviceStates = {};
+ for (const row of serviceComponents) serviceStates[row.state] = (serviceStates[row.state] || 0) + 1;
  return {
   ...(previous || {}),
   generatedAt: snapshot?.generatedAt || previous?.generatedAt || new Date().toISOString(),
-  overall: overallFromStates(states),
-  components: components.length,
-  states,
+  overall: overallFromStates(serviceStates),
+  components: serviceComponents.length,
+  states: serviceStates,
   services: groupServiceHealth(components),
   dropped: snapshot?.dropped ?? previous?.dropped ?? 0,
   logs: previous?.logs ?? null
@@ -575,9 +580,11 @@ export function renderSystemHealth(view = {}) {
  const totals = healthTotals(summary);
  const overall = statusMeta(summary?.overall);
  const fresh = freshness({ lastUpdated, connected, live, autoRefresh, now });
- const services = list(summary?.services);
+ const allServices = list(summary?.services);
+ // Desktop clients are connections, not services; they have their own section below.
+ const services = allServices.filter(service => service.service !== 'desktop');
  const logCounts = severityTotals(summary?.logs?.bySeverity);
-   const desktop = services.filter(service => service.service === 'desktop');
+ const desktop = allServices.filter(service => service.service === 'desktop');
  const desktopRows = desktop.flatMap(service => list(service.components)).sort((left, right) => String(right.lastHeartbeat || '').localeCompare(String(left.lastHeartbeat || '')));
  // Recoveries (anything back to Operational) matter as much as outages, so both
  // directions are listed while uninformative Unknown/Disabled rows are dropped.
@@ -682,10 +689,10 @@ export function renderSystemHealth(view = {}) {
    </section>
   </div>
   <section class="diag-section" aria-labelledby="diagDesktopHeading">
-   <div class="diag-section-head"><div><h3 id="diagDesktopHeading">Desktop clients</h3><p>Active connections, versions and last activity. Account names and tokens are not shown here.</p></div><span class="diag-section-note">${desktopRows.filter(row => row.connected === true).length} active</span></div>
-   ${desktopRows.length ? `<div class="diag-table-shell"><table class="diag-table"><caption class="diag-visually-hidden">Desktop client connections</caption>
-    <thead><tr><th scope="col">Connection</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Last activity</th><th scope="col">Uptime</th><th scope="col">Diagnostics</th></tr></thead>
-    <tbody>${desktopRows.map(row => `<tr><td>${escape(row.instanceId || 'Desktop connection')}</td><td>${statusBadge(row.state)}</td><td>${escape(row.version ? `v${row.version}` : 'Not reported')}</td><td>${escape(formatRelative(row.lastHeartbeat))}</td><td>${escape(formatDuration(row.uptimeSeconds))}</td><td>${row.connected === true ? 'Connected to GuildSync' : 'Disconnected'}${row.alive === false ? ' · process not observed' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="diag-empty">No desktop clients are currently reporting health.</p>'}
+   <div class="diag-section-head"><div><h3 id="diagDesktopHeading">Client connections</h3><p>Active web and desktop sessions, versions and last activity. Account names and tokens are not shown here.</p></div><span class="diag-section-note">${desktopRows.filter(row => row.connected === true).length} active</span></div>
+   ${desktopRows.length ? `<div class="diag-table-shell"><table class="diag-table"><caption class="diag-visually-hidden">Client connections</caption>
+    <thead><tr><th scope="col">Connection</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Last activity</th><th scope="col">Uptime</th><th scope="col">Diagnostics</th></tr></thead>
+    <tbody>${desktopRows.map(row => `<tr><td>${escape(row.instanceId || 'Client connection')}</td><td>${escape(row.clientType === 'web' ? 'Web' : 'Desktop')}</td><td>${statusBadge(row.state)}</td><td>${escape(row.version ? `v${row.version}` : 'Not reported')}</td><td>${escape(formatRelative(row.lastHeartbeat))}</td><td>${escape(formatDuration(row.uptimeSeconds))}</td><td>${row.connected === true ? 'Connected to GuildSync' : 'Disconnected'}${row.alive === false ? ' · process not observed' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="diag-empty">No clients are currently reporting health.</p>'}
   </section>` : ''}
  </div>`;
 }

@@ -85,9 +85,12 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
   history:{history:async(...args)=>{if(!store)throw Error('Health history is unavailable.');return store.history(...args);}},
   registerSocket(socket,authorizeAdmin){
    registerSystemHealthSocket(socket,{registry,authorizeAdmin,bindings,history:{appendEvents:(...args)=>{if(!store)throw Error('Health persistence is not ready.');return store.appendEvents(...args);},history:async(...args)=>{if(!store)throw Error('Health history is unavailable.');return store.history(...args);}}});
-   if(socket.guildSyncAuthType!=='GuildSync user'||socket.guildSyncClientType!=='desktop')return;
+   if(socket.guildSyncAuthType!=='GuildSync user'||!socket.guildSyncUser?.discord_user_id)return;
+   // Web and desktop both report here; the client type is displayed, while the
+   // service bucket keeps its existing name for history and log filters.
+   const clientType=socket.guildSyncClientType==='web'?'web':'desktop';
    const source={service:'desktop',instanceId:randomUUID(),hostname:null,version:socket.guildSyncClientVersion,startedAt:new Date(now()).toISOString()};
-   const beat=()=>registry.reportFor(source,'desktop',{state:'Operational',alive:true,connected:true,functionalEvidence:'authenticated-connection-only',metrics:{clientType:'desktop'}});
+   const beat=()=>registry.reportFor(source,'desktop',{state:'Operational',alive:true,connected:true,functionalEvidence:'authenticated-connection-only',metrics:{clientType}});
    beat();socket.conn?.on('heartbeat',beat);socket.on('disconnect',()=>{socket.conn?.off('heartbeat',beat);registry.disconnect('desktop',source.instanceId,{graceful:true});});
   },
   async stop(){if(stopped)return;stopped=true;clearInterval(timer);clearInterval(cleanup);clearInterval(dbTimer);configureHealthReporter(null);

@@ -23,7 +23,28 @@ test('overall health prefers the most severe state', () => {
  assert.equal(overallHealth(['Operational', 'Warning']), 'Warning');
  assert.equal(overallHealth(['Degraded', 'Unreachable']), 'Unreachable');
  assert.equal(overallHealth(['Offline', 'Unreachable']), 'Offline');
+ assert.equal(overallHealth(['Operational', 'Unknown']), 'Operational', 'no evidence yet does not outrank a working system');
+ assert.equal(overallHealth(['Operational', 'Unknown', 'Disabled']), 'Operational');
+ assert.equal(overallHealth(['Starting', 'Unknown']), 'Starting');
+ assert.equal(overallHealth(['Unknown']), 'Unknown');
+ assert.equal(overallHealth(['Unknown', 'Disabled']), 'Unknown');
  assert.equal(overallHealth([]), 'Operational');
+});
+
+test('desktop client rows do not decide overall service health', async () => {
+ const rows = [
+  { service: 'backend', component: 'backend', instanceId: 'backend-1', state: 'Operational', connected: true },
+  { service: 'discord-bot', component: 'bot', instanceId: 'bot-1', state: 'Operational', connected: true },
+  { service: 'desktop', component: 'desktop', instanceId: 'client-1', state: 'Offline', connected: false, metrics: { clientType: 'web' } }
+ ];
+ const health = createSystemHealthQuery({ snapshot: () => ({ generatedAt: '2026-12-03T12:00:00.000Z', components: rows }) });
+ const summary = await health.summary({});
+ assert.equal(summary.overall, 'Operational');
+ const clientService = summary.services.find(service => service.service === 'desktop');
+ assert.equal(clientService.state, 'Offline', 'the client row is still listed');
+ assert.equal(clientService.components[0].clientType, 'web', 'the connection keeps its client type');
+ assert.equal(summary.components, 2, 'client connections are not service components');
+ assert.deepEqual(summary.states, { Operational: 2 }, 'a departed client is not an offline component');
 });
 
 test('summary groups services, states, instances, versions and log counts', async () => {
@@ -137,6 +158,17 @@ test('health routes and every socket event run the administrator guard', async (
  deniedSocket.on = (name, fn) => { deniedHandlers[name] = fn; };
  registerSystemHealthAdminSocket(deniedSocket, { health, authorize: async () => { throw Error('System administrator access is required to view system diagnostics.'); } });
  assert.equal((await new Promise(resolve => deniedHandlers['guildsync:request-system-health-summary']({}, resolve))).ok, false);
+});
+
+test('replacing a live health subscription adds one socket cleanup listener', () => {
+ const live = createSystemHealthLive({ now: () => 1000 });
+ const names = [];
+ const socket = { emit() {}, once(name) { names.push(name); } };
+ for (let i = 0; i < 12; i++) live.subscribe(socket, {}, async () => {});
+ assert.deepEqual(names, ['disconnect', 'guildsync:account-removed']);
+ const replacement = { emit() {}, once(name) { names.push(name); } };
+ live.subscribe(replacement, {}, async () => {});
+ assert.deepEqual(names, ['disconnect', 'guildsync:account-removed', 'disconnect', 'guildsync:account-removed']);
 });
 
 test('live health updates filter services and revoke expired authorization', async () => {
