@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
- renderSystemHealth, renderSystemLogs, createSystemDiagnosticsPanel,
+ renderSystemHealth, renderSystemLogs, renderSystemDiagnosticsSettings, createSystemDiagnosticsPanel,
  buildLogQuery, describeLogFilter, healthTotals, healthSummaryLine, chartModel, renderLogChart,
  mergeHealthSnapshot, groupServiceHealth, formatDuration, formatRelative, transitionLogFilter,
  statusMeta, severityMeta, SYSTEM_STATUS_META, emptyLogFilter, normalizeLogFilter,
@@ -530,4 +530,22 @@ test('highlighting escapes untrusted log text and preserves phrase matches', () 
  assert.doesNotMatch(html, /<script>/);
  assert.match(html, /&lt;script&gt;/);
  assert.match(html, /<\/mark> two &lt;script&gt;/);
+});
+
+test('diagnostics settings render effective values, sources, live-apply state, statistics and confirmed actions',()=>{
+ const html=renderSystemDiagnosticsSettings({
+  settings:[
+   {key:'SYSTEM_LOG_ENABLED',label:'Collect centralized logs',type:'boolean',value:true,defaultValue:true,source:'Built-in default',sourceKind:'default',section:'Logging',group:'System diagnostics',help:'Stores log entries.',applyNote:'Applies live.',restartRequired:false},
+   {key:'SYSTEM_LOG_LEVEL',label:'Minimum stored severity',type:'select',options:['TRACE','INFO','WARN'],value:'WARN',defaultValue:'INFO',source:'GuildSync override',sourceKind:'override',section:'Logging',group:'System diagnostics',help:'Filters stored entries.',applyNote:'Applies live.',restartRequired:false},
+   {key:'SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS',label:'Heartbeat interval',type:'number',min:5,max:300,value:20,defaultValue:15,source:'.env',sourceKind:'environment',section:'Health monitoring',group:'System diagnostics',help:'Heartbeat frequency.',applyNote:'Applies live.',restartRequired:false}
+  ],
+  stats:{storedEntries:12,oldestEntry:stamp(-1000),newestEntry:stamp(-100),databaseBytes:4096,pendingQueue:2,droppedEntries:1,failedWrites:3,lastSuccessfulFlush:stamp(-50),lastRetentionCleanup:stamp(-500),lastRetentionDeleted:4,fallback:{enabled:true,available:true,files:2,bytes:2048}},
+  audit:[{action:'diagnostics.settings.update',actorId:'admin-1',createdAt:stamp(-10),details:{key:'SYSTEM_LOG_LEVEL'}}],
+  confirm:{action:'cleanup',label:'Run retention cleanup'},deleteDate:'2026-01-01'
+ });
+ assert.match(html,/Built-in default/);assert.match(html,/GuildSync override/);assert.match(html,/\.env/);
+ assert.match(html,/Applies live/);assert.match(html,/12/);assert.match(html,/Last successful flush/);assert.match(html,/2 files/);
+ assert.match(html,/Confirm Run retention cleanup\?/);assert.match(html,/data-diag-action="confirm-destructive"/);assert.match(html,/2026-01-01/);
+ assert.match(html,/diagnostics.settings.update/);assert.match(html,/SYSTEM_LOG_LEVEL/);
+ assert.doesNotMatch(html,/<script>/);
 });

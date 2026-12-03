@@ -2074,12 +2074,14 @@ function renderAdminPanel() {
     systemDiagnosticsPanel.setSection('overview', { load: false });
   }
   const section = systemDiagnosticsPanel.section;
-  const title = section === 'health' ? 'System Health' : section === 'logs' ? 'System Logs' : 'Admin';
+  const title = section === 'health' ? 'System Health' : section === 'logs' ? 'System Logs' : section === 'settings' ? 'System Diagnostics Settings' : 'Admin';
   const subtitle = section === 'health'
     ? 'Operational status, versions and recent incidents for every GuildSync service.'
     : section === 'logs'
       ? 'Search, filter and export the centralized GuildSync service logs.'
-      : 'Raffle bonus settings, Discord reminders and administrator configuration.';
+      : section === 'settings'
+        ? 'Configure centralized logging, health monitoring, retention and administrative cleanup.'
+        : 'Raffle bonus settings, Discord reminders and administrator configuration.';
   return `
     <div class="guildsync-tab-panel reports-panel admin-panel" data-active-tab="admin">
       <div class="discord-data-header reports-header admin-reports-header">
@@ -2094,10 +2096,11 @@ function renderAdminPanel() {
         ${renderAdminDestination('overview', 'Administration', 'Settings, reminders and configuration', section)}
         ${canDiagnostics ? renderAdminDestination('health', 'System Health', 'Operational status and incidents', section) : ''}
         ${canDiagnostics ? renderAdminDestination('logs', 'System Logs', 'Centralized log search and exports', section) : ''}
+        ${canDiagnostics ? renderAdminDestination('settings', 'Diagnostics Settings', 'Logging, health monitoring and cleanup', section) : ''}
       </nav>
 
       <div class="reports-scroll-area">
-        ${section === 'health' ? systemDiagnosticsPanel.renderHealth() : section === 'logs' ? systemDiagnosticsPanel.renderLogs() : `
+        ${section === 'health' ? systemDiagnosticsPanel.renderHealth() : section === 'logs' ? systemDiagnosticsPanel.renderLogs() : section === 'settings' ? systemDiagnosticsPanel.renderSettings() : `
         ${renderRaffleBonusSettings()}
         ${discordReminderControls.render()}
         ${adminConfigurationPanel.render()}

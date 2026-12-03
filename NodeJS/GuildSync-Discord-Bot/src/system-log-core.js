@@ -13,8 +13,18 @@ const bounded = (v,n) => String(v ?? '').slice(0,n);
 const number = (v,f,min,max) => Number.isFinite(Number(v)) && String(v ?? '').trim()!=='' ? Math.min(max,Math.max(min,Math.floor(Number(v)))) : f;
 const bool = (v,f) => v===undefined ? f : /^(true|1)$/i.test(String(v));
 
+export const LOG_SERVICE_KEYS = Object.freeze(['SYSTEM_LOG_BACKEND_LEVEL','SYSTEM_LOG_BOT_LEVEL']);
+export const LOG_SERVICE_LEVELS = Object.freeze({backend:'SYSTEM_LOG_BACKEND_LEVEL','discord-bot':'SYSTEM_LOG_BOT_LEVEL'});
+
+function serviceLevel(value) {
+ const level=String(value || '').trim().toUpperCase();
+ return !level || level==='INHERIT' ? 'INHERIT' : Object.hasOwn(LOG_LEVELS,level) ? level : 'INHERIT';
+}
+
 export function systemLogSettings(env=process.env, root=process.cwd()) {
  const level=String(env.SYSTEM_LOG_LEVEL || 'INFO').toUpperCase();
+ const fileBytes=number(env.SYSTEM_LOG_FALLBACK_FILE_BYTES,1048576,32768,10485760);
+ const fileCount=number(env.SYSTEM_LOG_FALLBACK_FILES,5,1,20);
  return {
   enabled:bool(env.SYSTEM_LOG_ENABLED,true),level:Object.hasOwn(LOG_LEVELS,level)?level:'INFO',
   retentionDays:number(env.SYSTEM_LOG_RETENTION_DAYS,30,1,365),maxRows:number(env.SYSTEM_LOG_MAX_ROWS,500000,100,5000000),
@@ -22,7 +32,9 @@ export function systemLogSettings(env=process.env, root=process.cwd()) {
   liveEnabled:bool(env.SYSTEM_LOG_LIVE_ENABLED,true),consoleEnabled:bool(env.SYSTEM_LOG_CONSOLE_ENABLED,true),
   fileFallback:bool(env.SYSTEM_LOG_FILE_FALLBACK,true),directory:path.resolve(root,env.SYSTEM_LOG_FALLBACK_DIR || 'logs/system-fallback'),
   queueLimit:number(env.SYSTEM_LOG_QUEUE_LIMIT,1000,1,10000),queueBytes:number(env.SYSTEM_LOG_QUEUE_BYTES,4194304,32768,16777216),
-  fileBytes:number(env.SYSTEM_LOG_FALLBACK_FILE_BYTES,1048576,32768,10485760),fileCount:number(env.SYSTEM_LOG_FALLBACK_FILES,5,1,20),
+  fileBytes,fileCount,fallbackMaxBytes:Math.max(fileBytes,number(env.SYSTEM_LOG_FALLBACK_MAX_BYTES,fileBytes*fileCount,fileBytes,268435456)),
+  fallbackRetentionDays:number(env.SYSTEM_LOG_FALLBACK_RETENTION_DAYS,30,1,365),
+  serviceLevels:{backend:serviceLevel(env.SYSTEM_LOG_BACKEND_LEVEL),'discord-bot':serviceLevel(env.SYSTEM_LOG_BOT_LEVEL)},
   writeTimeoutMs:number(env.SYSTEM_LOG_WRITE_TIMEOUT_MS,3000,50,10000),shutdownMs:number(env.SYSTEM_LOG_SHUTDOWN_TIMEOUT_MS,5000,100,15000)
  };
 }
@@ -91,24 +103,39 @@ function createFallback(settings,counters) {
   prepared=true;
  };
  const files=async()=>{await prepare();return (await fs.readdir(settings.directory)).filter(n=>ownedFile.test(n)).sort();};
+ const maxFileBytes=()=>Math.min(settings.fileBytes,settings.fallbackMaxBytes);
+ const cleanupExpired=async()=>{
+  if(!(settings.fallbackRetentionDays>0))return;
+  const cutoff=Date.now()-settings.fallbackRetentionDays*86400000;
+  for(const name of await files()){
+   try{
+    const filename=path.join(settings.directory,name),stat=await fs.lstat(filename);
+    if(stat.isSymbolicLink() || !stat.isFile())continue;
+    if(stat.mtimeMs<cutoff){await fs.unlink(filename);counters.expired=(counters.expired||0)+1;}
+   }catch{/* A file removed by another cleanup is already gone. */}
+  }
+ };
  const read=async name=>{
   const filename=path.join(settings.directory,name),stat=await fs.lstat(filename);
-  if(!stat.isFile() || stat.isSymbolicLink() || stat.size>settings.fileBytes)throw Error('Unsafe log fallback file.');
+  if(!stat.isFile() || stat.isSymbolicLink() || stat.size>maxFileBytes())throw Error('Unsafe log fallback file.');
   return (await fs.readFile(filename,'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line));
  };
  return {
   async append(entries){
-   await prepare();let written=0,chunk=[],bytes=0;
+   await prepare();await cleanupExpired();let written=0,chunk=[],bytes=0;
    const save=async()=>{
     if(!chunk.length)return;
     const existing=await files();
-    while(existing.length>=settings.fileCount){const name=existing.shift();try{counters.dropped+=(await read(name)).length;}catch{counters.dropped++;}await fs.unlink(path.join(settings.directory,name));}
+    let total=0;for(const name of existing)try{total+=(await fs.lstat(path.join(settings.directory,name))).size;}catch{/* Removed concurrently. */}
+    while(existing.length && (existing.length>=settings.fileCount || total+bytes>settings.fallbackMaxBytes)){
+     const name=existing.shift();try{const size=(await fs.lstat(path.join(settings.directory,name))).size;total-=size;counters.dropped+=(await read(name)).length;}catch{counters.dropped++;}await fs.unlink(path.join(settings.directory,name)).catch(()=>{});
+    }
     const name=`system-log-${Date.now()}-${randomUUID()}.jsonl`,temporary=path.join(settings.directory,name+'.tmp');
     try{await fs.writeFile(temporary,chunk.join(''),{flag:'wx',mode:0o600});await fs.rename(temporary,path.join(settings.directory,name));}
     finally{await fs.unlink(temporary).catch(()=>{});}
     written+=chunk.length;chunk=[];bytes=0;
    };
-   for(const entry of entries){const line=JSON.stringify(entry)+'\n',size=Buffer.byteLength(line);if(size>settings.fileBytes){counters.dropped++;written++;continue;}if(bytes+size>settings.fileBytes)await save();chunk.push(line);bytes+=size;}
+   for(const entry of entries){const line=JSON.stringify(entry)+'\n',size=Buffer.byteLength(line);if(size>maxFileBytes()){counters.dropped++;written++;continue;}if(bytes+size>maxFileBytes())await save();chunk.push(line);bytes+=size;}
    await save();return written;
   },
   async replay(send){
@@ -118,6 +145,17 @@ function createFallback(settings,counters) {
     for(let start=0;start<entries.length;start+=settings.batchSize)await send(entries.slice(start,start+settings.batchSize));
     await fs.unlink(path.join(settings.directory,name));counters.replayed+=entries.length;
    }
+  },
+  async status(){
+   if(!settings.fileFallback)return {enabled:false,directory:settings.directory,available:true,files:0,bytes:0,oldest:null,newest:null};
+   try{
+    await prepare();await cleanupExpired();
+    const names=await files(),stats=[];
+    for(const name of names)try{const stat=await fs.lstat(path.join(settings.directory,name));if(stat.isFile()&&!stat.isSymbolicLink())stats.push({name,bytes:stat.size,modifiedAt:stat.mtimeMs});}catch{/* Removed concurrently. */}
+    stats.sort((a,b)=>a.modifiedAt-b.modifiedAt);
+    return {enabled:settings.fileFallback,directory:settings.directory,available:true,files:stats.length,bytes:stats.reduce((sum,item)=>sum+item.bytes,0),
+     oldest:stats[0]?new Date(stats[0].modifiedAt).toISOString():null,newest:stats.at(-1)?new Date(stats.at(-1).modifiedAt).toISOString():null};
+   }catch(error){return {enabled:settings.fileFallback,directory:settings.directory,available:false,files:0,bytes:0,oldest:null,newest:null,error:bounded(redact(error?.message,process.env),500)};}
   }
  };
 }
@@ -128,23 +166,27 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
  const original=Object.fromEntries(['log','info','warn','error','debug','trace'].map(k=>[k,typeof consoleObject[k]==='function'?consoleObject[k].bind(consoleObject):()=>{}]));
  const prefix=service==='discord-bot'?'DISCORD BOT':'GUILDSYNC-NODE';
  const queue=[];let queueBytes=0,inFlight=null,transportPending=false,closed=false,printing=false,transport=writeBatch,timer;
- const counters={dropped:0,failed:0,persisted:0,replayed:0};
+ const counters={dropped:0,failed:0,persisted:0,replayed:0,expired:0,lastSuccessAt:null,lastFailureAt:null,lastFailure:null,statsResetAt:null};
  const fallback=createFallback(settings,counters);
+ const syncTimer=()=>{
+  clearInterval(timer);timer=null;
+  if(schedule && settings.enabled){timer=setInterval(()=>{void flush();},settings.flushIntervalMs);timer.unref?.();}
+ };
  const send=async entries=>{
   if(typeof transport!=='function')throw Error('Log transport unavailable.');
   if(transportPending)throw Error('Previous log transport is still pending.');
   transportPending=true;
   const operation=Promise.resolve().then(()=>transport(entries.map(e=>normalizeLogEvent(e,service,env)))).finally(()=>{transportPending=false;});
   await withLogTimeout(()=>operation,settings.writeTimeoutMs);
-  counters.persisted+=entries.length;
+  counters.persisted+=entries.length;counters.lastSuccessAt=new Date().toISOString();
  };
  const drain=async()=>{
   let available=true;
   if(settings.fileFallback)try{await fallback.replay(send);}catch{counters.failed++;available=false;}
   while(queue.length){
    const batch=queue.slice(0,settings.batchSize);let removed=0;
-   if(available)try{await send(batch);removed=batch.length;}catch{counters.failed+=batch.length;available=false;}
-   if(!removed && settings.fileFallback)try{removed=await fallback.append(batch);}catch(error){counters.failed+=batch.length;counters.lastFailure=bounded(redact(error?.message,env),1000);}
+   if(available)try{await send(batch);removed=batch.length;}catch(error){counters.failed+=batch.length;counters.lastFailureAt=new Date().toISOString();counters.lastFailure=bounded(redact(error?.message,env),1000);available=false;}
+   if(!removed && settings.fileFallback)try{removed=await fallback.append(batch);}catch(error){counters.failed+=batch.length;counters.lastFailureAt=new Date().toISOString();counters.lastFailure=bounded(redact(error?.message,env),1000);}
    if(!removed)break;
    const entries=queue.splice(0,removed);for(const e of entries)queueBytes-=Buffer.byteLength(JSON.stringify(e));
   }
@@ -177,7 +219,18 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
    return event;
   }catch{counters.failed++;}
  };
- const api={log,flush,settings,identity:()=>({service,instanceId,hostname,version,startedAt}),setTransport(fn){transport=fn;},recordFailure(){counters.failed++;},stats:()=>({...counters,queued:queue.length,queuedBytes:queueBytes}),
+ const api={log,flush,settings,identity:()=>({service,instanceId,hostname,version,startedAt}),setTransport(fn){transport=fn;},recordFailure(){counters.failed++;counters.lastFailureAt=new Date().toISOString();},
+  stats:()=>({...counters,queued:queue.length,queuedBytes:queueBytes}),
+  fallbackStatus:()=>fallback.status(),
+  resetStats(){for(const key of ['dropped','failed','persisted','replayed','expired'])counters[key]=0;counters.lastFailure=null;counters.lastFailureAt=null;counters.statsResetAt=new Date().toISOString();},
+  async updateSettings(next={}){
+   if(closed)return false;
+   const wasEnabled=settings.enabled;
+   if(wasEnabled && next.enabled===false)await flush().catch(()=>{});
+   Object.assign(settings,next);
+   if(wasEnabled!==settings.enabled || next.flushIntervalMs!==undefined)syncTimer();
+   return true;
+  },
   emergency(error,metadata){
    const event=log('FATAL',error,metadata);
    if(!event || !settings.enabled || !settings.fileFallback)return;
@@ -195,7 +248,7 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
   },
   async close({timeoutMs=settings.shutdownMs}={}){if(closed)return;closed=true;clearInterval(timer);await withLogTimeout(flush,timeoutMs).catch(()=>{counters.failed++;});}};
  for(const level of Object.keys(LOG_LEVELS))api[level.toLowerCase()]=(message,...details)=>log(level,message,...details);
- if(schedule && settings.enabled){timer=setInterval(()=>{void flush();},settings.flushIntervalMs);timer.unref?.();}
+ syncTimer();
  return api;
 }
 

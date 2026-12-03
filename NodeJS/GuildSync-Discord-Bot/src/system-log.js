@@ -13,3 +13,4 @@ export function getSystemLogger(){
 export function Log(message,...details){getSystemLogger().info(message,...details);}
 for(const level of ['trace','debug','info','warn','error','fatal'])Log[level]=(message,...details)=>getSystemLogger()[level](message,...details);
 export function captureSystemConsole(){return installConsoleCapture(getSystemLogger());}
+export function configureSystemLogger(settings){return getSystemLogger().updateSettings(settings);}

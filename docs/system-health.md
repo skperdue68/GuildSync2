@@ -24,7 +24,7 @@ GET /health/live exposes only a liveness boolean; GET /health/ready exposes cach
 
 ## Administration interface
 
-The Admin tab carries three destinations: Administration (the existing settings), System Health and System Logs. The diagnostics destinations are shown to GuildSync administrators, but the server still performs its separate system-administrator allowlist check, so a guild administrator who is not listed sees an explicit access-required state instead of cached data.
+The Admin tab carries four destinations: Administration (the existing settings), System Health, System Logs and Diagnostics Settings. The diagnostics destinations are shown to GuildSync administrators, but the server still performs its separate system-administrator allowlist check, so a guild administrator who is not listed sees an explicit access-required state instead of cached data.
 
 System Health shows the overall state and refresh time, component counts (Operational, Degraded, Warning, Offline, Unknown, Disabled), and one row per reporting service with its state, version, uptime, last heartbeat, last successful operation, response latency and pending/failed work. Expanding a row loads component metrics, connected instances, recent state changes and recent warnings/errors. Below the services are log activity counts, a warnings/errors chart for the selected period, recent outages and recoveries, recent significant errors, and a desktop-connection overview listing connection IDs, versions, activity and uptime without account names or tokens.
 
@@ -40,7 +40,7 @@ Heartbeats default to 15 seconds, stale Warning at 45 seconds and Unreachable at
 
 Transition history reuses the logging subsystem's bounded asynchronous queue, redaction, stable event IDs, rotated fallback and safe replay, in a separate logs/health-fallback directory per service. SYSTEM_LOG memory/disk/rotation/timeout limits also apply to this queue. Queue failures never become business-operation failures. Health history exposes its own queue counters. Remote registry entries expire after 24 hours; capacity is 512 components/128 remote producers with atomic registration rejection. Durable history retention defaults to 30 days/500,000 transitions with cleanup each minute.
 
-Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTEM_HEALTH_STALE_SECONDS, SYSTEM_HEALTH_UNREACHABLE_SECONDS, SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS, SYSTEM_HEALTH_DB_TIMEOUT_MS, SYSTEM_HEALTH_HISTORY_RETENTION_DAYS, SYSTEM_HEALTH_HISTORY_MAX_ROWS and SYSTEM_HEALTH_FALLBACK_DIR. Restart services after changing settings.
+Both .env.example files document SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS, SYSTEM_HEALTH_STALE_SECONDS, SYSTEM_HEALTH_UNREACHABLE_SECONDS, SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS, SYSTEM_HEALTH_DB_TIMEOUT_MS, SYSTEM_HEALTH_HISTORY_RETENTION_DAYS, SYSTEM_HEALTH_HISTORY_MAX_ROWS, SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED and SYSTEM_HEALTH_FALLBACK_DIR. Heartbeat, threshold, database-check, history-retention and optional-monitoring values can be changed live in Admin → Diagnostics Settings; the section shows their effective values and source. The stale threshold must be at least twice the heartbeat interval, and unreachable must exceed stale plus one heartbeat. Settings changes and destructive log actions are retained in `guildsync_admin_audit` separately from log cleanup.
 
 ## Extending and validating
 

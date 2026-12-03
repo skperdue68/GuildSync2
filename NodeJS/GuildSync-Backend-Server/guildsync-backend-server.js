@@ -37,6 +37,8 @@ import {registerRolePermissions} from './role-permissions-socket.js';
 import {createRoleViews,registerRoleViewSocket,roleViewSessionKey} from './role-view.js';
 import {createConfigurationService} from './admin-configuration.js';
 import {registerConfigurationSocket} from './admin-configuration-socket.js';
+import {createSystemDiagnosticsAdmin} from './system-diagnostics-admin.js';
+import {registerSystemDiagnosticsSocket} from './system-diagnostics-socket.js';
 import { createDiscordOnboarding } from './discord-onboarding.js';
 import { registerDiscordOnboardingSocket } from './discord-onboarding-socket.js';
 import {createVoiceMuteStore} from './voice-mute-store.js';
@@ -189,6 +191,7 @@ let depositMailSweep;
 let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
+let systemDiagnosticsAdmin;
 let voiceIdentityService;
 systemHealthRuntime=createBackendSystemHealth({getPool:()=>applicationDB,onUpdate:snapshot=>systemHealthLive.publish(snapshot)});
 const systemHealthQuery=createSystemHealthQuery({snapshot:()=>systemHealthRuntime.registry.snapshot(),history:systemHealthRuntime.history,logQuery:systemLogQuery});
@@ -207,8 +210,11 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   await initializeMembershipDMs(applicationDB);
   await initializeFundraisingSchema(applicationDB);
   Log(ESO_GUILD_CONFIGURATION.strict ? `ESO imports restricted to guild ${ESO_GUILD_CONFIGURATION.guildId}.` : 'ESO guild isolation: legacy mode; set GUILDSYNC_ESO_GUILD_ID after updating add-ons to enforce guild identity.');
-  configurationService = createConfigurationService(applicationDB,{applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
+  configurationService = createConfigurationService(applicationDB,{onApply:()=>{void systemDiagnosticsAdmin?.applySettings();},applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
+  systemDiagnosticsAdmin = createSystemDiagnosticsAdmin({configurationService,logger:getSystemLogger(),store:systemLogPersistence.store,healthRuntime:systemHealthRuntime,
+   db:applicationDB,root:__dirname,onApplied:payload=>io.to('GuildSyncDiscordBot').emit('guildsync:system-diagnostics-settings',payload)});
   await configurationService.initialize();
+  await systemDiagnosticsAdmin.initialize();
   sheetsRuntime = startSheetsRollover(applicationDB, getSheetsRaffleWindows, {
     reconcileMoves:()=>reconcileSheetsMovesBeforeArchive(applicationDB,{loadEntries:()=>getBankingDataJSON(applicationDB)}),
     selectPeriods: getRaffleRefreshSelection,
@@ -849,6 +855,7 @@ function registerGuildSyncConnection(socket) {
   registerSystemLogSocket(socket,{store:systemLogPersistence.store,settings:getSystemLogger().settings,budget:logBudget});
   registerSystemLogAdminSocket(socket,{query:systemLogQuery,authorize:authorizeSystemAdmin,live:systemLogLive});
   registerSystemHealthAdminSocket(socket,{health:systemHealthQuery,authorize:authorizeSystemAdmin,live:systemHealthLive});
+  registerSystemDiagnosticsSocket(socket,{service:systemDiagnosticsAdmin,authorizeAdmin:authorizeSystemAdmin});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
   registerUserSwitchGuard(socket,{

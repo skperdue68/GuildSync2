@@ -977,6 +977,86 @@ const copyToClipboard = async value => {
  return copied;
 };
 
+const formatBytes = value => {
+ const bytes=Number(value);if(!Number.isFinite(bytes)||bytes<0)return '—';
+ if(bytes<1024)return `${bytes} B`;
+ if(bytes<1048576)return `${(bytes/1024).toFixed(1)} KiB`;
+ if(bytes<1073741824)return `${(bytes/1048576).toFixed(1)} MiB`;
+ return `${(bytes/1073741824).toFixed(2)} GiB`;
+};
+const diagnosticSource = setting => ({default:'Built-in default',environment:'.env',override:'GuildSync override'}[setting.sourceKind] || setting.source || 'Built-in default');
+const diagnosticValue = setting => {
+ if(setting.type==='boolean')return setting.value===true?'Enabled':'Disabled';
+ return setting.value===undefined||setting.value===null||setting.value===''?'Not set':String(setting.value);
+};
+
+function renderDiagnosticSetting(setting = {}) {
+ const value=setting.value, key=escape(setting.key);
+ let input;
+ if(setting.type==='boolean')input=`<select id="diag-${key}" data-diag-setting="${key}"><option value="true" ${value===true?'selected':''}>Enabled</option><option value="false" ${value!==true?'selected':''}>Disabled</option></select>`;
+ else if(setting.type==='select')input=`<select id="diag-${key}" data-diag-setting="${key}">${list(setting.options).map(option=>`<option value="${escape(option)}" ${String(option)===String(value)?'selected':''}>${escape(option)}</option>`).join('')}</select>`;
+ else input=`<input id="diag-${key}" data-diag-setting="${key}" type="number" min="${escape(setting.min ?? '')}" max="${escape(setting.max ?? '')}" step="1" value="${escape(value)}" />`;
+ return `<div class="diagnostics-setting" role="group" aria-labelledby="diag-label-${key}">
+  <div class="diagnostics-setting-header"><label id="diag-label-${key}" for="diag-${key}">${escape(setting.label)}</label><span class="diagnostics-setting-badges">
+   <span class="diagnostics-source diagnostics-source-${escape(setting.sourceKind||'default')}">${escape(diagnosticSource(setting))}</span>
+   <span class="diagnostics-apply ${setting.restartRequired?'is-restart':'is-live'}">${setting.restartRequired?'Restart required':'Applies live'}</span></span></div>
+  <small class="diagnostics-env">.env: <code>${key}</code> · default: ${escape(diagnosticValue({...setting,value:setting.defaultValue}))}</small>
+  <p class="diagnostics-help" id="diag-help-${key}">${escape(setting.help||'')}</p>
+  <div class="diagnostics-value"><span>Effective value</span>${input}</div>
+  ${setting.applyNote?`<small class="diagnostics-note">${escape(setting.applyNote)}</small>`:''}
+ </div>`;
+}
+
+export function renderSystemDiagnosticsSettings(view = {}) {
+ const settings=list(view.settings),groups=['Logging','Health monitoring'].filter(group=>settings.some(setting=>setting.section===group));
+ const stats=view.stats||{},fallback=stats.fallback||{},audit=list(view.audit);
+ const confirm=view.confirm;
+ const stat=(label,value,note='')=>`<div class="diagnostics-stat"><span>${escape(label)}</span><strong>${escape(value)}</strong>${note?`<small>${escape(note)}</small>`:''}</div>`;
+ return `<div class="system-diagnostics-settings" data-system-diagnostics-settings>
+  <article class="report-option-card diagnostics-card"><div class="report-option-copy">
+   <h3>System Diagnostics Settings</h3>
+   <p>Routine logging and health monitoring controls, stored with GuildSync's administrator configuration. Built-in defaults come from the server's <code>.env</code> at startup; saved administrator overrides take effect live and are recorded in the audit log.</p>
+   <p class="configuration-readonly-notice">${view.accessDenied?'Read-only. System administrator access is required to change these settings.':'Settings marked <strong>Applies live</strong> need no service restart. The Discord bot receives logging and health changes over its authenticated connection and applies them without a restart.'}</p>
+   ${view.error?`<p class="diagnostics-error" role="alert">${escape(view.error)}</p>`:''}
+   ${view.message?`<p class="diagnostics-success" role="status">${escape(view.message)}</p>`:''}
+   ${view.loading&&!settings.length?'<p>Loading diagnostic settings...</p>':''}
+   ${!settings.length&&!view.loading?`<button type="button" data-diag-action="refresh-diagnostics">Load diagnostic settings</button>`:`
+   <form data-diag-settings-form>
+    ${groups.map(group=>`<section class="diagnostics-group" aria-labelledby="diag-group-${escape(group.replace(/\s+/g,'-'))}"><h4 id="diag-group-${escape(group.replace(/\s+/g,'-'))}">${escape(group)}</h4>
+     <div class="diagnostics-settings-grid">${settings.filter(setting=>setting.section===group).map(renderDiagnosticSetting).join('')}</div></section>`).join('')}
+    <div class="configuration-actions diagnostics-actions"><button type="button" data-diag-action="save-diagnostics" ${view.saving||view.accessDenied?'disabled':''}>${view.saving?'Saving...':'Save diagnostic settings'}</button><button type="button" data-diag-action="refresh-diagnostics" ${view.saving?'disabled':''}>Discard edits and reload</button></div>
+   </form>`}
+  </div></article>
+  <article class="report-option-card diagnostics-card"><div class="report-option-copy"><div class="diagnostics-card-heading"><h3>Storage and collection</h3><button type="button" data-diag-action="refresh-diagnostics">Refresh statistics</button></div>
+   <div class="diagnostics-stats">
+    ${stat('Stored entries',count(stats.storedEntries ?? 0))}
+    ${stat('Oldest entry',stats.oldestEntry?formatClock(stats.oldestEntry):'None')}
+    ${stat('Newest entry',stats.newestEntry?formatClock(stats.newestEntry):'None')}
+    ${stat('Database storage',stats.databaseBytes===null||stats.databaseBytes===undefined?'Not reported':formatBytes(stats.databaseBytes),stats.databaseAvailable===false?'Database unavailable':'Approximate table size')}
+    ${stat('Pending queue',count(stats.pendingQueue ?? 0),stats.pendingQueueBytes?formatBytes(stats.pendingQueueBytes):'')}
+    ${stat('Dropped entries',count(stats.droppedEntries ?? 0))}
+    ${stat('Failed writes',count(stats.failedWrites ?? 0))}
+    ${stat('Last successful flush',stats.lastSuccessfulFlush?formatClock(stats.lastSuccessfulFlush):'None')}
+    ${stat('Fallback storage',fallback.enabled===false?'Disabled':fallback.available===false?'Unavailable':`${count(fallback.files ?? 0)} files · ${formatBytes(fallback.bytes)}`,fallback.oldest?`Oldest ${formatClock(fallback.oldest)}`:'')}
+    ${stat('Last retention cleanup',stats.lastRetentionCleanup?formatClock(stats.lastRetentionCleanup):'Not yet run',stats.lastRetentionDeleted?`${count(stats.lastRetentionDeleted)} removed last pass`:'')}
+   </div>
+   ${fallback.error?`<p class="diagnostics-error">Fallback storage: ${escape(fallback.error)}</p>`:''}
+   ${stats.lastFailure?`<p class="diagnostics-error">Last log failure: ${escape(stats.lastFailure)}</p>`:''}
+  </div></article>
+  <article class="report-option-card diagnostics-card"><div class="report-option-copy"><h3>Administrative actions</h3>
+   <p>Export before a cleanup so retained records can be recovered outside the database. Destructive actions require a second confirmation and are recorded in the audit log; ordinary log retention never removes audit records.</p>
+   <div class="diagnostics-action-row"><button type="button" data-diag-action="export-before" ${view.exportBusy?'disabled':''}>${view.exportBusy?'Preparing export...':'Export logs'}</button><label>Cutoff date <input type="date" data-diag-delete-date value="${escape(view.deleteDate||'')}" /></label><button type="button" class="diagnostics-danger" data-diag-action="request-delete">Delete logs older than date</button></div>
+   <div class="diagnostics-action-row"><button type="button" data-diag-action="request-cleanup">Run retention cleanup</button><button type="button" data-diag-action="request-reset" class="diagnostics-danger">Reset diagnostic statistics</button><button type="button" data-diag-action="export-before-date">Export logs before cutoff</button></div>
+   ${view.actionMessage?`<p class="diagnostics-success" role="status">${escape(view.actionMessage)}</p>`:''}
+   ${view.actionError?`<p class="diagnostics-error" role="alert">${escape(view.actionError)}</p>`:''}
+   ${confirm?`<div class="diagnostics-confirm" role="alertdialog" aria-label="Confirm diagnostic action"><p><strong>Confirm ${escape(confirm.label)}?</strong> This cannot be undone from the log viewer${confirm.date?` for entries before ${escape(confirm.date)}`:''}.</p><div class="diagnostics-action-row"><button type="button" class="diagnostics-danger" data-diag-action="confirm-destructive">Yes, ${escape(confirm.label.toLowerCase())}</button><button type="button" data-diag-action="cancel-destructive">Cancel</button></div></div>`:''}
+  </div></article>
+  <article class="report-option-card diagnostics-card"><div class="report-option-copy"><h3>Recent audit records</h3><p>Settings changes and destructive diagnostic actions are retained separately from log cleanups.</p>
+   ${audit.length?`<div class="diagnostics-audit">${audit.map(entry=>`<div class="diagnostics-audit-row"><span>${escape(entry.action)}</span><small>${escape(entry.createdAt?formatClock(entry.createdAt):'')} · ${escape(entry.actorId||'unknown')}</small>${entry.details?.key?`<code>${escape(entry.details.key)}</code>`:''}</div>`).join('')}</div>`:'<p class="configuration-readonly-notice">No diagnostic audit records yet.</p>'}
+  </div></article>
+ </div>`;
+}
+
 export function createSystemDiagnosticsPanel({
  request, getSessionKey = () => 'default', canAccess = () => false, now = Date.now,
  onChange = () => {}, download = saveCsv, copy = copyToClipboard, storage,
@@ -1007,8 +1087,11 @@ export function createSystemDiagnosticsPanel({
   liveCount: 0, liveError: '', exportBusy: false, exportMessage: '', exportError: '', copyMessage: '', copyError: '',
   filterValues: null, lastUpdated: 0, connected: true, autoRefresh: false, lastRowId: 0, retentionNote: ''
  });
+ const freshDiagnostics=()=>({settings:[],revision:0,stats:null,audit:[],loading:false,error:'',message:'',saving:false,accessDenied:false,
+  exportBusy:false,deleteDate:'',confirm:null,actionMessage:'',actionError:'',lastUpdated:0});
  health = freshHealth();
  logs = freshLogs();
+ let diagnostics = freshDiagnostics();
 
  const permissionMessage = error => String(error?.message || error || 'System administrator access is required.');
  const markDenied = (error, target) => {
@@ -1026,6 +1109,7 @@ export function createSystemDiagnosticsPanel({
   stopTimer('logs');
   health = { ...freshHealth(), connected: health.connected };
   logs = { ...freshLogs(), connected: logs.connected };
+  diagnostics = freshDiagnostics();
   if (!canAccess()) section = 'overview';
   return key;
  };
@@ -1216,6 +1300,99 @@ export function createSystemDiagnosticsPanel({
   return true;
  }
 
+async function loadDiagnostics({quiet=false}={}){
+ ensureSession();
+ if(!canAccess()){diagnostics.accessDenied=true;diagnostics.error='System administrator access is required to change diagnostic settings.';onChange();return false;}
+ if(diagnostics.loading)return false;
+ diagnostics.loading=true;diagnostics.error='';
+ if(!quiet)onChange();
+ try{
+  const response=await request('guildsync:request-system-diagnostics-settings',{});
+  if(!response?.ok)throw Error(response?.message||'Diagnostic settings are unavailable.');
+  diagnostics.settings=list(response.settings);diagnostics.revision=Number(response.revision)||0;diagnostics.stats=response.stats||null;diagnostics.audit=list(response.audit);
+  diagnostics.accessDenied=false;diagnostics.lastUpdated=now();
+ }catch(error){
+  diagnostics.error=permissionMessage(error);
+  if(permissionFailure(error))diagnostics.accessDenied=true;
+ }finally{diagnostics.loading=false;onChange();}
+ return true;
+}
+
+const diagnosticFormChanges=()=>{
+ if(typeof document==='undefined')return {};
+ const changes={};
+ for(const input of document.querySelectorAll('[data-diag-setting]')){
+  const setting=diagnostics.settings.find(item=>item.key===input.dataset.diagSetting);if(!setting)continue;
+  let value=input.value;
+  if(setting.type==='boolean')value=value==='true';
+  else if(setting.type==='number')value=Number(value);
+  if(String(value)!==String(setting.value))changes[setting.key]=value;
+ }
+ return changes;
+};
+
+const applyDiagnosticsSnapshot=response=>{
+ diagnostics.settings=list(response.settings);diagnostics.revision=Number(response.revision)||diagnostics.revision;
+ diagnostics.stats=response.stats||diagnostics.stats;diagnostics.audit=list(response.audit);diagnostics.lastUpdated=now();
+};
+
+async function saveDiagnostics(){
+ if(!canAccess()||diagnostics.saving)return false;
+ const changes=diagnosticFormChanges();
+ diagnostics.message='';diagnostics.error='';
+ if(!Object.keys(changes).length){diagnostics.message='No diagnostic settings changed.';onChange();return false;}
+ diagnostics.saving=true;onChange();
+ try{
+  const response=await request('guildsync:save-system-diagnostics-settings',{revision:diagnostics.revision,changes});
+  if(!response?.ok)throw Error(response?.message||'Diagnostic settings could not be saved.');
+  applyDiagnosticsSnapshot(response);diagnostics.message='Diagnostic settings saved and applied.';
+ }catch(error){diagnostics.error=permissionMessage(error);if(permissionFailure(error))diagnostics.accessDenied=true;}
+ finally{diagnostics.saving=false;onChange();}
+ return true;
+}
+
+const confirmLabel={cleanup:'Run retention cleanup',delete:'Delete logs older than the selected date',reset:'Reset diagnostic statistics'};
+function askDestructive(action){
+ if(action==='delete'){
+  const date=typeof document==='undefined'?'':document.querySelector('[data-diag-delete-date]')?.value||'';
+  if(!date){diagnostics.actionError='Choose a cutoff date before deleting logs.';onChange();return;}
+  diagnostics.deleteDate=date;diagnostics.confirm={action:'delete',label:confirmLabel.delete,date};
+ }else diagnostics.confirm={action,label:confirmLabel[action]};
+ diagnostics.actionError='';onChange();
+}
+
+async function confirmDestructive(){
+ const pending=diagnostics.confirm;if(!pending)return false;
+ diagnostics.confirm=null;diagnostics.actionMessage='';diagnostics.actionError='';diagnostics.saving=true;onChange();
+ try{
+  const event=pending.action==='cleanup'?'guildsync:run-system-log-cleanup':pending.action==='delete'?'guildsync:delete-system-logs-before':'guildsync:reset-system-diagnostics-stats';
+  const payload=pending.action==='delete'?{confirm:true,date:diagnostics.deleteDate}:{confirm:true};
+  const response=await request(event,payload);
+  if(!response?.ok)throw Error(response?.message||'The diagnostic action failed.');
+  applyDiagnosticsSnapshot(response);
+  diagnostics.actionMessage=pending.action==='cleanup'?`Retention cleanup finished${Number(response.stats?.lastRetentionDeleted)?`: ${count(response.stats.lastRetentionDeleted)} entries removed`:''}.`:
+   pending.action==='delete'?`Logs older than ${pending.date} were deleted.`:'Diagnostic statistics were reset.';
+ }catch(error){diagnostics.actionError=permissionMessage(error);if(permissionFailure(error))diagnostics.accessDenied=true;}
+ finally{diagnostics.saving=false;onChange();}
+ return true;
+}
+
+async function exportDiagnostics(){
+ if(!canAccess()||diagnostics.exportBusy)return false;
+ const date=typeof document==='undefined'?'':document.querySelector('[data-diag-delete-date]')?.value||'';
+ diagnostics.deleteDate=date;diagnostics.exportBusy=true;diagnostics.actionMessage='';diagnostics.actionError='';onChange();
+ try{
+  const query=date?{period:'custom',to:new Date(`${date}T00:00:00.000Z`).toISOString(),format:'csv'}:{period:'30d',format:'csv'};
+  const response=await request('guildsync:request-system-log-export',query);
+  if(!response?.ok)throw Error(response?.message||'The log export could not be created.');
+  const saved=download(response.content??response.csv??'',response.filename||`guildsync-system-logs-${date||'recent'}.csv`);
+  diagnostics.actionMessage=`${saved?'Downloaded':'Prepared'} ${count(response.rows)} ${Number(response.rows)===1?'entry':'entries'}${date?` before ${date}`:''}.`;
+  if(response.truncated)diagnostics.actionError=`The export stopped at the connection's ${count(response.maxRows||2000)} row limit; narrow the cutoff or export in smaller ranges.`;
+ }catch(error){diagnostics.actionError=permissionMessage(error);if(permissionFailure(error))diagnostics.accessDenied=true;}
+ finally{diagnostics.exportBusy=false;onChange();}
+ return true;
+}
+
  async function loadService(service, { quiet = false } = {}) {
   if (!canAccess() || !service) return false;
   const current = generation;
@@ -1346,7 +1523,7 @@ export function createSystemDiagnosticsPanel({
  }
 
  function setSection(next, { load = true } = {}) {
-  if (!['overview', 'health', 'logs'].includes(next)) return false;
+  if (!['overview', 'health', 'logs', 'settings'].includes(next)) return false;
   section = next;
   if (active && load) void activate();
   return true;
@@ -1357,6 +1534,7 @@ export function createSystemDiagnosticsPanel({
   if (!canAccess()) {
    if (section === 'health') { health.accessDenied = true; health.accessMessage = 'System administrator access is required to view system health.'; }
    if (section === 'logs') { logs.accessDenied = true; logs.accessMessage = 'System administrator access is required to view system logs.'; }
+   if (section === 'settings') { diagnostics.accessDenied = true; diagnostics.error = 'System administrator access is required to change diagnostic settings.'; }
    onChange();
    return;
   }
@@ -1372,6 +1550,12 @@ export function createSystemDiagnosticsPanel({
    startLogsTimer();
    if (!logs.lastUpdated && !logs.loading) void loadLogs();
    else if (logs.live && !logs.paused && !logs.subscribed) void syncLogSubscription();
+   return;
+  }
+  if (section === 'settings') {
+   await unsubscribe('health');
+   await unsubscribe('logs');
+   if (!diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
    return;
   }
   await unsubscribe('health');
@@ -1390,6 +1574,7 @@ export function createSystemDiagnosticsPanel({
   if (!active || !canAccess()) return;
   if (section === 'health' && !health.summary && !health.loading) void loadHealth();
   if (section === 'logs' && !logs.lastUpdated && !logs.loading) void loadLogs();
+  if (section === 'settings' && !diagnostics.lastUpdated && !diagnostics.loading) void loadDiagnostics();
  }
 
  function applyHealthUpdate(payload) {
@@ -1461,12 +1646,13 @@ export function createSystemDiagnosticsPanel({
     void loadLogs({ quiet: true });
    }
   }
+  if (section === 'settings') void loadDiagnostics({ quiet: true });
   onChange();
  }
 
  function onSocketDisconnected() {
   if (!setConnected(false)) return;
-  if (active && (section === 'health' || section === 'logs')) onChange();
+  if (active && (section === 'health' || section === 'logs' || section === 'settings')) onChange();
  }
 
  async function downloadLogs(format = 'csv') {
@@ -1730,6 +1916,15 @@ export function createSystemDiagnosticsPanel({
    case 'copy-log': await copyLog(element.dataset.row); return;
    case 'copy-selected': await copySelected(); return;
    case 'copy-results': await copyResults(); return;
+   case 'refresh-diagnostics': await loadDiagnostics(); return;
+   case 'save-diagnostics': await saveDiagnostics(); return;
+   case 'request-cleanup': askDestructive('cleanup'); return;
+   case 'request-delete': askDestructive('delete'); return;
+   case 'request-reset': askDestructive('reset'); return;
+   case 'cancel-destructive': diagnostics.confirm=null; onChange(); return;
+   case 'confirm-destructive': await confirmDestructive(); return;
+   case 'export-before': await exportDiagnostics(); return;
+   case 'export-before-date': await exportDiagnostics(); return;
    case 'set-mode': await setMode(element.dataset.mode, { load: active }); return;
    case 'set-view': setView(element.dataset.view); return;
    case 'toggle-pause': await togglePause(); return;
@@ -1740,7 +1935,7 @@ export function createSystemDiagnosticsPanel({
 
  function wire({ root = typeof document === 'undefined' ? null : document, rerender = onChange } = {}) {
   ensureSession();
-  const container = root?.querySelector?.('[data-system-diagnostics]');
+  const container = root?.querySelector?.('[data-system-diagnostics], [data-system-diagnostics-settings]');
   if (!container) return;
   if (!wired.has(container)) {
    wired.add(container);
@@ -1814,6 +2009,7 @@ export function createSystemDiagnosticsPanel({
   stopTimers();
   health = freshHealth();
   logs = freshLogs();
+  diagnostics = freshDiagnostics();
   section = 'overview';
   active = false;
  }
@@ -1837,20 +2033,22 @@ export function createSystemDiagnosticsPanel({
    accessMessage: logs.accessMessage || 'System administrator access is required to view system logs.'
   };
  };
+ const diagnosticsView = () => ({...diagnostics,accessDenied:diagnostics.accessDenied||!canAccess(),accessMessage:'System administrator access is required to change diagnostic settings.',now:now()});
 
  return {
-  render: () => section === 'logs' ? renderSystemLogs(logsView()) : section === 'health' ? renderSystemHealth(healthView()) : '',
+  render: () => section === 'logs' ? renderSystemLogs(logsView()) : section === 'health' ? renderSystemHealth(healthView()) : section === 'settings' ? renderSystemDiagnosticsSettings(diagnosticsView()) : '',
   renderHealth: () => renderSystemHealth(healthView()),
   renderLogs: () => renderSystemLogs(logsView()),
-  wire, reset, loadHealth, loadLogs, loadService, exportLogs, downloadLogs,
+  renderSettings: () => renderSystemDiagnosticsSettings(diagnosticsView()),
+  wire, reset, loadHealth, loadLogs, loadDiagnostics, loadService, exportLogs, downloadLogs,
   applyHealthUpdate, applyLogEvents, healthRevoked, logsRevoked,
   setConnected, onSocketConnected, onSocketDisconnected,
   setSection, setActive, setPeriod, setLiveLogs, setMode, setView, setAutoScroll, setMonospace,
   togglePause, followLive, toggleSelected, selectVisible, copyLog, copySelected, copyResults,
-  refreshActive: () => section === 'health' ? loadHealth() : section === 'logs' ? loadLogs() : Promise.resolve(false),
+  refreshActive: () => section === 'health' ? loadHealth() : section === 'logs' ? loadLogs() : section === 'settings' ? loadDiagnostics() : Promise.resolve(false),
   toggleService, openLogs, openHealth, filterBySeverity, setPage, resetFilters,
   get section() { return section; },
   get active() { return active; },
-  get state() { return { health, logs }; }
+  get state() { return { health, logs, diagnostics }; }
  };
 }

@@ -49,14 +49,22 @@ Rows expand in place to show the redacted message, stack trace, metadata and cor
 
 Live tail subscribes the current filter with `guildsync:subscribe-system-logs`, prepends matching entries, deduplicates by row ID and bounds the retained list. Disconnecting or losing authorization stops the stream and marks the page stale; totals refresh separately. Filters, expanded rows, page and scroll position are retained during automatic refreshes. Empty results, database/API failures and expired sessions each have a distinct state.
 
+Admin → Diagnostics Settings provides the routine controls without editing `.env`: collection on/off, the global and per-service stored severity, retention and row caps, live streaming, console output, batch/flush timing, pending-queue limits, and fallback storage budgets. Health heartbeat, stale/unreachable thresholds, database-check interval, history retention and optional-component monitoring live on the same page. Each setting shows its effective value, whether it came from a built-in default, the startup `.env` or a GuildSync administrator override, and whether it applies live (these settings do). Values are range-checked; stale/unreachable relationships and resource ceilings are validated before a save.
+
+The page also shows stored-entry counts, oldest/newest rows, approximate table size when the database exposes it, pending queue depth, dropped and failed counts, the last successful flush, fallback file status and the last retention cleanup. Administrators can export logs, run retention cleanup, delete entries older than a chosen date and reset diagnostic statistics. Every destructive action needs a second confirmation, and all settings and cleanup operations are written to `guildsync_admin_audit`, which ordinary log retention never deletes.
+
+`migrations/20261203_admin_audit.sql` documents the additive audit table; the backend also creates it idempotently at startup. It is deliberately outside `guildsync_system_logs`, so log retention and delete-before actions cannot remove audit rows.
+
 ## Configuration
 
-Set these in each service's `.env`; all changes require a restart. Backend and bot examples include the full list. No new credentials or direct bot database access are required.
+Set startup defaults in each service's `.env`; routine values can be changed live from Admin → Diagnostics Settings. Backend and bot examples include the full list. No new credentials or direct bot database access are required.
 
 | Setting | Default | Meaning / validated bounds |
 | --- | --- | --- |
 | SYSTEM_LOG_ENABLED | true | Central persistence, buffering and fallback. Protected console output remains separately controlled. |
 | SYSTEM_LOG_LEVEL | INFO | Minimum TRACE, DEBUG, INFO, WARN, ERROR or FATAL. |
+| SYSTEM_LOG_BACKEND_LEVEL | (inherit) | Optional backend-only stored minimum; blank/inherit uses SYSTEM_LOG_LEVEL. |
+| SYSTEM_LOG_BOT_LEVEL | (inherit) | Optional Discord-bot stored minimum; blank/inherit uses SYSTEM_LOG_LEVEL. |
 | SYSTEM_LOG_RETENTION_DAYS | 30 | Backend expiry, 1–365 days. |
 | SYSTEM_LOG_MAX_ROWS | 500000 | Backend row cap, 100–5,000,000 rows. |
 | SYSTEM_LOG_BATCH_SIZE | 100 | Maximum records in a producer batch, 1–500. Wire byte limits may split it further. |
@@ -67,6 +75,8 @@ Set these in each service's `.env`; all changes require a restart. Backend and b
 | SYSTEM_LOG_FALLBACK_DIR | logs/system-fallback | Relative to this service root or an absolute trusted, service-owned directory; do not share a spool between processes. |
 | SYSTEM_LOG_FALLBACK_FILE_BYTES | 1048576 | Per-segment ceiling, 32 KiB–10 MiB. |
 | SYSTEM_LOG_FALLBACK_FILES | 5 | Retained segments including active, 1–20; default fallback cap 5 MiB per service. |
+| SYSTEM_LOG_FALLBACK_MAX_BYTES | 5242880 | Total fallback budget, 32 KiB–256 MiB; the oldest segments are removed first. |
+| SYSTEM_LOG_FALLBACK_RETENTION_DAYS | 30 | Fallback files older than 1–365 days are removed. |
 | SYSTEM_LOG_QUEUE_LIMIT | 1000 | In-memory event ceiling, 1–10,000. |
 | SYSTEM_LOG_QUEUE_BYTES | 4194304 | In-memory byte ceiling, 32 KiB–16 MiB. Either queue limit can drop an event. |
 | SYSTEM_LOG_WRITE_TIMEOUT_MS | 3000 | Sink/transport deadline, 50–10,000 ms. |

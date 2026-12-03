@@ -11,7 +11,7 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
  const publish=()=>{try{onUpdate(registry.snapshot());}catch{/* Live delivery is never a business dependency. */}};
  const producer=createHealthProducer({logger,root:fileURLToPath(new URL('.',import.meta.url)),env,now,schedule,onTransition:publish}),{registry,queue,settings}=producer;
  configureHealthReporter(registry);
- const bindings=new Map(),lastSaved=new Map(),listeners=new Map();let store,flushing=false,stopped=false,dbTimer;
+ const bindings=new Map(),lastSaved=new Map(),listeners=new Map();let store,flushing=false,stopped=false,timer=null,cleanup=null,dbTimer=null;
  const check=createDatabaseHealthCheck({getPool,registry,now,timeoutMs:settings.dbTimeoutMs});
  const catalog={
   'backend':{kind:'service'},'guildsync-api':{kind:'listener'},'mafia-api':{kind:'listener'},'health-history':{kind:'worker'},'logging':{kind:'worker'},
@@ -24,12 +24,15 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
  };
  for(const [name,options] of Object.entries(catalog))registry.register(name,options);
  const enabled=()=>{
+  const optional=settings.optionalComponentsEnabled!==false;
+  registry.report('logging',{enabled:logger.settings.enabled});
+  for(const name of ['roster-sync','banking-sync','guild-applications','discord-membership-sync','trader-sync','chat-sync','trader-notifications','receipt-lease-sweep','sheet-change-sync'])registry.report(name,{enabled:optional});
+  if(!optional)return;
   const sheets=/^true$/i.test(env.GUILDSYNC_GOOGLE_SHEETS_ENABLED||'false');
   for(const name of ['sheets-export','sheets-moves'])registry.report(name,{enabled:sheets});
   registry.report('raffle-processing',{enabled:sheets&&/^true$/i.test(env.GUILDSYNC_GOOGLE_SHEETS_ROLLOVER_ENABLED||'false')});
   registry.report('fundraising',{enabled:! /^(false|0|off|no)$/i.test(String(env.GUILDSYNC_FUNDRAISING_ENABLED??'true'))});
   registry.report('sheet-change-sync',{enabled:Boolean(env.GUILDSYNC_SHEETS_NOTIFY_SECRET)});
-  registry.report('logging',{enabled:logger.settings.enabled});
  };
  const persist=async()=>{
   if(!store||flushing)return;flushing=true;
@@ -55,12 +58,24 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
   void persist();
   publish();
  };
- const timer=schedule?setInterval(tick,settings.heartbeatMs):null;timer?.unref?.();
- const cleanup=schedule?setInterval(()=>{void store?.prune().catch(()=>logger.recordFailure());},60000):null;cleanup?.unref?.();
+ const startTimers=()=>{
+  clearInterval(timer);clearInterval(cleanup);clearInterval(dbTimer);timer=cleanup=dbTimer=null;
+  if(!schedule||stopped)return;
+  timer=setInterval(tick,settings.heartbeatMs);timer.unref?.();
+  cleanup=setInterval(()=>{void store?.prune().catch(()=>logger.recordFailure());},60000);cleanup.unref?.();
+  if(store){dbTimer=setInterval(()=>{void check.tick().then(tick);},settings.dbCheckMs);dbTimer.unref?.();}
+ };
+ startTimers();
  tick();
  return {...producer,tick,
   attachDatabase(database){store=createSystemHealthStore({pool:database,settings});queue.setTransport(events=>store.appendEvents('backend',events));void queue.flush();void check.tick().then(tick);
-   if(schedule){dbTimer=setInterval(()=>{void check.tick().then(tick);},settings.dbCheckMs);dbTimer.unref?.();}},
+   startTimers();},
+  async updateSettings(next={},logging={}){
+   Object.assign(settings,next);
+   if(logging)await queue.updateSettings(logging);
+   startTimers();tick();
+   return true;
+  },
   listener(name,ready){listeners.set(name,ready);registry.report(name,{state:ready?'Operational':'Offline',connected:ready,alive:true,functionalEvidence:ready?'local-listener-bound':'listener-closed'});tick();},
   httpMiddleware(component){return (req,res,next)=>{const start=now();res.once('finish',()=>{
    if(req.path.startsWith('/health/'))return;

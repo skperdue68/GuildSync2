@@ -834,3 +834,54 @@ button.diag-log-count:hover { border-color: var(--diag-accent, #60a5fa); backgro
 
 .diag-row-copy { margin-left: 8px; font-size: 11px; white-space: nowrap; }
 .diag-pagination-note { margin: 0; color: #94a3b8; font-size: 12px; }
+
+/* System Diagnostics Settings: live log/health controls, collection statistics,
+   destructive-action confirmation and the retained audit trail. */
+.system-diagnostics-settings { display: flex; flex-direction: column; gap: 14px; }
+.diagnostics-card { margin: 0; }
+.diagnostics-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.diagnostics-card-heading h3 { margin: 0; }
+.diagnostics-group { margin-top: 18px; }
+.diagnostics-group h4 { margin: 0 0 10px; color: #dbeafe; font-size: 14px; letter-spacing: 0.02em; }
+.diagnostics-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.diagnostics-setting { padding: 12px; border: 1px solid rgba(148, 163, 184, 0.24); border-radius: 12px; background: rgba(10, 18, 39, 0.46); }
+.diagnostics-setting-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.diagnostics-setting-header label { color: #f1f5f9; font-size: 13px; font-weight: 700; }
+.diagnostics-setting-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.diagnostics-source, .diagnostics-apply { display: inline-flex; align-items: center; min-height: 22px; padding: 2px 7px; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.diagnostics-source-default { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); }
+.diagnostics-source-environment { color: #bae6fd; border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 116, 144, 0.22); }
+.diagnostics-source-override { color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(146, 64, 14, 0.24); }
+.diagnostics-apply.is-live { color: #bbf7d0; border-color: rgba(74, 222, 128, 0.4); background: rgba(22, 101, 52, 0.2); }
+.diagnostics-apply.is-restart { color: #fecaca; border-color: rgba(248, 113, 113, 0.45); background: rgba(127, 29, 29, 0.26); }
+.diagnostics-env { display: block; margin-top: 5px; color: #94a3b8; font-size: 10px; overflow-wrap: anywhere; }
+.diagnostics-env code { color: #93c5fd; }
+.diagnostics-help { margin: 6px 0 8px; color: #cbd5e1; font-size: 11px; line-height: 1.45; }
+.diagnostics-value { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.diagnostics-value > span { color: #94a3b8; font-size: 11px; font-weight: 700; }
+.diagnostics-value input, .diagnostics-value select { flex: 1 1 150px; min-width: 0; }
+.diagnostics-note { display: block; margin-top: 6px; color: #94a3b8; font-size: 10px; }
+.diagnostics-actions { margin-top: 14px; }
+.diagnostics-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 12px; }
+.diagnostics-stat { display: flex; flex-direction: column; gap: 3px; min-height: 72px; padding: 10px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 10px; background: rgba(10, 18, 39, 0.45); }
+.diagnostics-stat span { color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.diagnostics-stat strong { color: #f1f5f9; font-size: 16px; overflow-wrap: anywhere; }
+.diagnostics-stat small { color: #93c5fd; font-size: 10px; }
+.diagnostics-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.diagnostics-action-row label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #cbd5e1; font-size: 12px; }
+.diagnostics-danger { border-color: rgba(248, 113, 113, 0.55) !important; color: #fecaca !important; }
+.diagnostics-danger:hover { background: rgba(127, 29, 29, 0.3) !important; }
+.diagnostics-confirm { margin-top: 12px; padding: 12px; border: 1px solid rgba(248, 113, 113, 0.55); border-radius: 12px; background: rgba(69, 10, 10, 0.34); }
+.diagnostics-confirm p { margin: 0 0 4px; color: #fee2e2; }
+.diagnostics-error { margin: 8px 0 0; color: #fecaca; font-size: 12px; }
+.diagnostics-success { margin: 8px 0 0; color: #bbf7d0; font-size: 12px; }
+.diagnostics-audit { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.diagnostics-audit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 9px; background: rgba(10, 18, 39, 0.4); }
+.diagnostics-audit-row span { color: #e2e8f0; font-size: 12px; font-weight: 600; }
+.diagnostics-audit-row small { color: #94a3b8; font-size: 10px; }
+.diagnostics-audit-row code { color: #93c5fd; font-size: 10px; }
+
+@media (max-width: 760px) {
+ .diagnostics-settings-grid, .diagnostics-stats { grid-template-columns: 1fr; }
+ .diagnostics-action-row > button { flex: 1 1 100%; }
+}
