@@ -59,6 +59,13 @@ test('component registry is bounded and transitions cannot throw into business p
  await registry.run('voice-mute',async()=>0,{check:true,workCount:()=>0});
  row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
  });
+ test('a reported failure is not downgraded by one raised during a check',async()=>{
+ const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
+ await registry.run('delivery',async()=>{registry.failure('delivery',Error('check-time failure'));return 0;},{check:true,workCount:()=>0});
+ await registry.run('delivery',async()=>0,{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'check-time failure');
+ await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ });
  test('an intervening check failure does not erase a reported failure',async()=>{
  const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
  await assert.rejects(registry.run('delivery',async()=>{throw Error('check failed');},{check:true,workCount:()=>0}),/check failed/);
