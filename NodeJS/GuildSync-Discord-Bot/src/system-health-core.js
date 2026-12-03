@@ -71,7 +71,7 @@ export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},
   const row={...source,collectorId:identity.instanceId,component,kind:options.kind||'worker',enabled:options.enabled!==false,
    state:'Unknown',baseState:options.state||'Starting',baseReason:'Awaiting evidence.',sequence:1,remote:options.remote===true,
    observedAt:iso(),lastHeartbeat:iso(),lastCheckAt:null,lastSuccessfulOperation:null,lastFailedOperation:null,lastError:null,
-   pendingWorkCount:null,failedWorkCount:0,failureSource:null,retryCount:0,restartCount:null,performing:false,active:0,
+   pendingWorkCount:null,failedWorkCount:0,failureSource:null,retryCount:0,restartCount:null,performing:false,active:0,activeChecks:0,
    alive:options.remote?null:true,connected:null,functionalEvidence:'none',metrics:{},
    startedAt:source.startedAt||iso(),lastProgressAt:now(),expectedIntervalMs:limit(options.expectedIntervalMs,0,0,86400000),maxRunMs:limit(options.maxRunMs,300000,1000,3600000)};
   records.set(id,row);refresh(row);return id;
@@ -91,12 +91,12 @@ export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},
  const report=(component,patch={})=>reportByKey(register(component),patch);
  return {
   identity,register,report,
-  failure(component,error,{retry=false}={}){const id=register(component),row=records.get(id);if(row){row.failureSource='operation';reportByKey(id,{state:'Degraded',lastFailedOperation:iso(),lastError:error?.message||String(error),failedWorkCount:row.failedWorkCount+1,retryCount:row.retryCount+(retry?1:0),reason:'An operation failed.'});}},
+  failure(component,error,{retry=false}={}){const id=register(component),row=records.get(id);if(row){row.failureSource=row.activeChecks?'check':'operation';reportByKey(id,{state:'Degraded',lastFailedOperation:iso(),lastError:error?.message||String(error),failedWorkCount:row.failedWorkCount+1,retryCount:row.retryCount+(retry?1:0),reason:'An operation failed.'});}},
   success(component,metrics={}){report(component,{state:'Operational',lastSuccessfulOperation:iso(),functionalEvidence:'successful-operation',reason:'Work completed.',metrics});},
   reportFor(source,component,patch){return reportByKey(register(component,{identity:source,remote:true,kind:'connection'}),patch);},
   async run(component,operation,{check=false,workCount=()=>1}={}){
    const id=register(component),row=records.get(id);if(!row)return operation();
-   row.active++;row.operationStartedAt ||= now();reportByKey(id,{performing:true});
+   row.active++;if(check)row.activeChecks++;row.operationStartedAt ||= now();reportByKey(id,{performing:true});
    const start=now(),failuresBefore=row.failedWorkCount;
    try{const result=await operation();let count=0;try{count=Math.max(0,Number(workCount(result))||0);}catch{}
     // Only a failure reported outside a check stays unresolved; a Degraded row with no recorded source must not pin itself.
@@ -104,7 +104,7 @@ export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},
     reportByKey(id,{state:check&&(row.failedWorkCount>failuresBefore||unresolvedFailure)?'Degraded':'Operational',lastCheckAt:iso(),...(count>0?{lastSuccessfulOperation:iso()}:{}),responseLatencyMs:now()-start,
      functionalEvidence:count>0?'successful-operation':check?'idle-check':'successful-check',reason:count>0?'Work completed.':'No work was due.'});return result;
    }catch(error){row.failureSource=check&&row.failureSource!=='operation'?'check':'operation';reportByKey(id,{state:'Degraded',lastCheckAt:iso(),lastFailedOperation:iso(),lastError:error?.message||String(error),failedWorkCount:row.failedWorkCount+1,reason:'An operation failed.'});throw error;}
-   finally{row.active--;if(!row.active)row.operationStartedAt=0;reportByKey(id,{performing:row.active>0});}
+   finally{row.active--;if(check)row.activeChecks--;if(!row.active)row.operationStartedAt=0;reportByKey(id,{performing:row.active>0});}
   },
   acceptHeartbeat(service,source,components,sequence){
    evict();const sourceId=key(service,source.instanceId,'source');

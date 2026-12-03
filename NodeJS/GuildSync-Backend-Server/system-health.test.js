@@ -52,6 +52,13 @@ test('component registry is bounded and transitions cannot throw into business p
  let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'delivery failed');assert.ok(row.lastFailedOperation);assert.equal(row.failedWorkCount,1);
  await registry.run('delivery',async()=>1);row=registry.snapshot().components[0];assert.equal(row.state,'Operational');assert.ok(row.lastSuccessfulOperation);
  });
+ test('a failure reported during a check clears on the next successful check',async()=>{
+ const registry=createHealthRegistry({identity});
+ await registry.run('voice-mute',async()=>{registry.failure('voice-mute',Error('Another Discord worker controls voice mute for this guild.'));},{check:true,workCount:()=>0});
+ let row=registry.snapshot().components[0];assert.equal(row.state,'Degraded');assert.equal(row.lastError,'Another Discord worker controls voice mute for this guild.');
+ await registry.run('voice-mute',async()=>0,{check:true,workCount:()=>0});
+ row=registry.snapshot().components[0];assert.equal(row.state,'Operational');
+ });
  test('an intervening check failure does not erase a reported failure',async()=>{
  const registry=createHealthRegistry({identity});registry.failure('delivery',Error('delivery failed'));
  await assert.rejects(registry.run('delivery',async()=>{throw Error('check failed');},{check:true,workCount:()=>0}),/check failed/);
