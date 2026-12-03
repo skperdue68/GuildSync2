@@ -37,7 +37,7 @@ import {registerRolePermissions} from './role-permissions-socket.js';
 import {createRoleViews,registerRoleViewSocket,roleViewSessionKey} from './role-view.js';
 import {createConfigurationService} from './admin-configuration.js';
 import {registerConfigurationSocket} from './admin-configuration-socket.js';
-import {createSystemDiagnosticsAdmin} from './system-diagnostics-admin.js';
+import {createSystemDiagnosticsAdmin,diagnosticsSocketEnvironment,initializeOptionalDiagnosticsAdmin} from './system-diagnostics-admin.js';
 import {registerSystemDiagnosticsSocket} from './system-diagnostics-socket.js';
 import {createDesktopDiagnosticsIngest,registerDesktopDiagnosticsSocket} from './desktop-diagnostics.js';
 import { createDiscordOnboarding } from './discord-onboarding.js';
@@ -205,7 +205,7 @@ await initializeVoiceIdentitySchema(loginDB);
 voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SECRET});
   applicationDB = await openAppDataDB();
   systemLogPersistence = startSystemLogPersistence();
-  void systemLogPersistence.store.subscribe(events=>systemLogLive.publish(events));
+  void systemLogPersistence.store.subscribe?.(events=>systemLogLive.publish(events),{isActive:()=>systemLogLive.size()>0});
   desktopDiagnosticsIngest=createDesktopDiagnosticsIngest({store:systemLogPersistence.store,database:systemLogPersistence.database});
   if(systemLogPersistence.database)systemHealthRuntime.attachDatabase(systemLogPersistence.database);
   await initializeEsoGuildIdentity(applicationDB);
@@ -214,10 +214,7 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   await initializeFundraisingSchema(applicationDB);
   Log(ESO_GUILD_CONFIGURATION.strict ? `ESO imports restricted to guild ${ESO_GUILD_CONFIGURATION.guildId}.` : 'ESO guild isolation: legacy mode; set GUILDSYNC_ESO_GUILD_ID after updating add-ons to enforce guild identity.');
   configurationService = createConfigurationService(applicationDB,{onApply:()=>{void systemDiagnosticsAdmin?.applySettings();},applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
-  systemDiagnosticsAdmin = createSystemDiagnosticsAdmin({configurationService,logger:getSystemLogger(),store:systemLogPersistence.store,healthRuntime:systemHealthRuntime,
-   db:applicationDB,root:__dirname,onApplied:payload=>io.to('GuildSyncDiscordBot').emit('guildsync:system-diagnostics-settings',payload)});
   await configurationService.initialize();
-  await systemDiagnosticsAdmin.initialize();
   sheetsRuntime = startSheetsRollover(applicationDB, getSheetsRaffleWindows, {
     reconcileMoves:()=>reconcileSheetsMovesBeforeArchive(applicationDB,{loadEntries:()=>getBankingDataJSON(applicationDB)}),
     selectPeriods: getRaffleRefreshSelection,
@@ -858,7 +855,7 @@ function registerGuildSyncConnection(socket) {
   registerSystemLogSocket(socket,{store:systemLogPersistence.store,settings:getSystemLogger().settings,budget:logBudget});
   registerSystemLogAdminSocket(socket,{query:systemLogQuery,authorize:authorizeSystemAdmin,live:systemLogLive});
   registerSystemHealthAdminSocket(socket,{health:systemHealthQuery,authorize:authorizeSystemAdmin,live:systemHealthLive});
-  registerSystemDiagnosticsSocket(socket,{service:systemDiagnosticsAdmin,authorizeAdmin:authorizeSystemAdmin});
+  registerSystemDiagnosticsSocket(socket,{getService:()=>systemDiagnosticsAdmin,getEnvironment:()=>diagnosticsSocketEnvironment(),authorizeAdmin:authorizeSystemAdmin});
   registerDesktopDiagnosticsSocket(socket,{ingest:desktopDiagnosticsIngest});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
@@ -3453,6 +3450,16 @@ mafiaServer.listen(MAFIA_PORT, HOST, () => {
 
 server.listen(PORT, HOST, () => {
   systemHealthRuntime.listener('guildsync-api',true);
+  void initializeOptionalDiagnosticsAdmin({
+   create:()=>{
+    // Keep failure and connection timeouts off the primary application pool.
+    const db=systemLogPersistence.database;
+    if(!db)throw Error('Diagnostics database is unavailable.');
+    return createSystemDiagnosticsAdmin({configurationService,logger:getSystemLogger(),store:systemLogPersistence.store,healthRuntime:systemHealthRuntime,
+     db,root:__dirname,onApplied:payload=>io.to('GuildSyncDiscordBot').emit('guildsync:system-diagnostics-settings',payload)});
+   },
+   onUnavailable:()=>Log.warn('System Diagnostics Settings are unavailable; GuildSync is continuing with core services.')
+  }).then(admin=>{systemDiagnosticsAdmin=admin;});
   Log(`GuildSync auth server listening at http://${HOST}:${PORT}`);
   Log(`Discord redirect URI: ${DISCORD_REDIRECT_URI}`);
   Log(`Current GuildSync client version: ${CURRENT_GUILDSYNC_CLIENT_VERSION}`);

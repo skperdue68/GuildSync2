@@ -12,7 +12,7 @@ const BUCKETS = {
  hour: { ms: 3600000, format: '%Y-%m-%d %H:00:00' },
  day: { ms: 86400000, format: '%Y-%m-%d' }
 };
-const SELECT_COLUMNS = 'row_id,event_id,occurred_at,received_at,severity,message,service,instance_id,hostname,metadata_json,error_stack,correlation_id,application_version';
+export const SELECT_COLUMNS = 'row_id,event_id,occurred_at,received_at,severity,message,service,instance_id,hostname,metadata_json,error_stack,correlation_id,application_version';
 
 const bad = message => { const error = new Error(message); error.status = 400; return error; };
 const text = (value, max) => String(value ?? '').slice(0, max).trim();
@@ -134,7 +134,7 @@ export function matchesLogFilter(event, filter) {
  if (filter.hostname && event.hostname !== filter.hostname) return false;
  if (filter.version && (event.version || '') !== filter.version) return false;
  if (filter.correlationId && (event.correlationId || '') !== filter.correlationId) return false;
- const time = Date.parse(event.timestamp);
+ const time = Date.parse(event.receivedAt || event.timestamp);
  if (!Number.isFinite(time)) return false;
  if (filter.fromMs && time < filter.fromMs) return false;
  if (filter.toMs && time > filter.toMs) return false;
@@ -167,9 +167,11 @@ export function createSystemLogQuery({ getPool, now = Date.now, maxExportRows = 
     ORDER BY received_at ${direction}, row_id ${direction} LIMIT ${filter.limit} OFFSET ${filter.offset}`, where.params);
    const [counts] = await pool().execute(`SELECT COUNT(*) AS total FROM guildsync_system_logs ${where.sql}`, where.params);
    const total = Number(counts?.[0]?.total) || 0;
+   const maxPage = Math.min(MAX_PAGE, Math.floor(MAX_OFFSET / filter.limit) + 1);
    return {
     logs: (rows || []).map(normalizeSystemLogRow),
-    pagination: { page: filter.page, limit: filter.limit, offset: filter.offset, total, hasMore: filter.offset + (rows?.length || 0) < total },
+    pagination: { page: filter.page, limit: filter.limit, offset: filter.offset, total, maxPage,
+     hasMore: filter.page < maxPage && filter.offset + (rows?.length || 0) < total },
     range: { from: filter.fromMs ? new Date(filter.fromMs).toISOString() : null, to: filter.toMs ? new Date(filter.toMs).toISOString() : null }
    };
   },

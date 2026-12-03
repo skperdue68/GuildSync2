@@ -47,6 +47,8 @@ The summary is held in memory and persisted when the database is available. A co
 
 System Logs is the administrator-facing, searchable view of structured events from the backend, Discord bot and opted-in desktop clients.
 
+Open **Admin → System Logs** during normal operation; an error is not required. Leave the severity selection empty to browse all retained events, or choose **INFO** to focus on routine activity. Start with **Historical → Last 24 hours** for recent activity, or switch to **Live** to watch the next operation. The default stores INFO and higher. To collect more detail, temporarily lower the global or per-service minimum to DEBUG in **Admin → Diagnostics Settings**, then restore it. Changing the minimum does not recover entries that were never stored.
+
 - Existing backend `Log(message)` calls continue to work and default to INFO. The bot's existing `src/helper.js` export also remains supported.
 - Explicit levels are `trace`, `debug`, `info`, `warn`, `error` and `fatal`.
 - Errors preserve message, stack and cause within bounded limits.
@@ -54,7 +56,7 @@ System Logs is the administrator-facing, searchable view of structured events fr
 - A correlation ID groups events for one operation or request without exposing a session token.
 - Stored events include event ID, occurrence and receipt times, severity, service, instance, hostname, version, message, optional metadata, stack and correlation ID.
 - The viewer supports word or exact-phrase search, service/severity filters, custom and preset ranges, sorting, paging, table and console layouts, expansion, copy, export and a resumable live tail.
-- The backend validates and authorizes every read. The browser never receives an unbounded result set.
+- The backend validates and authorizes every read. The browser never receives an unbounded result set. If a historical search exceeds the page cap, the viewer shows that limit; narrow the time range or filters. When the live viewer detects a skipped delivery, use Historical with the same filters to find retained rows. Live streaming is best-effort.
 - Repeated delivery is idempotent through the unique `(service, instance_id, event_id)` key.
 
 Detailed route and socket signatures are in [System logging](system-logging.md). Shared dashboard rendering is in `web/src/system-diagnostics.js`; the desktop copy is kept byte-identical.
@@ -293,7 +295,7 @@ Stores unique transitions with producer event identity, collector, service, inst
 
 Stores actor, action, bounded details and creation time. It is separate from system logs so log cleanup cannot erase administrative history.
 
-The schema is additive. Normal startup requires permission to create tables and indexes in the GuildSync schema; if diagnostics initialization fails, business processing continues and logging falls back locally. Applying the reference SQL manually is optional, but a deployment that restricts startup DDL should apply it through the normal migration process and grant the runtime account only the privileges it needs.
+The schema is additive. Required application migrations still gate core startup. Diagnostics Settings initializes separately after the application starts listening, using the bounded diagnostics database connection. If the audit table cannot be initialized, Diagnostics Settings stays unavailable and mutating controls are not served; core GuildSync stays up and logging can use its local fallback. Apply the reference SQL through the normal migration process if startup DDL is restricted, then restart to reinitialize Diagnostics Settings. The general Admin settings cannot write diagnostics options.
 
 ## Log retention and cleanup
 

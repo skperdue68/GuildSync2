@@ -12,6 +12,26 @@ export const DIAGNOSTICS_ENV_KEYS = Object.freeze([
  'SYSTEM_HEALTH_DB_TIMEOUT_MS','SYSTEM_HEALTH_HISTORY_RETENTION_DAYS','SYSTEM_HEALTH_HISTORY_MAX_ROWS','SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED','SYSTEM_HEALTH_FALLBACK_DIR'
 ]);
 
+// The administrative control plane is optional. Call it only after the main
+// listener is ready, and publish the service only after its audit gate is ready.
+export async function initializeOptionalDiagnosticsAdmin({create,onUnavailable=()=>{}}){
+ try{
+  const candidate=create();
+  await candidate.initialize();
+  return candidate;
+ }catch{
+  try{onUnavailable();}catch{/* A diagnostic warning cannot break startup. */}
+  return null;
+ }
+}
+
+export function diagnosticsSocketEnvironment(env=process.env){
+ return {
+  logging:Object.fromEntries(DIAGNOSTICS_ENV_KEYS.filter(key=>key.startsWith('SYSTEM_LOG_')).map(key=>[key,env[key]??''])),
+  health:Object.fromEntries(DIAGNOSTICS_ENV_KEYS.filter(key=>key.startsWith('SYSTEM_HEALTH_')).map(key=>[key,env[key]??'']))
+ };
+}
+
 const auditSchema=`CREATE TABLE IF NOT EXISTS guildsync_admin_audit (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
  actor_id VARCHAR(128) NOT NULL,
@@ -50,7 +70,7 @@ export function createSystemDiagnosticsAdmin({configurationService,logger,store,
  const settingsView=()=>configurationService.view().settings.filter(setting=>setting.surface===DIAGNOSTICS_SURFACE);
  const diagnosticsKeys=new Set(settingsView().map(setting=>setting.key));
  const effective=()=>Object.fromEntries(settingsView().map(setting=>[setting.key,setting.value]));
- const environment=()=>({logging:Object.fromEntries(DIAGNOSTICS_ENV_KEYS.filter(key=>key.startsWith('SYSTEM_LOG_')).map(key=>[key,env[key]??''])),health:Object.fromEntries(DIAGNOSTICS_ENV_KEYS.filter(key=>key.startsWith('SYSTEM_HEALTH_')).map(key=>[key,env[key]??'']))});
+ const environment=()=>diagnosticsSocketEnvironment(env);
 
  const applySettings=async()=>{
   try{
@@ -103,7 +123,7 @@ export function createSystemDiagnosticsAdmin({configurationService,logger,store,
  });
 
  return {
-  initialize:async()=>{await audit.ensure();await applySettings();return snapshot();},
+  initialize:async()=>{await audit.ensure();if(!await applySettings())throw Error('System diagnostics settings could not be applied.');},
   view:snapshot,
   environment,
   applySettings,
@@ -111,7 +131,8 @@ export function createSystemDiagnosticsAdmin({configurationService,logger,store,
    if(!input.changes||typeof input.changes!=='object'||Array.isArray(input.changes))throw Error('Provide configuration changes.');
    for(const key of Object.keys(input.changes))if(!diagnosticsKeys.has(key))throw Error('That setting is not part of System Diagnostics: '+key);
    const before=effective();
-   const view=await configurationService.save(input);
+   await audit.record({actorId,action:'diagnostics.settings.update.requested',details:{keys:Object.keys(input.changes),revision:input.revision??null}});
+   await configurationService.save(input,{diagnostics:true});
    const after=effective();
    const changed=Object.keys(input.changes).filter(key=>JSON.stringify(before[key])!==JSON.stringify(after[key]));
    for(const key of changed)await audit.record({actorId,action:'diagnostics.settings.update',details:{key,before:before[key]??null,after:after[key]??null}});
@@ -137,6 +158,7 @@ export function createSystemDiagnosticsAdmin({configurationService,logger,store,
   },
   async resetStats({actorId='unknown',confirm=false}={}){
    if(confirm!==true)throw Error('Confirm resetting diagnostic statistics.');
+   await audit.record({actorId,action:'diagnostics.stats.reset.requested',details:{}});
    logger.resetStats?.();store?.resetStats?.();
    await audit.record({actorId,action:'diagnostics.stats.reset',details:{}});
    return snapshot();

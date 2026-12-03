@@ -159,3 +159,11 @@ test('cursor recovery and text/JSON exports use the same bounded, redacted query
 
  await assert.rejects(query.exportFormatted({}, { maxRows: 5, format: 'xml' }), /Unknown export format/);
 });
+
+test('history exposes its navigable limit on very large result sets',async()=>{
+ const {query}=queryFor(sql=>sql.includes('COUNT(*)')?[{total:500000}]:[row()]);
+ const result=await query.list({page:250,limit:50});
+ assert.equal(result.pagination.maxPage,250);
+ assert.equal(result.pagination.total,500000);
+ assert.equal(result.pagination.hasMore,false);
+});
