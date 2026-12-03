@@ -57,6 +57,7 @@ See [Voice Channel Mute](GuildSync-Voice-Mute.md) for permissions, personal shor
 | GUILDSYNC_RAFFLE_ANNOUNCEMENTS_ENABLED | Enable raffle announcements | true | boolean |
 | GUILDSYNC_RAFFLE_CHANNEL_ID | Raffle announcement channel ID | Blank | id |
 | GUILDSYNC_RAFFLE_INTERVAL_HOURS | Announcement interval (hours) | 48 | 0.01–8760 |
+| GUILDSYNC_RAFFLE_ANNOUNCE_ON_PURCHASE | Update the posted raffle values when ticket purchases are recorded | false | boolean |
 | GUILDSYNC_RAFFLE_BIWEEKLY_THRESHOLD | Bi-Weekly prize milestone (gold) | 200000 | 1–1000000000000 |
 | GUILDSYNC_RAFFLE_MONTHLY_THRESHOLD | 50/50 prize milestone (gold) | 500000 | 1–1000000000000 |
 | GUILDSYNC_RAFFLE_BONUS_REMINDER_HOURS | Bonus reminder lead hours (comma separated) | 1 | hours |
@@ -86,6 +87,9 @@ See [Voice Channel Mute](GuildSync-Voice-Mute.md) for permissions, personal shor
 | GUILDSYNC_COMMUNITY_TRADER_GOLD_VISIBILITY | Who sees trader gold | user | `user` shows amounts to approved users and admins and withholds them from viewers; `admin` shows them only to admins; `never` withholds them from everyone. The Discord bot never receives amounts. |
 | GUILDSYNC_COMMUNITY_HIDDEN_HIGHLIGHTS | Hidden highlight cards (ids, comma separated) | (blank) | Removes cards from the report, for example `trader-visitor-buyers,guild-joins`. |
 | GUILDSYNC_COMMUNITY_BUYER_RAFFLE_LINGER_HOURS | Keep a closed 50/50 raffle on the Guild Regulars and Window Shoppers buyer cards (hours) | 1 | 0–168; fractional hours such as 1.5 are allowed. Counted from the 8 PM Eastern draw, not the 7 PM cutoff, so the default keeps the closed raffle up until 9 PM Eastern. Both buyer cards show the span and the resulting reset time, and the sentence names the value. |
+| GUILDSYNC_HIGHLIGHTS_ENABLED | Enable automatic highlight posts | false | boolean; off leaves the schedules below inert |
+| GUILDSYNC_HIGHLIGHTS_SCHEDULES | Highlight posting schedules | Empty | JSON list, at most 50 schedules; each row names a schedule id, a Discord channel ID, the cards to post and its posting time |
+| GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED | Show ranking movement on posted cards | false | boolean |
 
 ### Receipt messages
 
@@ -94,6 +98,71 @@ See [Voice Channel Mute](GuildSync-Voice-Mute.md) for permissions, personal shor
 | GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED | Send the early-purchase nudge | Enabled | One nudge per member per raffle; disabled removes the footer only |
 | GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE | Receipt subject | Built-in message (shown in UI) | Allowed placeholders; maximum 200 characters |
 | GUILDSYNC_DEPOSIT_MAIL_BODY_TEMPLATE | Receipt body | Built-in message (shown in UI) | Allowed placeholders; maximum 10000 characters; can be proofed with recent real purchases |
+
+### Guild fundraising
+
+| Environment key | Purpose | Default | Validation |
+| --- | --- | --- | --- |
+| GUILDSYNC_FUNDRAISING_ENABLED | Enable the auction and FFTG report | Enabled | boolean |
+| GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_DAY | Auction sheet refresh day | Monday | `Off`, then Monday through Sunday |
+| GUILDSYNC_FUNDRAISING_AUCTION_REFRESH_TIME | Auction sheet refresh time (Eastern) | 00:00 | 24-hour time |
+| GUILDSYNC_FUNDRAISING_FFTG_REFRESH_DAY | FFTG sheet refresh day | Monday | `Off`, then Monday through Sunday |
+| GUILDSYNC_FUNDRAISING_FFTG_REFRESH_TIME | FFTG sheet refresh time (Eastern) | 00:00 | 24-hour time |
+| GUILDSYNC_SHEETS_NOTIFY_DEBOUNCE_MINUTES | Minutes to wait after a sheet edit before notifying | 15 | 1–1440 |
+
+Each refresh day is `Off` or a weekday; `Off` stops that report's scheduled refresh only. See [Guild Fundraising](GuildSync-Guild-Fundraising.md) for the sheet layout and refresh behavior.
+
+### Discord membership DMs
+
+These settings belong to the backend. The bot reads only its own `GUILDSYNC_MEMBERSHIP_DM_ENABLED` mirror to decide whether its membership DM worker shows as enabled in System Health.
+
+| Environment key | Purpose | Default | Validation |
+| --- | --- | --- | --- |
+| GUILDSYNC_MEMBERSHIP_DM_ENABLED | Enable officer-initiated membership DMs | Disabled | boolean; sending still needs an officer to start a campaign |
+| GUILDSYNC_MEMBERSHIP_DM_REPEAT_DAYS | Minimum days between membership DMs | 30 | 1–365 |
+| GUILDSYNC_MEMBERSHIP_DM_MIN_SECONDS | Shortest wait between membership DMs (seconds) | 600 | 10–86400 |
+| GUILDSYNC_MEMBERSHIP_DM_MAX_SECONDS | Longest wait between membership DMs (seconds) | 900 | 10–86400 |
+| GUILDSYNC_MEMBERSHIP_DM_MESSAGE | Membership DM message | Built-in message (shown in UI) | Placeholders `{name}`, `{guild}`, `{suggested_link}`; maximum 1500 characters |
+| GUILDSYNC_MEMBERSHIP_DM_DESTINATION_TYPE | Forward replies to | channel | `channel` or `user` |
+| GUILDSYNC_MEMBERSHIP_DM_DESTINATION_ID | Reply destination user or channel ID | Blank | id matching the destination type |
+| GUILDSYNC_MEMBERSHIP_DM_COMMUNITY_ROLE_ID | Optional community role ID | Blank | id |
+
+See [Discord membership DMs](discord-membership-dms.md) for the campaign flow and reply handling.
+
+### System diagnostics
+
+These settings use the `SYSTEM_` prefix and are shared with both `.env` files. The backend owns them; the bot receives them over its authenticated connection. See [System Health and Centralized Logging](system-health-and-logging.md) for storage, outage and permission behavior.
+
+#### Logging
+
+| Environment key | Purpose | Default | Validation |
+| --- | --- | --- | --- |
+| SYSTEM_LOG_ENABLED | Collect centralized logs | Enabled | boolean; turning it off flushes queued entries first |
+| SYSTEM_LOG_LEVEL | Minimum stored severity | INFO | TRACE, DEBUG, INFO, WARN, ERROR, FATAL |
+| SYSTEM_LOG_BACKEND_LEVEL | Backend stored severity override | INHERIT | `INHERIT` or one of the severities above |
+| SYSTEM_LOG_BOT_LEVEL | Discord bot stored severity override | INHERIT | `INHERIT` or one of the severities above |
+| SYSTEM_LOG_RETENTION_DAYS | Log retention (days) | 30 | 1–365 |
+| SYSTEM_LOG_MAX_ROWS | Maximum database log entries | 500000 | 100–5000000 |
+| SYSTEM_LOG_LIVE_ENABLED | Enable live log streaming | Enabled | boolean; historical search and exports stay available when disabled |
+| SYSTEM_LOG_CONSOLE_ENABLED | Preserve console output | Enabled | boolean |
+| SYSTEM_LOG_BATCH_SIZE | Database batch size | 100 | 1–500 |
+| SYSTEM_LOG_FLUSH_INTERVAL_MS | Database flush interval (ms) | 1000 | 100–60000 |
+| SYSTEM_LOG_QUEUE_LIMIT | Maximum pending log entries | 1000 | 1–10000 |
+| SYSTEM_LOG_FILE_FALLBACK | Local fallback logging | Enabled | boolean |
+| SYSTEM_LOG_FALLBACK_MAX_BYTES | Maximum fallback storage (bytes) | 5242880 | 32768–268435456 |
+| SYSTEM_LOG_FALLBACK_RETENTION_DAYS | Fallback retention (days) | 30 | 1–365 |
+
+#### Health monitoring
+
+| Environment key | Purpose | Default | Validation |
+| --- | --- | --- | --- |
+| SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS | Heartbeat interval (seconds) | 15 | 5–300 |
+| SYSTEM_HEALTH_STALE_SECONDS | Stale heartbeat threshold (seconds) | 45 | 10–3600; at least twice the heartbeat interval |
+| SYSTEM_HEALTH_UNREACHABLE_SECONDS | Unreachable threshold (seconds) | 90 | 15–7200; longer than the stale threshold plus one heartbeat interval |
+| SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS | Disconnected desktop retention (seconds) | 300 | 30–86400 |
+| SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS | Database health check interval (seconds) | 30 | 10–3600 |
+| SYSTEM_HEALTH_HISTORY_RETENTION_DAYS | Health history retention (days) | 30 | 1–365 |
+| SYSTEM_HEALTH_OPTIONAL_COMPONENTS_ENABLED | Monitor optional components | Enabled | boolean; core backend, API, database, logging and health history stay monitored either way |
 
 
 ## Templates and bonus policies
