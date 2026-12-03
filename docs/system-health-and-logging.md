@@ -564,6 +564,13 @@ If a new service runs in a separate process, it needs an authenticated transport
 
 ## Troubleshooting
 
+### Account switching while Admin is open
+
+A switch first invalidates the old identity and disconnects its socket. The desktop must finish its compatibility handshake before Admin panels request data again. The page can remain on Admin while this happens; the server still applies the target account's permissions, including refusing diagnostics while switched.
+
+A failed reminder-access request stops automatic loading until an explicit access refresh or reconnect. Rendering the page never immediately retries that failure. Clearing Admin panels also invalidates old configuration, receipt-preview and spreadsheet-queue reads/saves so their completions cannot repopulate the next account's state or keep its loading flag stuck. Reconnect refreshes the current account's access and resumes normal loading.
+
+
 | Symptom | Check | Action |
 | --- | --- | --- |
 | Admin pages are missing or show access required | `GUILDSYNC_SYSTEM_ADMIN_IDS` includes the Discord ID; account is an allowed GuildSync admin; role preview is admin | Add the ID, restart/reload configuration, sign in again. Empty allowlist denies everyone. |

@@ -9,6 +9,7 @@ const count = value => {
 };
 
 export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
+  let generation = 0;
   let rows = [];
   let loading = false;
   let busy = false;
@@ -71,20 +72,22 @@ export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
 
   const load = async (root = document) => {
     if(!canAdmin() || loading || busy) return;
-    loading = true;message = '';messageError = false;update(root);
-    try{accept(await request('guildsync:request-sheets-export-queue', {}));}
-    catch(error){messageError = true;message = error.message;}
-    finally{loading = false;update(root);}
+    const current = generation;loading = true;message = '';messageError = false;update(root);
+    try{const response = await request('guildsync:request-sheets-export-queue', {});if(current === generation)accept(response);}
+    catch(error){if(current === generation){messageError = true;message = error.message;}}
+    finally{if(current === generation){loading = false;update(root);}}
   };
 
   const act = async (root, row, action) => {
     if(!canAdmin() || loading || busy) return;
-    busy = true;message = '';messageError = false;update(root);
+    const current = generation;busy = true;message = '';messageError = false;update(root);
     try{
-      accept(await request('guildsync:sheets-export-queue-action', {action, eventId: row.eventId, spreadsheetId: row.spreadsheetId}));
+      const response = await request('guildsync:sheets-export-queue-action', {action, eventId: row.eventId, spreadsheetId: row.spreadsheetId});
+      if(current !== generation)return;
+      accept(response);
       message = action === 'stop' ? `Stopped retrying transaction ${row.eventId}. It stays in GuildSync and in the database.` : `Transaction ${row.eventId} will be retried on the next scan.`;
-    }catch(error){messageError = true;message = error.message;}
-    finally{busy = false;update(root);}
+    }catch(error){if(current === generation){messageError = true;message = error.message;}}
+    finally{if(current === generation){busy = false;update(root);}}
   };
 
   const wire = (root = document) => {
@@ -105,5 +108,5 @@ export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
     if(toggle?.getAttribute('aria-expanded') === 'true') void load(root);
   };
 
-  return {render, wire, load, clear(){rows = [];loading = false;busy = false;message = '';messageError = false;}};
+  return {render, wire, load, clear(){generation++;rows = [];loading = false;busy = false;message = '';messageError = false;}};
 }

@@ -2144,6 +2144,10 @@ function wireReportPanels() {
     return;
   }
 
+  // The old Admin DOM may still be visible while identity and connection change.
+  // Do not start panel requests until this account's connection is usable.
+  if (activeGuildSyncTab === 'admin' && (userSwitchTransition || !socket?.connected || !desktopVersionAccepted)) return;
+
   wireReportAccordions(reportsAccordion, { refresh: true });
 
   if (activeGuildSyncTab === 'admin') {
@@ -11014,6 +11018,8 @@ function connectSocket() {
 
 function startSupportedDesktopConnection() {
   if(desktopSupport.blocked || !socket?.connected)return;
+  if(activeGuildSyncTab === 'admin')renderGuildSyncTabLayout();
+  void refreshDiscordReminderAccess();
   void voiceHotkey.connection(true);
   userAdministrationPanel.start();
   void syncGuildSyncFileWatcherWithAuthState({silent:true});
@@ -12002,8 +12008,9 @@ function canManageGuildSyncLinks() {
 // The Admin tab’s Discord Reminders section is for guild officers with GuildSync
 // User or Admin access. The backend re-checks both before returning campaign data.
 async function refreshDiscordReminderAccess(){
-  const before=discordReminderControls.canOpen();
+  const current=sessionGeneration,before=discordReminderControls.canOpen();
   await discordReminderControls.refreshAccess();
+  if(current!==sessionGeneration)return;
   if(before!==discordReminderControls.canOpen())renderGuildSyncTabLayout();
 }
 
