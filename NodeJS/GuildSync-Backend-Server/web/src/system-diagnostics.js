@@ -5,7 +5,7 @@
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const list = value => Array.isArray(value) ? value : [];
 const text = value => String(value ?? '').trim();
-const numeric = value => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : null; };
+const numeric = value => { if (value === null || value === undefined || value === '') return null; const parsed = Number(value); return Number.isFinite(parsed) ? parsed : null; };
 const count = value => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed.toLocaleString() : '—'; };
 const plural = (value, one, many) => `${value} ${value === 1 ? one : many}`;
 
@@ -308,7 +308,9 @@ export function logLinkForState(state, { period = '24h', service = '' } = {}) {
 export function transitionLogFilter(row = {}) {
  const observed = row.observed_at || row.observedAt || row.received_at || row.receivedAt;
  const time = Date.parse(String(observed || ''));
- const filter = { period: '24h', severities: ['WARN', 'ERROR', 'FATAL'] };
+ const filter = { period: '24h', severities: (row.to_state || row.toState) === 'Operational' ? ['INFO', 'WARN', 'ERROR', 'FATAL'] : ['WARN', 'ERROR', 'FATAL'] };
+ const instance = text(row.instance_id || row.instanceId);
+ if (instance) filter.instanceId = instance;
  const service = text(row.service);
  if (service) filter.services = [service];
  if (Number.isFinite(time)) {
@@ -491,7 +493,7 @@ function serviceMetrics(service) {
  return parts.join(' · ');
 }
 
-function renderServiceDetail(service, entry = {}, period = '24h') {
+function renderServiceDetail(service, entry = {}, period = '24h', stateFilter = '') {
  const name = serviceLabel(service.service);
  if (entry.loading && !entry.detail) return `<div class="diag-service-detail-body"><p class="diag-loading" role="status">Loading ${escape(name)} details…</p></div>`;
  if (entry.error) return `<div class="diag-service-detail-body">${errorLine(entry.error, 'refresh-health')}</div>`;
@@ -519,13 +521,13 @@ function renderServiceDetail(service, entry = {}, period = '24h') {
    <td>${escape(instanceId)}</td>
    <td>${escape(components[0]?.hostname || components[0]?.host || '—')}</td>
    <td>${escape(components[0]?.version ? `v${components[0].version}` : '—')}</td>
-   <td>${components.map(row => statusBadge(row.state)).join(' ')}</td>
+   <td>${statusBadge(overallFromStates(Object.fromEntries(components.map(row => [row.state, 1]))))}<small class="diag-component-count">${plural(components.length, 'component', 'components')}</small></td>
    <td>${components.some(row => row.connected === true) ? 'Connected' : 'Not connected'}</td>
    <td>${escape(formatDuration(Math.max(0, ...components.map(row => numeric(row.uptimeSeconds) || 0))))}</td>
    <td>${escape(formatRelative(components.map(row => row.lastHeartbeat).filter(Boolean).sort().at(-1)))}</td>
   </tr>`).join('');
- const componentRows = rows.map(row => `<tr>
-   <td>${escape(row.component || '—')}</td>
+ const componentRows = rows.filter(row => matchesHealthState(row.state,stateFilter)).map(row => `<tr>
+   <td>${escape(row.component || '—')}<button type="button" class="diag-link diag-component-logs" data-diag-action="open-logs" data-services="${escape(service.service)}" data-instance-id="${escape(row.instanceId || '')}" data-period="${escape(period)}" title="Open logs for this component's instance">Instance logs</button></td>
    <td>${statusBadge(row.state)}</td>
    <td>${numeric(row.responseLatencyMs) === null ? '—' : `${Math.round(row.responseLatencyMs)} ms`}</td>
    <td>${row.pendingWorkCount === null || row.pendingWorkCount === undefined ? '—' : count(row.pendingWorkCount)}</td>
@@ -540,8 +542,8 @@ function renderServiceDetail(service, entry = {}, period = '24h') {
   <div class="diag-service-detail-actions"><button type="button" class="diag-secondary" data-diag-action="open-logs" data-services="${escape(service.service)}" data-period="${escape(period)}" data-severities="${logSeverities}">Open logs for this service</button></div>
   ${entry.eventsError ? errorLine(entry.eventsError) : ''}
   ${entry.transitionsError ? errorLine(entry.transitionsError) : ''}
-  <dl class="diag-detail-grid">${metrics.map(([label, value]) => `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
-  <h4>Connected instances</h4>
+  <dl class="diag-detail-grid">${metrics.filter(([label]) => ['Last successful operation','Last failed operation','Pending work','Failed work'].includes(label)).map(([label, value]) => `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
+  <h4>Service instances</h4>
   <div class="diag-table-shell"><table class="diag-table"><caption class="diag-visually-hidden">Instances reporting ${escape(name)}</caption>
    <thead><tr><th scope="col">Instance</th><th scope="col">Host</th><th scope="col">Version</th><th scope="col">Components</th><th scope="col">Connection</th><th scope="col">Uptime</th><th scope="col">Last heartbeat</th></tr></thead>
    <tbody>${instanceRows || '<tr><td colspan="7">No instances are reporting.</td></tr>'}</tbody></table></div>
@@ -549,13 +551,13 @@ function renderServiceDetail(service, entry = {}, period = '24h') {
   <div class="diag-table-shell"><table class="diag-table"><caption class="diag-visually-hidden">Component diagnostics for ${escape(name)}</caption>
    <thead><tr><th scope="col">Component</th><th scope="col">Status</th><th scope="col">Latency</th><th scope="col">Pending</th><th scope="col">Failed</th><th scope="col">Last heartbeat</th><th scope="col">Last message</th></tr></thead>
    <tbody>${componentRows || '<tr><td colspan="7">No component metrics are available.</td></tr>'}</tbody></table></div>
-  <div class="diag-detail-split">
+  <details class="diag-service-history"><summary>Service history · state changes and recent warnings</summary><div class="diag-detail-split">
    <section><h4>Recent state changes</h4>
     ${transitionRows.length ? `<ul class="diag-events">${transitionRows.slice(0, 8).map(row => {
      const to = row.to_state || row.toState || 'Unknown';
      const meta = statusMeta(to);
      const target = transitionLogFilter(row);
-     return `<li><button type="button" class="diag-event-link" data-diag-action="open-logs" data-service="${escape(target.services?.[0] || '')}" data-severities="${escape((target.severities || []).join(','))}" data-period="${escape(target.period)}" data-from="${escape(target.from || '')}" data-to="${escape(target.to || '')}">
+     return `<li><button type="button" class="diag-event-link" data-diag-action="open-logs" data-service="${escape(target.services?.[0] || '')}" data-severities="${escape((target.severities || []).join(','))}" data-instance-id="${escape(target.instanceId || '')}" data-period="${escape(target.period)}" data-from="${escape(target.from || '')}" data-to="${escape(target.to || '')}">
        <span class="diag-status diag-tone-${meta.tone}">${escape(row.from_state || row.fromState || 'Unknown')} → ${escape(meta.label)}</span>
        <small>${escape(formatClock(row.observed_at || row.observedAt))} · ${escape(row.component || 'service')}</small>${chevron}</button></li>`;
     }).join('')}</ul>` : '<p class="diag-empty">No state changes are recorded in the retained history.</p>'}
@@ -563,9 +565,12 @@ function renderServiceDetail(service, entry = {}, period = '24h') {
    <section><h4>Recent warnings and errors</h4>
     ${eventRows.length ? `<ul class="diag-log-list">${eventRows.slice(0, 6).map(row => `<li>${severityBadge(row.severity)}<span class="diag-log-text">${escape(row.message)}</span><small>${escape(formatClock(row.receivedAt))}</small></li>`).join('')}</ul>` : '<p class="diag-empty">No warnings or errors were logged for this service in the selected period.</p>'}
    </section>
-  </div>
+  </div></details>
  </div>`;
 }
+
+const HEALTH_STATE_GROUPS = { operational:['Operational'],degraded:['Degraded'],warning:['Warning'],offline:['Offline','Unreachable'],unknown:['Unknown','Starting','Stopping'],disabled:['Disabled'] };
+const matchesHealthState = (state, filter) => !HEALTH_STATE_GROUPS[filter] || HEALTH_STATE_GROUPS[filter].includes(state);
 
 export function renderSystemHealth(view = {}) {
  const {
@@ -573,7 +578,7 @@ export function renderSystemHealth(view = {}) {
   accessDenied = false, accessMessage = '', expanded = new Set(), details = new Map(),
   transitions = [], transitionsError = '', recentErrors = [], recentErrorsError = '',
   series = [], seriesError = '', live = false, connected = true, autoRefresh = true,
-  lastUpdated = 0, now = Date.now()
+  lastUpdated = 0, now = Date.now(), stateFilter = ''
  } = view;
  if (accessDenied) return `<div class="system-diagnostics" data-system-diagnostics data-diag-section="health">${renderAccessDenied({ accessMessage, section: 'health' })}</div>`;
  ensurePeriod(period);
@@ -582,7 +587,7 @@ export function renderSystemHealth(view = {}) {
  const fresh = freshness({ lastUpdated, connected, live, autoRefresh, now });
  const allServices = list(summary?.services);
  // Desktop clients are connections, not services; they have their own section below.
- const services = allServices.filter(service => service.service !== 'desktop');
+ const services = allServices.filter(service => service.service !== 'desktop' && (!stateFilter || list(service.components).some(row => matchesHealthState(row.state,stateFilter))));
  const logCounts = severityTotals(summary?.logs?.bySeverity);
  const desktop = allServices.filter(service => service.service === 'desktop');
  const desktopRows = desktop.flatMap(service => list(service.components)).sort((left, right) => String(right.lastHeartbeat || '').localeCompare(String(left.lastHeartbeat || '')));
@@ -591,7 +596,7 @@ export function renderSystemHealth(view = {}) {
  const recentTransitions = list(transitions).filter(row => {
   const from = row.from_state || row.fromState || 'Unknown';
   const to = row.to_state || row.toState || 'Unknown';
-  return !['Unknown', 'Disabled'].includes(to) && (to !== 'Operational' || from !== 'Operational');
+  return ['Warning','Degraded','Unreachable','Offline'].includes(to) || to === 'Operational' && ['Warning','Degraded','Unreachable','Offline'].includes(from);
  }).slice(0, 8);
  const counts = [
   { key: 'operational', label: 'Operational', state: 'Operational', tone: 'ok', note: 'Healthy components' },
@@ -626,13 +631,13 @@ export function renderSystemHealth(view = {}) {
   <section class="diag-counts" aria-label="Component status summary">
    ${counts.map(item => {
     const value = totals[item.key];
-    const filter = logLinkForState(item.state, { period });
     const tag = value > 0 ? 'button' : 'div';
-    const attrs = value > 0 ? ` type="button" data-diag-action="open-logs" data-period="${escape(filter.period)}" data-severities="${escape(filter.severities.join(','))}" title="Open ${escape(item.label.toLowerCase())} entries in System Logs"` : '';
+    const attrs = value > 0 ? ` type="button" data-diag-action="filter-health" data-state="${item.key}" aria-pressed="${stateFilter === item.key}" title="Show ${escape(item.label.toLowerCase())} components"` : '';
     return `<${tag} class="diag-count diag-tone-${item.tone}"${attrs}><span class="diag-count-label">${escape(item.label)}</span><strong>${count(value)}</strong><span class="diag-count-note">${escape(item.note)}</span></${tag}>`;
    }).join('')}
   </section>
-  <p class="diag-period-note">Log statistics and charts cover ${escape(HEALTH_PERIOD_LABELS[period] || period).toLowerCase()}.</p>
+  ${stateFilter ? `<p class="diag-state-filter" role="status">Showing ${escape(stateFilter)} components <button type="button" class="diag-link" data-diag-action="filter-health" data-state="">Show all components</button></p>` : ''}
+  <p class="diag-period-note">Current component status; log statistics, charts and history cover ${escape(HEALTH_PERIOD_LABELS[period] || period).toLowerCase()}.</p>
   <section class="diag-section" aria-labelledby="diagServicesHeading">
    <div class="diag-section-head"><div><h3 id="diagServicesHeading">Services</h3><p>${services.length ? `${plural(services.length, 'service', 'services')} reporting ${plural(totals.total, 'component', 'components')}` : 'No services have reported'}</p></div><span class="diag-section-note">${escape(fresh.label)}</span></div>
    <ul class="diag-service-list">
@@ -647,7 +652,7 @@ export function renderSystemHealth(view = {}) {
         <span class="diag-service-meta">${escape(serviceMetrics(service))}</span></span>
        <span class="diag-service-right">${statusBadge(service.state)}${chevron}</span>
       </button>
-      <div id="${id}" class="diag-service-detail" ${isOpen ? '' : 'hidden'}>${isOpen ? renderServiceDetail(service, details.get(service.service) || {}, period) : ''}</div>
+      <div id="${id}" class="diag-service-detail" ${isOpen ? '' : 'hidden'}>${isOpen ? renderServiceDetail(service, details.get(service.service) || {}, period, stateFilter) : ''}</div>
      </li>`;
     }).join('') || '<li class="diag-empty">No services have reported health yet.</li>'}
    </ul>
@@ -674,13 +679,13 @@ export function renderSystemHealth(view = {}) {
      const meta = statusMeta(to);
      const recovered = to === 'Operational';
      const target = transitionLogFilter(row);
-     return `<li><button type="button" class="diag-event-link" data-diag-action="open-logs" data-service="${escape(target.services?.[0] || '')}" data-severities="${escape((target.severities || []).join(','))}" data-period="${escape(target.period)}" data-from="${escape(target.from || '')}" data-to="${escape(target.to || '')}">
+     return `<li><button type="button" class="diag-event-link" data-diag-action="open-logs" data-service="${escape(target.services?.[0] || '')}" data-severities="${escape((target.severities || []).join(','))}" data-instance-id="${escape(target.instanceId || '')}" data-period="${escape(target.period)}" data-from="${escape(target.from || '')}" data-to="${escape(target.to || '')}">
       <span class="diag-event-kind diag-tone-${recovered ? 'ok' : meta.tone}">${recovered ? 'Recovery' : 'Outage'}</span>
       <span class="diag-event-copy"><strong>${escape(serviceLabel(row.service))} · ${escape(row.component || 'service')}</strong><small>${escape(from)} → ${escape(meta.label)} · ${escape(formatClock(row.observed_at || row.observedAt))} (${escape(formatRelative(row.observed_at || row.observedAt))})</small></span>${chevron}</button></li>`;
     }).join('')}</ul>` : '<p class="diag-empty">No outages or recoveries are recorded in the retained history.</p>'}
    </section>
    <section class="diag-section" aria-labelledby="diagErrorsHeading">
-    <div class="diag-section-head"><div><h3 id="diagErrorsHeading">Recent significant errors</h3><p>Errors and fatal entries in the selected period</p></div><button type="button" class="diag-link" data-diag-action="open-logs" data-period="${escape(period)}" data-severities="ERROR,FATAL">Open all</button></div>
+    <div class="diag-section-head"><div><h3 id="diagErrorsHeading">Recent significant errors</h3><p>Historical errors and fatal entries in the selected period; these may already be resolved.</p></div><button type="button" class="diag-link" data-diag-action="open-logs" data-period="${escape(period)}" data-severities="ERROR,FATAL">Open all</button></div>
     ${recentErrorsError ? errorLine(recentErrorsError, 'refresh-health') : list(recentErrors).length ? `<ul class="diag-log-list">${list(recentErrors).slice(0, 8).map(row => `<li class="diag-log-entry">
       <div class="diag-log-entry-head">${severityBadge(row.severity)}<span>${escape(serviceLabel(row.service))}</span><small>${escape(formatRelative(row.receivedAt))}</small></div>
       <p>${escape(row.message)}</p>
@@ -1084,7 +1089,7 @@ export function createSystemDiagnosticsPanel({
 
  const freshHealth = () => ({
   summary: null, loading: false, error: '', errors: {}, accessDenied: false, accessMessage: '',
-  period: '24h', series: [], seriesError: '', transitions: [], transitionsError: '',
+  period: '24h', stateFilter: '', snapshotRevision: 0, series: [], seriesError: '', transitions: [], transitionsError: '',
   recentErrors: [], recentErrorsError: '', expanded: new Set(), details: new Map(),
   lastUpdated: 0, live: true, subscribed: false, liveError: '', connected: true, autoRefresh: true
  });
@@ -1144,7 +1149,11 @@ export function createSystemDiagnosticsPanel({
  // inserted twice, and old rows fall away without changing the sort order.
  function mergeLiveRows(incoming, { countNew = false } = {}) {
   const existing = new Set(logs.rows.map(row => Number(row.rowId)));
-  const fresh = list(incoming).filter(row => row && !existing.has(Number(row.rowId)));
+  const fresh = list(incoming).filter(row => {
+   const id = Number(row?.rowId);
+   if (!Number.isSafeInteger(id) || id <= 0 || existing.has(id)) return false;
+   existing.add(id); return true;
+  });
   if (!fresh.length) return 0;
   const combined = [...logs.rows, ...fresh].sort(byReceived);
   logs.rows = combined.slice(-500);
@@ -1276,7 +1285,7 @@ export function createSystemDiagnosticsPanel({
   const [summary, series, transitions, recent] = await Promise.allSettled([
    request('guildsync:request-system-health-summary', { period }),
    request('guildsync:request-system-log-series', query({ severities: ['WARN', 'ERROR', 'FATAL'] })),
-   request('guildsync:request-system-health-transitions', { limit: 20 }),
+   request('guildsync:request-system-health-transitions', { limit: 20, since: new Date(now() - ({'1h':1,'24h':24,'7d':168,'30d':720}[health.period] || 24)*3600000).toISOString() }),
    request('guildsync:request-system-logs', query({ severities: ['ERROR', 'FATAL'], limit: 10, sort: 'desc' }))
   ]);
   if (current !== generation) return false;
@@ -1405,20 +1414,23 @@ async function exportDiagnostics(){
 
  async function loadService(service, { quiet = false } = {}) {
   if (!canAccess() || !service) return false;
-  const current = generation;
+  const current = generation, snapshotRevision = health.snapshotRevision;
   const entry = { loading: true, error: '', detail: health.details.get(service)?.detail || null, events: health.details.get(service)?.events || [], transitions: health.details.get(service)?.transitions || [], eventsError: '', transitionsError: '' };
   health.details.set(service, entry);
   if (!quiet) onChange();
   const [detail, events, transitions] = await Promise.allSettled([
    request('guildsync:request-system-health-service', { service, period: health.period }),
    request('guildsync:request-system-health-events', { service, period: health.period }),
-   request('guildsync:request-system-health-transitions', { service, limit: 10 })
+   request('guildsync:request-system-health-transitions', { service, limit: 10, since: new Date(now() - ({'1h':1,'24h':24,'7d':168,'30d':720}[health.period] || 24)*3600000).toISOString() })
   ]);
   if (current !== generation) return false;
-  if (detail.status === 'fulfilled' && detail.value?.ok) entry.detail = detail.value;
+  if (detail.status === 'fulfilled' && detail.value?.ok) {
+   if (health.snapshotRevision === snapshotRevision) entry.detail = detail.value;
+  }
   else {
-   entry.error = permissionMessage(detail.status === 'rejected' ? detail.reason : detail.value?.message || 'Service details are unavailable.');
-   markDenied(detail.status === 'rejected' ? detail.reason : detail.value, health);
+   const reason = detail.status === 'rejected' ? detail.reason : detail.value?.message || 'Service details are unavailable.';
+   if (health.snapshotRevision === snapshotRevision || permissionFailure(reason)) entry.error = permissionMessage(reason);
+   markDenied(reason, health);
   }
   if (events.status === 'fulfilled' && events.value?.ok) entry.events = list(events.value.logs);
   else entry.eventsError = permissionMessage(events.status === 'rejected' ? events.reason : events.value?.message || 'Recent service errors are unavailable.');
@@ -1525,7 +1537,7 @@ async function exportDiagnostics(){
  }
 
  function openHealth(service = '') {
-  section = 'health';
+  section = 'health';health.stateFilter = '';
   if (service) health.expanded.add(service);
   if (active) {
    if (!health.summary) void loadHealth();
@@ -1591,7 +1603,13 @@ async function exportDiagnostics(){
 
  function applyHealthUpdate(payload) {
   if (!payload?.ok || !payload.health || !active || section !== 'health' || !canAccess()) return false;
+  health.snapshotRevision += 1;
   health.summary = mergeHealthSnapshot(health.summary, payload.health);
+  for (const service of health.summary.services) {
+   const entry = health.details.get(service.service);
+   if (entry) { entry.error = ''; entry.detail = { ...service, details: list(payload.health.components).filter(row => row.service === service.service) }; }
+  }
+  for (const name of health.details.keys()) if (!health.summary.services.some(service => service.service === name)) health.details.delete(name);
   health.lastUpdated = now();
   health.error = '';
   health.accessDenied = false;
@@ -1900,6 +1918,15 @@ async function exportDiagnostics(){
    case 'refresh-health': await loadHealth(); return;
    case 'refresh-logs': await loadLogs(); return;
    case 'toggle-service': toggleService(service); return;
+   case 'filter-health': {
+    const next = element.dataset.state || '';
+    health.stateFilter = next === health.stateFilter ? '' : next;
+    if (health.stateFilter) for (const item of list(health.summary?.services)) {
+     if (item.service === 'desktop' || !list(item.components).some(row => matchesHealthState(row.state,health.stateFilter))) continue;
+     health.expanded.add(item.service); void loadService(item.service,{quiet:true});
+    }
+    onChange(); return;
+   }
    case 'open-logs': {
     const severities = (element.dataset.severities || '').split(',').map(text).filter(Boolean);
     openLogs({
@@ -1907,12 +1934,18 @@ async function exportDiagnostics(){
      services: service ? [service] : (element.dataset.services || '').split(',').map(text).filter(Boolean),
      severities,
      from: element.dataset.from || '', to: element.dataset.to || '',
-     correlationId: element.dataset.correlationId || ''
+     correlationId: element.dataset.correlationId || '', instanceId: element.dataset.instanceId || ''
     });
     onChange();
+    queueMicrotask(() => { if (typeof document !== 'undefined') { const host = document.querySelector('[data-diag-section="logs"]')?.closest('.reports-scroll-area'); if (host) host.scrollTop = 0; } });
     return;
    }
-   case 'open-health': openHealth(service); onChange(); return;
+   case 'open-health': openHealth(service); onChange();
+    queueMicrotask(() => {
+     const target = typeof document === 'undefined' ? null : document.getElementById(`diag-service-${service.replace(/[^a-z0-9-]/gi, '-')}`)?.closest('.diag-service');
+     const host = target?.closest('.reports-scroll-area');
+     if (host) host.scrollTop += target.getBoundingClientRect().top - host.getBoundingClientRect().top - 12;
+    }); return;
    case 'toggle-log': {
     const rowId = Number(element.dataset.row);
     if (logs.expanded.has(rowId)) logs.expanded.delete(rowId); else logs.expanded.add(rowId);
