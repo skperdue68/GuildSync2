@@ -4,6 +4,7 @@ export const canIngestGuildSyncRole = role => GUILDSYNC_ROLES.includes(role);
 export const canManageGuildSyncLinksRole = canEditGuildSyncRole;
 
 const adminEvents = new Set([
+  'guildsync:request-system-health','guildsync:request-system-health-history',
   'guildsync:request-users','guildsync:request-pending-users','guildsync:change-user',
   'guildsync:save-admin-configuration','guildsync:save-raffle-bonus-settings'
 ]);

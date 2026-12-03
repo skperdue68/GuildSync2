@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ export async function sendRaffleAnnouncement(client, channelId, guildId, snapsho
   }
   // Channel/history lookups can outlive the warning window.
   if (delivery.expiresAt !== undefined && Date.now() >= delivery.expiresAt * 1000) return;
-  const published = await channel.send({ content:renderedContent, components:buttons, allowedMentions: { parse: [] }, nonce: delivery.id, enforceNonce: true });
+  const published = await withHealth(delivery.healthComponent||'raffle-announcements',()=>channel.send({ content:renderedContent, components:buttons, allowedMentions: { parse: [] }, nonce: delivery.id, enforceNonce: true }));
   await cleanupPublicRaffleSummaries(channel, published, client.user.id, log);
 }
 
@@ -91,21 +92,22 @@ export function startRaffleAnnouncements(client, socket, log, env = process.env)
       send: (snapshot, delivery) => sendRaffleAnnouncement(client, delivery.channelId || channelId, env.DISCORD_GUILD_ID, snapshot, delivery, log)
     });
   } catch (error) {
-    log(`Raffle announcements disabled: ${error.message}`);
+    healthFailure('raffle-announcements',error);log(`Raffle announcements disabled: ${error.message}`);
     return;
   }
   let running=false,stopped=false,rerun=false;const drain=[];
-  const tick = async () => {
+  const tickOperation = async () => {
     if (stopped || !client.isReady() || !socket.connected) return;
     if (running) { rerun=true;return; }
     running=true;
     try {
       do {
         rerun=false;
-        try { await announcer.tick(); } catch (error) { log(`Raffle announcement failed: ${error.message}`); }
+        try { await announcer.tick(); } catch (error) { healthFailure('raffle-announcements',error);log(`Raffle announcement failed: ${error.message}`); }
       } while(rerun&&!stopped&&client.isReady()&&socket.connected);
     } finally {running=false;for(const resolve of drain.splice(0))resolve();}
   };
+  const tick=()=>withHealth('raffle-announcements',tickOperation,{check:true,workCount:()=>0});
   const timer = setInterval(tick, 5 * 60 * 1000);
   timer.unref();
   socket.on('connect', tick);

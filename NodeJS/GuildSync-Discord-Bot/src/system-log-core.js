@@ -124,6 +124,7 @@ function createFallback(settings,counters) {
 
 export function createSystemLogger({service,instanceId=randomUUID(),hostname=hostName(),version='',settings=systemLogSettings(),env=process.env,
  consoleObject=console,writeBatch=null,schedule=true,now=()=>new Date()}={}) {
+ const startedAt=now().toISOString();
  const original=Object.fromEntries(['log','info','warn','error','debug','trace'].map(k=>[k,typeof consoleObject[k]==='function'?consoleObject[k].bind(consoleObject):()=>{}]));
  const prefix=service==='discord-bot'?'DISCORD BOT':'GUILDSYNC-NODE';
  const queue=[];let queueBytes=0,inFlight=null,transportPending=false,closed=false,printing=false,transport=writeBatch,timer;
@@ -176,7 +177,7 @@ export function createSystemLogger({service,instanceId=randomUUID(),hostname=hos
    return event;
   }catch{counters.failed++;}
  };
- const api={log,flush,settings,setTransport(fn){transport=fn;},recordFailure(){counters.failed++;},stats:()=>({...counters,queued:queue.length,queuedBytes:queueBytes}),
+ const api={log,flush,settings,identity:()=>({service,instanceId,hostname,version,startedAt}),setTransport(fn){transport=fn;},recordFailure(){counters.failed++;},stats:()=>({...counters,queued:queue.length,queuedBytes:queueBytes}),
   emergency(error,metadata){
    const event=log('FATAL',error,metadata);
    if(!event || !settings.enabled || !settings.fileFallback)return;

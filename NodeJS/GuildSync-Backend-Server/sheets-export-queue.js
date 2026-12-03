@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {config as sheetsConfig, syncBankingEntriesToGoogleSheets, exportLog} from './google-sheets-banking-sync.js';
 
 export async function initializeSheetsExportQueue(db) {
@@ -35,7 +36,7 @@ export function startSheetsExportRecovery(db,{loadEntries,selectBootstrapEntries
   const settings=config();if(stopped||!settings.enabled||!settings.spreadsheetId)return {enabled:false};
   const entries=await loadEntries();const byId=new Map(entries.map(e=>[String(e.eventId),e]));
   if(seededFor!==settings.spreadsheetId){await store.enqueue(await selectBootstrapEntries(entries,now()),{spreadsheetId:settings.spreadsheetId,uploadedBy:'GuildSync automatic recovery'});seededFor=settings.spreadsheetId;}
-  const pending=await store.pending(settings.spreadsheetId,now());if(!pending.length)return {pending:0};
+  const pending=await store.pending(settings.spreadsheetId,now());reportHealth('sheets-export',{pendingWorkCount:pending.length});if(!pending.length)return {pending:0};
   const groups=new Map();for(const row of pending){const key=row.uploaded_by||'GuildSync automation';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
   for(const [uploadedBy,items] of groups){
    if(stopped)break;
@@ -45,13 +46,13 @@ export function startSheetsExportRecovery(db,{loadEntries,selectBootstrapEntries
    const batch=items.filter(row=>byId.has(String(row.event_id))).map(row=>byId.get(String(row.event_id)));if(!batch.length)continue;
    try{
     let completed=0;
-    await sync(batch,{uploadedBy,log,onCompleted:async ids=>{await store.completed(ids,settings.spreadsheetId);completed+=ids.length;}});
+    await sync(batch,{uploadedBy,log,onCompleted:async ids=>{await store.completed(ids,settings.spreadsheetId);completed+=ids.length;healthSuccess('sheets-export',{completed:ids.length});}});
     if(completed)await log(`Automatic spreadsheet recovery confirmed ${completed} transaction(s).`);
-   }catch(error){await store.failed(items,error,settings.spreadsheetId);await log('Automatic spreadsheet export will retry: '+error.message);}
+   }catch(error){healthFailure('sheets-export',error,{retry:true});await store.failed(items,error,settings.spreadsheetId);await log('Automatic spreadsheet export will retry: '+error.message);}
   }
   return {pending:pending.length};
  };
- const tick=()=>{if(running)return running;running=run().finally(()=>{running=null;});return running;};
+ const tick=()=>{if(running)return running;running=withHealth('sheets-export',run,{check:true,workCount:()=>0}).finally(()=>{running=null;});return running;};
  const safelyTick=()=>tick().catch(error=>log('Automatic spreadsheet recovery could not run: '+error.message).catch(console.error));
  let timer,initial;if(schedule){timer=setInterval(safelyTick,intervalMs);timer.unref?.();initial=setTimeout(safelyTick,0);initial.unref?.();}
  return {tick,stop(){stopped=true;clearInterval(timer);clearTimeout(initial);}};

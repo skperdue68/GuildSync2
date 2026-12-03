@@ -1,3 +1,5 @@
+import {createBackendSystemHealth} from './system-health-runtime.js';
+import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
 import {Log,captureSystemConsole,getSystemLogger} from './system-log.js';
 import {startSystemLogPersistence} from './system-log-runtime.js';
 import {registerSystemLogSocket} from './system-log-socket.js';
@@ -38,7 +40,7 @@ import express from 'express';
 import cors from 'cors';
 import http from 'node:http';
 import {createDesktopVersionPolicy} from './desktop-version-policy.js';
-import {ingestGuildChatMessages} from './guild-chat-ingest.js';
+import {ingestGuildChatMessages as ingestGuildChatMessagesOperation} from './guild-chat-ingest.js';
 import {createMafiaChatRouter, mapMafiaChatRow, MAFIA_CHAT_BULK_LIMIT, MAFIA_CHAT_UPDATED_EVENT} from './mafia-chat-api.js';
 import {releaseExpiredDepositMailCheckouts} from './deposit-mail-lease.js';
 import {startDepositMailSweep} from './deposit-mail-sweep.js';
@@ -61,9 +63,9 @@ import {
   upsertLoginUser,
 
   openAppDataDB,
-  upsertDiscordRoles,
-  upsertDiscordMembers,
-  upsertDiscordMember,
+  upsertDiscordRoles as upsertDiscordRolesOperation,
+  upsertDiscordMembers as upsertDiscordMembersOperation,
+  upsertDiscordMember as upsertDiscordMemberOperation,
   deleteDiscordMember,
   upsertDiscordRole,
   deleteDiscordRole,
@@ -89,8 +91,8 @@ import {
   getDepositMailPreviewExamples,
   markDepositMailWrittenToESO,
   markDepositMailSent,
-  insertBankingEntries,
-  insertTraderEntries,
+  insertBankingEntries as insertBankingEntriesOperation,
+  insertTraderEntries as insertTraderEntriesOperation,
   addManualBiweeklyTicketEntry,
   moveBankingEntry,
   getAssociateTicketReport,
@@ -110,8 +112,8 @@ import {
   manualUnlinkMember,
   unblockMemberAutoLink,
   runMemberAutoLinking,
-  processRosterData,
-  recordGuildSyncApplications,
+  processRosterData as processRosterDataOperation,
+  recordGuildSyncApplications as recordGuildSyncApplicationsOperation,
   getGuildSyncApplicationsByApplicantSearch,
   getPendingGuildSyncApplicationBroadcasts,
   markGuildSyncApplicationRecordBroadcasted,
@@ -123,11 +125,21 @@ import {
   parseGuildSyncApplicationsSavedVarsLua
 } from './guildsync-database-actions.js';
 
+const insertBankingEntries=(...args)=>withHealth('banking-sync',()=>insertBankingEntriesOperation(...args));
+const processRosterData=(...args)=>withHealth('roster-sync',()=>processRosterDataOperation(...args));
+const recordGuildSyncApplications=(...args)=>withHealth('guild-applications',()=>recordGuildSyncApplicationsOperation(...args));
+const upsertDiscordMembers=(...args)=>withHealth('discord-membership-sync',()=>upsertDiscordMembersOperation(...args));
+const upsertDiscordMember=(...args)=>withHealth('discord-membership-sync',()=>upsertDiscordMemberOperation(...args));
+const upsertDiscordRoles=(...args)=>withHealth('discord-membership-sync',()=>upsertDiscordRolesOperation(...args));
+const insertTraderEntries=(...args)=>withHealth('trader-sync',()=>insertTraderEntriesOperation(...args));
+const ingestGuildChatMessages=(...args)=>withHealth('chat-sync',()=>ingestGuildChatMessagesOperation(...args));
+
 captureSystemConsole();
 let systemLogPersistence;
+let systemHealthRuntime;
 let stopLogProducers=async()=>{};
 const logBudget={at:Date.now(),count:0};
-installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:async()=>{await flushProtectedLogFiles();await systemLogPersistence?.stop();}});
+installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:async()=>{await systemHealthRuntime?.stop();await flushProtectedLogFiles();await systemLogPersistence?.stop();}});
 
 let discordBotConnected = false;
 let discordBotSocketId = null;
@@ -166,6 +178,7 @@ let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
 let voiceIdentityService;
+systemHealthRuntime=createBackendSystemHealth({getPool:()=>applicationDB});
 
 try {
   loginDB = await openLoginDB();
@@ -174,6 +187,7 @@ await initializeVoiceIdentitySchema(loginDB);
 voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SECRET});
   applicationDB = await openAppDataDB();
   systemLogPersistence = startSystemLogPersistence();
+  if(systemLogPersistence.database)systemHealthRuntime.attachDatabase(systemLogPersistence.database);
   await initializeEsoGuildIdentity(applicationDB);
   await initializeDiscordReminders(applicationDB);
   await initializeMembershipDMs(applicationDB);
@@ -214,11 +228,15 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   Log(`MariaDB database ready: ${GUILDSYNC_DB_NAME}`);
 } catch (error) {
   Log.fatal('Failed to initialize MariaDB.',error);
+  await systemHealthRuntime?.stop();
   await getSystemLogger().close();
   process.exit(1);
 }
 
 const app = express();
+app.use(systemHealthRuntime.httpMiddleware('guildsync-api'));
+app.get('/health/live',(_req,res)=>res.json({alive:true}));
+app.get('/health/ready',(_req,res)=>{const status=systemHealthRuntime.readiness();res.status(status.ready?200:503).json(status);});
 const roleViews = createRoleViews(loginDB);
 const discordReminders=createDiscordReminders(applicationDB,{guildId:ESO_GUILD_CONFIGURATION.guildId,
   guildName:process.env.GUILDSYNC_ESO_GUILD_NAME||''});
@@ -253,6 +271,7 @@ const io = new Server(server, {
 // its pages, API and live notice never share a listener with GuildSync.
 const mafiaWebApp = express.static(MAFIA_DIST_DIR, {index: 'index.html'});
 const mafiaApp = express();
+mafiaApp.use(systemHealthRuntime.httpMiddleware('mafia-api'));
 mafiaApp.use(cors());
 mafiaApp.use('/api/mafia/chat', createMafiaChatRouter({getDb: () => openAppDataDB(), log: Log}));
 mafiaApp.use(mafiaWebApp);
@@ -797,6 +816,10 @@ function broadcastGuildSyncPresence() {
 }
 
 function registerGuildSyncConnection(socket) {
+  systemHealthRuntime.registerSocket(socket,async current=>{
+    const claims=await verifyGuildSyncSession(current.guildSyncToken);
+    return claims.role==='admin'&&!claims.user_switch?.active&&claims.sub===current.guildSyncUser?.discord_user_id;
+  });
   registerSystemLogSocket(socket,{store:systemLogPersistence.store,settings:getSystemLogger().settings,budget:logBudget});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
@@ -3343,6 +3366,7 @@ async function notifyTraderSaleSubscribers(entries = []) {
 
     const botSocket = discordBotSocketId ? io.sockets.sockets.get(discordBotSocketId) : null;
     if (!botSocket?.connected) {
+      reportHealth('trader-notifications',{state:'Warning',pendingWorkCount:notices.length,reason:'Delivery is waiting for the bot connection.'});
       Log(`Trader sales: ${notices.length} notification(s) kept for the next bot connection because the Discord bot is offline.`);
       return;
     }
@@ -3355,8 +3379,10 @@ async function notifyTraderSaleSubscribers(entries = []) {
           .catch((error) => Log.error(`Trader sale delivery mark failed: ${error.message}`, error));
       });
     }
+    reportHealth('trader-notifications',{state:'Operational',lastSuccessfulOperation:new Date().toISOString(),functionalEvidence:'dispatched-to-bot; DM delivery is reported by bot',pendingWorkCount:0});
     Log(`Trader sales: sent ${notices.length} Discord notification(s).`);
   } catch (error) {
+    healthFailure('trader-notifications',error);
     Log.error(`Trader sale notifications failed: ${error.message}`, error);
   }
 }
@@ -3373,10 +3399,12 @@ stopLogProducers=async()=>{
 };
 
 mafiaServer.listen(MAFIA_PORT, HOST, () => {
+  systemHealthRuntime.listener('mafia-api',true);
   Log(`Mafia guild chat site listening at http://${HOST}:${MAFIA_PORT}`);
 });
 
 server.listen(PORT, HOST, () => {
+  systemHealthRuntime.listener('guildsync-api',true);
   Log(`GuildSync auth server listening at http://${HOST}:${PORT}`);
   Log(`Discord redirect URI: ${DISCORD_REDIRECT_URI}`);
   Log(`Current GuildSync client version: ${CURRENT_GUILDSYNC_CLIENT_VERSION}`);

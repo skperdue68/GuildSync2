@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import crypto from 'node:crypto';
 import {SOURCE_AUCTION, SOURCE_FFTG, fundraisingSettings} from './guild-fundraising.js';
 
@@ -48,12 +49,12 @@ export function createSheetChangeSync({
   const flush = async source => {
     const state = pending.get(source);
     if (!state) return {source, sheets: [], skipped: true};
-    pending.delete(source);
+    pending.delete(source);reportHealth('sheet-change-sync',{pendingWorkCount:pending.size,nextRunAt:null});
     if (state.timer) clearTimer(state.timer);
     const sheets = [...state.sheets];
     try {
       await log(`Guild fundraising ${source}: reading ${sheets.length} changed worksheet${sheets.length === 1 ? '' : 's'}: ${sheets.join(', ')}.`);
-      await sync({source, tabNames: sheets});
+      await withHealth('sheet-change-sync',()=>sync({source, tabNames: sheets}));
       return {source, sheets};
     } catch (error) {
       await log(`Guild fundraising ${source}: change-triggered read failed: ${error.message}`);
@@ -69,7 +70,7 @@ export function createSheetChangeSync({
     // Same worksheet again or a different worksheet of the same workbook: both
     // restart the wait, and the second one is remembered for the same read.
     state.sheets.add(name);
-    pending.set(source, state);
+    pending.set(source, state);reportHealth('sheet-change-sync',{pendingWorkCount:pending.size,nextRunAt:new Date(now()+Math.max(0,Number(debounceMs())||0)).toISOString(),metrics:{phase:'debouncing'}});
     arm(source);
     return {source, dueAt: state.dueAt, sheets: [...state.sheets]};
   };

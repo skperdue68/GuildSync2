@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,Events} from 'discord.js';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -260,7 +261,7 @@ export function createMembershipDMWorker({client,guildId,request,log=console.log
     const extra={removed,added:roleName(addId),joinedAt:member.joinedAt};
     if(alreadySoldier)return settle('skipped','They were already a Soldier; leftover recruit roles were removed.',extra);
     try {
-      const message=await member.send({content:job.content,allowedMentions:{parse:[]}});
+      const message=await withHealth('membership-dms',()=>member.send({content:job.content,allowedMentions:{parse:[]}}));
       try{await finish({status:'sent',messageId:message.id});}
       catch(error){log(`Queued DM ${job.id} was delivered (${message.id}), but its confirmation needs review: ${error.message}`);}
       await notifyRequester(job,receipt({status:'sent',...extra,roleChanged:true}));
@@ -296,7 +297,7 @@ export function createMembershipDMWorker({client,guildId,request,log=console.log
       return {status:'failed',detail};
     }
     try {
-      const message=await member.send(payload);
+      const message=await withHealth('membership-dms',()=>member.send(payload));
       // A failed finish acknowledgement must never turn an already delivered DM
       // into a retryable failure. The backend will retain its uncertain claim.
       try{await finish({status:'sent',messageId:message.id});}
@@ -540,7 +541,7 @@ export function createMembershipDMWorker({client,guildId,request,log=console.log
     async tick(){
       if(busy||!client.isReady()||!guildId)return;
       busy=true;
-      try{await retryIntake();await forwardOne();await sendNext();}catch(error){log('Membership DM worker: '+error.message);}finally{busy=false;}
+      try{await withHealth('membership-dms',async()=>{await retryIntake();await forwardOne();await sendNext();},{check:true,workCount:()=>0});}catch(error){log('Membership DM worker: '+error.message);}finally{busy=false;}
     }
   };
 }

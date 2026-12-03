@@ -1,3 +1,4 @@
+import {withHealth,healthFailure} from './system-health-hooks.js';
 import {Events,AuditLogEvent,PermissionFlagsBits} from 'discord.js';
 const csv=value=>{const text=String(value || '').trim();if(!text)return [];const refs=text.split(',').map(s=>s.trim());if(refs.some(ref=>!ref || /[\x00-\x1f\x7f]/.test(ref) || ref.startsWith('@') || ref.includes('<@')))throw Error('Voice mute settings must contain comma-separated role names or IDs without @.');return refs;};
 export function readVoiceMuteConfig(env=process.env){return {enabled:String(env.GUILDSYNC_VOICE_MUTE_ENABLED).toLowerCase()==='true',allowedRoleIds:csv(env.GUILDSYNC_VOICE_MUTE_ALLOWED_ROLE_IDS),rankRoleIds:csv(env.GUILDSYNC_VOICE_MUTE_RANK_ROLE_IDS)};}
@@ -183,7 +184,7 @@ export function createVoiceMuteWorker({client,socket,guildId,config,log=console.
     recovering=next;await next.start();
     if(stopped||!socket.connected||identity!==socket.id||!next.isReady()){next.pause();return;}
     controller=next;connectionId=identity;
-   }catch(error){pause();log('Voice mute startup deferred: '+error.message);}
+   }catch(error){pause();healthFailure('voice-mute',error);log('Voice mute startup deferred: '+error.message);}
    finally{recovering=undefined;starting=undefined;}
   })();
   return starting;
@@ -194,15 +195,16 @@ export function createVoiceMuteWorker({client,socket,guildId,config,log=console.
   renewing=true;
   try{await rpc('claim');}catch(error){pause();log('Voice mute lease lost: '+error.message);}finally{renewing=false;}
  };
- const tick=async()=>{
+ const tickOperation=async()=>{
   if(stopped||!socket.connected||!client.isReady()||ticking)return;
   ticking=true;
   try {
    if(controller&&!controller.isReady())pause();
    if(!controller||connectionId!==socket.id)await start();else await controller.tick();
-  }catch(error){pause();log('Voice mute worker paused: '+error.message);}
+  }catch(error){pause();healthFailure('voice-mute',error);log('Voice mute worker paused: '+error.message);}
   finally{ticking=false;}
  };
+ const tick=()=>withHealth('voice-mute',tickOperation,{check:true,workCount:()=>0});
  const request=async(payload,ack)=>{
   const hotkeyEdge=['pressed','released'].includes(payload?.state);
   // Cached names keep diagnostics from delaying release or triggering extra API calls.

@@ -20,9 +20,10 @@ export function startSystemLogPersistence({logger=getSystemLogger(),createPool=m
   catch(error){broken=true;connection.destroy();throw error;}
   finally{if(!broken)connection.release();}
  };
- const store=createSystemLogStore({pool:{query:(sql,args)=>query('query',sql,args),execute:(sql,args)=>query('execute',sql,args)},settings});
+ const database={query:(sql,args)=>query('query',sql,args),execute:(sql,args)=>query('execute',sql,args)};
+ const store=createSystemLogStore({pool:database,settings});
  logger.setTransport(entries=>store.appendBatch('backend',entries));
  // Independent cleanup also runs when no new entries arrive.
  const timer=settings.enabled&&schedule?setInterval(()=>{void store.prune().catch(()=>logger.recordFailure());},60000):null;timer?.unref?.();
- return {store,async stop(){clearInterval(timer);await logger.close();await withLogTimeout(()=>pool.end(),settings.shutdownMs).catch(()=>{});}};
+ return {store,database,async stop(){clearInterval(timer);await logger.close();await withLogTimeout(()=>pool.end(),settings.shutdownMs).catch(()=>{});}};
 }

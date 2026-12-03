@@ -1,3 +1,5 @@
+import {createBotSystemHealth} from './system-health-runtime.js';
+import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
 import {captureSystemConsole,getSystemLogger} from './system-log.js';
 import {createBotLogTransport} from './system-log-transport.js';
 import {installSystemLogLifecycle} from './system-log-lifecycle.js';
@@ -56,7 +58,8 @@ dotenv.config({
 
 captureSystemConsole();
 let stopLogProducers=async()=>{};
-installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers()});
+let botHealth;
+installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:()=>botHealth?.stop()});
 
 const {
   DISCORD_TOKEN,
@@ -122,10 +125,12 @@ const client = new Client({
 client.on(Events.Error,error=>Log.error('Discord client error.',error));
 client.on(Events.Warn,message=>Log.warn(message));
 client.on(Events.Debug,message=>Log.debug(message));
+botHealth=createBotSystemHealth({client,socket:guildSyncSocket,logger:getSystemLogger()});
 client.commands = new Collection();
 let applicationRankEnvironment={...process.env};
 const liveConfiguration=createLiveConfiguration({start:async env=>{
   applicationRankEnvironment=env;
+  botHealth.configure(env);
   const stops=[];
   const config=readOnboardingConfig(env);
   const worker=createOnboardingWorker({client,socket:guildSyncSocket,guildId:DISCORD_GUILD_ID,config,log:Log});
@@ -154,7 +159,8 @@ async function refreshOperationalConfiguration(force=false){
     const reported=await new Promise((resolve,reject)=>guildSyncSocket.timeout(30000).emit('guildsync:register-configuration-defaults',{defaults:liveConfiguration.defaults(configuration.keys)},(error,response)=>error?reject(error):response?.ok?resolve(response.configuration):reject(Error(response?.message || 'Configuration defaults report failed.'))));
     if(!guildSyncSocket.connected || guildSyncSocket.id!==connectionId)return;
     await liveConfiguration.apply(reported,{force,resume:true});
-  }catch(error){Log.error('Operational configuration refresh failed: '+error.message);}
+    reportHealth('operational-config',{state:'Operational',lastSuccessfulOperation:new Date().toISOString(),functionalEvidence:'configuration-applied'});
+  }catch(error){healthFailure('operational-config',error);Log.error('Operational configuration refresh failed: '+error.message);}
 }
 guildSyncSocket.on('guildsync:configuration-updated',configuration=>void liveConfiguration.apply(configuration).catch(error=>Log.error('Operational configuration update failed: '+error.message)));
 guildSyncSocket.on('connect',()=>void refreshOperationalConfiguration());
@@ -306,7 +312,7 @@ guildSyncSocket.on('guildsync:request-discord-sync', async (payload = {}, callba
     );
 
     const guild = await getStartupGuild(client);
-    const result = await syncDiscordRolesAndMembers(guild, guildSyncSocket);
+    const result = await withHealth('discord-membership-sync',()=>syncDiscordRolesAndMembers(guild,guildSyncSocket));
 
     respond({
       ok: true,
@@ -352,7 +358,7 @@ guildSyncSocket.on('guildsync:eso-guild-application-message', async (payload = {
       return;
     }
 
-    await sendEsoGuildApplicationMessage(message,payload);
+    await withHealth('guild-applications',()=>sendEsoGuildApplicationMessage(message,payload));
 
     respond({
       ok: true,
@@ -811,7 +817,7 @@ async function runStartupSyncIfReady(reason) {
 
     const guild = await getStartupGuild(client);
 
-    const result = await syncDiscordRolesAndMembers(guild, guildSyncSocket);
+    const result = await withHealth('discord-membership-sync',()=>syncDiscordRolesAndMembers(guild,guildSyncSocket));
 
     startupSyncDone = true;
 

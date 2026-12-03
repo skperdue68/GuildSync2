@@ -1,3 +1,4 @@
+import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-health-hooks.js';
 import {config as sheetsConfig, exportLog} from './google-sheets-banking-sync.js';
 import {syncBankingMoveToGoogleSheets} from './google-sheets-banking-move.js';
 
@@ -51,24 +52,24 @@ export function startSheetsMoveRecovery(db,{
   const settings=typeof config==='function'?config():config;
   if(!settings?.enabled||!settings.spreadsheetId)return;
   const spreadsheetId=String(settings.spreadsheetId);
-  const rows=await store.pending(spreadsheetId,now());
+  const rows=await store.pending(spreadsheetId,now());reportHealth('sheets-moves',{pendingWorkCount:rows.length});
   for(const row of rows){
    if(stopped)return;
    // Persist a retry deadline before network I/O, including process interruption.
    await store.attempted(row,spreadsheetId,now());
    const job={spreadsheetId,originalEventId:String(row.original_event_id),movedEventId:String(row.moved_event_id),uploadedBy:String(row.uploaded_by||'')};
    try{
-    const result=await sync(job,{loadEntries,log});
+    const result=await withHealth('sheets-moves',()=>sync(job,{loadEntries,log}),{workCount:r=>r?.deferred===false?1:0});
     if(result?.enabled!==false&&result?.deferred===false)await store.completed(row,spreadsheetId);
    }catch(error){
-    await store.failed(row,error,spreadsheetId);
+    healthFailure('sheets-moves',error,{retry:true});await store.failed(row,error,spreadsheetId);
     await log('Google Sheets move reconciliation failed: '+String(error?.message||error));
    }
   }
  }
  function tick(){
   if(inFlight)return inFlight;
-  inFlight=run().finally(()=>{inFlight=undefined;});
+  inFlight=withHealth('sheets-moves',run,{check:true,workCount:()=>0}).finally(()=>{inFlight=undefined;});
   return inFlight;
  }
  const scheduledTick=()=>{void tick().catch(error=>Promise.resolve().then(()=>log('Google Sheets move recovery could not run: '+String(error?.message||error))).catch(console.error));};

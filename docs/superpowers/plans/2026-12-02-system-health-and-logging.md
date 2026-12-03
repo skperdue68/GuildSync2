@@ -122,4 +122,8 @@ Decisions relative to the initial proposal: use guarded console capture to inclu
 
 ## Current handoff
 
-Audit and proposed plan only. No tasks above have been started. Branch exists locally; no feature code, database operations or telemetry collection has been added. Approval of the proposed approach is required by the user's request before implementation begins.
+Logging infrastructure is pushed in PR #183. The authorized health stage adds the registry, persistence, authenticated reporting, readiness, connections and actual worker instrumentation. See docs/system-health.md. Administration panels and native/browser error telemetry remain later stages.
+
+Ruling: fresh administrator validation remains mandatory during database outages. Detailed reads fail closed when authorization cannot be verified; public readiness contains no private data.
+
+Independent reviewer failed to run because its service reported a usage limit. This is not a completed independent review.
