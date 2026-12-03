@@ -18,6 +18,7 @@ export const HEALTH_HISTORY_SCHEMA=`CREATE TABLE IF NOT EXISTS guildsync_health_
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`;
 export async function initializeSystemHealthSchema(pool){await pool.query(HEALTH_SNAPSHOT_SCHEMA);await pool.query(HEALTH_HISTORY_SCHEMA);}
 const sqlDate=value=>new Date(value).toISOString().slice(0,23).replace('T',' ');
+const first=result=>{const value=Array.isArray(result)?result[0]:result;return Array.isArray(value)?value[0]:value;};
 export function createSystemHealthStore({pool,settings}){
  let initialized=null,active=0;
  const ensure=()=>initialized ||= initializeSystemHealthSchema(pool).catch(error=>{initialized=null;throw error;});
@@ -52,7 +53,10 @@ export function createSystemHealthStore({pool,settings}){
   prune:()=>guarded(async()=>{
    await ensure();await pool.execute('DELETE FROM guildsync_health_history WHERE received_at < UTC_TIMESTAMP(3) - INTERVAL ? DAY',[settings.retentionDays]);
    await pool.execute('DELETE FROM guildsync_service_health WHERE observed_at < UTC_TIMESTAMP(3) - INTERVAL ? DAY',[settings.retentionDays]);
-   await pool.execute('DELETE FROM guildsync_health_history WHERE row_id <= (SELECT row_id FROM (SELECT row_id FROM guildsync_health_history ORDER BY row_id DESC LIMIT ?, 1) AS health_overflow)',[settings.maxHistoryRows]);
+   // Read the cutoff first so the overflow delete is a primary-key range scan.
+   const cutoffRow=first(await pool.execute('SELECT row_id FROM guildsync_health_history ORDER BY row_id DESC LIMIT ?, 1',[settings.maxHistoryRows]));
+   const cutoff=Number(cutoffRow?.row_id)||0;
+   if(cutoff)await pool.execute('DELETE FROM guildsync_health_history WHERE row_id <= ?',[cutoff]);
   }),
   history:async({service,component,instanceId,fromState,toState,since,cursor=0,limit=100}={})=>guarded(async()=>{
    await ensure();const where=[],args=[];
