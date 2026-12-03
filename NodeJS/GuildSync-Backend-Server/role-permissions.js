@@ -5,6 +5,14 @@ export const canManageGuildSyncLinksRole = canEditGuildSyncRole;
 
 const adminEvents = new Set([
   'guildsync:request-system-health','guildsync:request-system-health-history',
+  // System diagnostics are additionally restricted to configured system administrators
+  // by each handler; keeping them out of the read allowlist denies ordinary viewers here.
+  'guildsync:request-system-health-summary','guildsync:request-system-health-service',
+  'guildsync:request-system-health-instances','guildsync:request-system-health-transitions',
+  'guildsync:request-system-health-events','guildsync:subscribe-system-health','guildsync:unsubscribe-system-health',
+  'guildsync:request-system-logs','guildsync:request-system-log','guildsync:request-system-log-statistics',
+  'guildsync:request-system-log-series','guildsync:request-system-log-filters','guildsync:request-system-log-export',
+  'guildsync:subscribe-system-logs','guildsync:unsubscribe-system-logs',
   'guildsync:request-users','guildsync:request-pending-users','guildsync:change-user',
   'guildsync:save-admin-configuration','guildsync:save-raffle-bonus-settings',
   'guildsync:request-sheets-export-queue','guildsync:sheets-export-queue-action'

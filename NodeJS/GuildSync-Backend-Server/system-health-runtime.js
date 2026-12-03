@@ -7,8 +7,9 @@ import {createDatabaseHealthCheck} from './system-health-db.js';
 import {registerSystemHealthSocket} from './system-health-socket.js';
 import {getSystemLogger} from './system-log.js';
 
-export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=process.env,schedule=true,now=Date.now}={}){
- const producer=createHealthProducer({logger,root:fileURLToPath(new URL('.',import.meta.url)),env,now,schedule}),{registry,queue,settings}=producer;
+export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=process.env,schedule=true,now=Date.now,onUpdate=()=>{}}={}){
+ const publish=()=>{try{onUpdate(registry.snapshot());}catch{/* Live delivery is never a business dependency. */}};
+ const producer=createHealthProducer({logger,root:fileURLToPath(new URL('.',import.meta.url)),env,now,schedule,onTransition:publish}),{registry,queue,settings}=producer;
  configureHealthReporter(registry);
  const bindings=new Map(),lastSaved=new Map(),listeners=new Map();let store,flushing=false,stopped=false,dbTimer;
  const check=createDatabaseHealthCheck({getPool,registry,now,timeoutMs:settings.dbTimeoutMs});
@@ -52,6 +53,7 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
    functionalEvidence:db?.state==='Operational'&&ready?'listeners-and-database':'process-alive',metrics:{cpuPercent,rssBytes:process.memoryUsage().rss,heapUsedBytes:process.memoryUsage().heapUsed,uptimeSeconds:process.uptime()}});
   const stats=logger.stats();registry.report('logging',{state:stats.failed>lastLogFailures?'Warning':'Operational',pendingWorkCount:stats.queued,metrics:stats});lastLogFailures=stats.failed;
   void persist();
+  publish();
  };
  const timer=schedule?setInterval(tick,settings.heartbeatMs):null;timer?.unref?.();
  const cleanup=schedule?setInterval(()=>{void store?.prune().catch(()=>logger.recordFailure());},60000):null;cleanup?.unref?.();
@@ -65,8 +67,9 @@ export function createBackendSystemHealth({logger=getSystemLogger(),getPool,env=
    registry.report(component,{responseLatencyMs:now()-start,...(res.statusCode>=500?{state:'Warning',lastFailedOperation:new Date(now()).toISOString(),reason:'Recent API response failed.'}:{state:'Operational',lastSuccessfulOperation:new Date(now()).toISOString(),reason:'API response completed.'}),metrics:{lastStatus:res.statusCode}});
   });next();};},
   readiness(){const rows=registry.snapshot().components;return {ready:Boolean(listeners.get('guildsync-api'))&&rows.some(r=>r.service==='backend'&&r.component==='database'&&r.state==='Operational')&&!stopped};},
+  history:{history:async(...args)=>{if(!store)throw Error('Health history is unavailable.');return store.history(...args);}},
   registerSocket(socket,authorizeAdmin){
-   registerSystemHealthSocket(socket,{registry,authorizeAdmin,bindings,history:{appendEvents:(...args)=>{if(!store)throw Error('Health persistence is not ready.');return store.appendEvents(...args);},history:(...args)=>store.history(...args)}});
+   registerSystemHealthSocket(socket,{registry,authorizeAdmin,bindings,history:{appendEvents:(...args)=>{if(!store)throw Error('Health persistence is not ready.');return store.appendEvents(...args);},history:async(...args)=>{if(!store)throw Error('Health history is unavailable.');return store.history(...args);}}});
    if(socket.guildSyncAuthType!=='GuildSync user'||socket.guildSyncClientType!=='desktop')return;
    const source={service:'desktop',instanceId:randomUUID(),hostname:null,version:socket.guildSyncClientVersion,startedAt:new Date(now()).toISOString()};
    const beat=()=>registry.reportFor(source,'desktop',{state:'Operational',alive:true,connected:true,functionalEvidence:'authenticated-connection-only',metrics:{clientType:'desktop'}});

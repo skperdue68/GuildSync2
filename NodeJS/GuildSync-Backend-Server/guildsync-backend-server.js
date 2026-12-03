@@ -3,6 +3,13 @@ import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
 import {Log,captureSystemConsole,getSystemLogger} from './system-log.js';
 import {startSystemLogPersistence} from './system-log-runtime.js';
 import {registerSystemLogSocket} from './system-log-socket.js';
+import {createSystemLogQuery} from './system-log-query.js';
+import {createSystemLogLive} from './system-log-live.js';
+import {registerSystemLogRoutes,registerSystemLogAdminSocket} from './system-log-api.js';
+import {createSystemAdminAccess} from './system-admin-access.js';
+import {createSystemHealthQuery} from './system-health-query.js';
+import {createSystemHealthLive} from './system-health-live.js';
+import {registerSystemHealthRoutes,registerSystemHealthAdminSocket} from './system-health-api.js';
 import {installSystemLogLifecycle} from './system-log-lifecycle.js';
 import {flushProtectedLogFiles} from './system-log-file.js';
 import {startSheetsMoveRecovery,reconcileSheetsMovesBeforeArchive} from './sheets-move-queue.js';
@@ -140,6 +147,10 @@ let systemLogPersistence;
 let systemHealthRuntime;
 let stopLogProducers=async()=>{};
 const logBudget={at:Date.now(),count:0};
+// Live diagnostics streams are authorized per socket event and re-verified while open.
+const systemLogLive=createSystemLogLive();
+const systemHealthLive=createSystemHealthLive();
+const systemLogQuery=createSystemLogQuery({getPool:()=>systemLogPersistence?.database,maxExportRows:process.env.SYSTEM_LOG_EXPORT_MAX_ROWS});
 installSystemLogLifecycle({logger:getSystemLogger(),beforeFlush:()=>stopLogProducers(),afterFlush:async()=>{await systemHealthRuntime?.stop();await flushProtectedLogFiles();await systemLogPersistence?.stop();}});
 
 let discordBotConnected = false;
@@ -179,7 +190,8 @@ let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
 let voiceIdentityService;
-systemHealthRuntime=createBackendSystemHealth({getPool:()=>applicationDB});
+systemHealthRuntime=createBackendSystemHealth({getPool:()=>applicationDB,onUpdate:snapshot=>systemHealthLive.publish(snapshot)});
+const systemHealthQuery=createSystemHealthQuery({snapshot:()=>systemHealthRuntime.registry.snapshot(),history:systemHealthRuntime.history,logQuery:systemLogQuery});
 
 try {
   loginDB = await openLoginDB();
@@ -188,6 +200,7 @@ await initializeVoiceIdentitySchema(loginDB);
 voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SECRET});
   applicationDB = await openAppDataDB();
   systemLogPersistence = startSystemLogPersistence();
+  void systemLogPersistence.store.subscribe(events=>systemLogLive.publish(events));
   if(systemLogPersistence.database)systemHealthRuntime.attachDatabase(systemLogPersistence.database);
   await initializeEsoGuildIdentity(applicationDB);
   await initializeDiscordReminders(applicationDB);
@@ -247,6 +260,7 @@ app.use(systemHealthRuntime.httpMiddleware('guildsync-api'));
 app.get('/health/live',(_req,res)=>res.json({alive:true}));
 app.get('/health/ready',(_req,res)=>{const status=systemHealthRuntime.readiness();res.status(status.ready?200:503).json(status);});
 const roleViews = createRoleViews(loginDB);
+const systemAdminAccess=createSystemAdminAccess({loginDB,roleViews,env:process.env});
 const discordReminders=createDiscordReminders(applicationDB,{guildId:ESO_GUILD_CONFIGURATION.guildId,
   guildName:process.env.GUILDSYNC_ESO_GUILD_NAME||''});
 
@@ -629,6 +643,9 @@ app.post('/api/guildsync/upload-savedvars/:kind', requireGuildSyncWebUser, async
   }
 });
 
+registerSystemLogRoutes(app,{query:systemLogQuery,requireAdmin:requireSystemAdminUser,exportRowLimit:process.env.SYSTEM_LOG_EXPORT_MAX_ROWS});
+registerSystemHealthRoutes(app,{health:systemHealthQuery,requireAdmin:requireSystemAdminUser});
+
 app.use('/downloads', express.static(GUILDSYNC_DOWNLOADS_DIR, {
   fallthrough: false,
   index: false
@@ -742,6 +759,7 @@ const userAdministration = createUserAdministration(loginDB, {log:Log,onChange:a
   }
   for(const client of io.sockets.sockets.values()) {
     if(changedSwitchSessions.has(client.guildSyncRoleViewId)||client.guildSyncAuthType==='voice-mute'||client.guildSyncUser?.discord_user_id!==change.discord_user_id)continue;
+    if(change.removed||change.user?.role!=='admin'){systemLogLive.revoke(client);systemHealthLive.revoke(client);}
     if(change.removed){client.emit('guildsync:account-removed');client.disconnect(true);}
     else {client.guildSyncUser.role=change.user.role;client.guildSyncUser.display_name=preferredUserName(change.user);await sendCurrentAccountProfile(client);}
   }
@@ -826,11 +844,11 @@ function broadcastGuildSyncPresence() {
 }
 
 function registerGuildSyncConnection(socket) {
-  systemHealthRuntime.registerSocket(socket,async current=>{
-    const claims=await verifyGuildSyncSession(current.guildSyncToken);
-    return claims.role==='admin'&&!claims.user_switch?.active&&claims.sub===current.guildSyncUser?.discord_user_id;
-  });
+  const authorizeSystemAdmin=()=>authorizeSystemAdminSocket(socket);
+  systemHealthRuntime.registerSocket(socket,authorizeSystemAdmin);
   registerSystemLogSocket(socket,{store:systemLogPersistence.store,settings:getSystemLogger().settings,budget:logBudget});
+  registerSystemLogAdminSocket(socket,{query:systemLogQuery,authorize:authorizeSystemAdmin,live:systemLogLive});
+  registerSystemHealthAdminSocket(socket,{health:systemHealthQuery,authorize:authorizeSystemAdmin,live:systemHealthLive});
   if(registerVoiceOnlyConnection(socket,registerVoiceForSocket))return;
   registerDiscordGuildOrigin(socket, Log);
   registerUserSwitchGuard(socket,{
@@ -3751,6 +3769,33 @@ function getBearerToken(req) {
     return '';
   }
   return authorization.slice(7).trim();
+}
+
+const SYSTEM_ADMIN_REQUIRED = 'System administrator access is required to view system diagnostics.';
+
+async function authorizeSystemAdminSocket(socket) {
+  const deny = message => Object.assign(Error(message || SYSTEM_ADMIN_REQUIRED), { status: 403 });
+  if (!socket.guildSyncAuthenticated || socket.guildSyncAuthType !== 'GuildSync user' || !socket.guildSyncUser?.discord_user_id) throw deny();
+  if (socket.guildSyncUser.user_switch?.active) throw deny('System diagnostics are unavailable while another account is in use.');
+  let claims;
+  try { claims = await verifyGuildSyncSession(socket.guildSyncToken); }
+  catch { throw deny('System administrator access could not be verified.'); }
+  return systemAdminAccess.authorize({ userId: socket.guildSyncUser.discord_user_id, claims, roleViewId: socket.guildSyncRoleViewId, switched: Boolean(claims.user_switch?.active) });
+}
+
+async function requireSystemAdminUser(req, res, next) {
+  const token = getBearerToken(req);
+  if (!token) return res.status(401).json({ ok: false, message: 'You must be logged in to view system diagnostics.' });
+  let claims;
+  try { claims = await verifyGuildSyncSession(token); }
+  catch { return res.status(401).json({ ok: false, message: 'Invalid or expired GuildSync session.' }); }
+  try {
+    await systemAdminAccess.authorize({ userId: claims.sub, claims, roleViewId: roleViewSessionKey(claims), switched: Boolean(claims.user_switch?.active) });
+  } catch (error) {
+    return res.status(403).json({ ok: false, message: error.message || SYSTEM_ADMIN_REQUIRED });
+  }
+  req.guildSyncUser = claims;
+  return next();
 }
 
 async function requireGuildSyncWebUser(req, res, next) {
