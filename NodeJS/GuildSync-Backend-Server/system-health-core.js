@@ -32,10 +32,11 @@ export function createHealthRegistry({identity,now=Date.now,onTransition=()=>{},
  const records=new Map(),sourceSequences=new Map();let dropped=0;
  const evict=()=>{
   for(const [id,row]of records)if(row.remote){const age=now()-Date.parse(row.lastHeartbeat);
-   // Every desktop launch registers a new instance, so a disconnected client can never
-   // report again; keep it only long enough to show the disconnect. Other services keep
-   // their offline rows so a stopped bot still appears as an outage.
-   if(age>86400000||(row.service==='desktop'&&row.disconnected&&age>settings.desktopRetentionMs))records.delete(id);}
+   // Every desktop launch or reconnect registers a new instance, so a stale client row
+   // can never report again. Drop it on age alone so a client that vanished without a
+   // disconnect event cannot linger either. Other services keep their offline rows so a
+   // stopped bot still appears as an outage.
+   if(age>86400000||(row.service==='desktop'&&age>settings.desktopRetentionMs))records.delete(id);}
   for(const id of sourceSequences.keys()){const [service,instance]=JSON.parse(id);if(![...records.values()].some(row=>row.service===service&&row.instanceId===instance))sourceSequences.delete(id);}
  };
  const iso=()=>new Date(now()).toISOString();

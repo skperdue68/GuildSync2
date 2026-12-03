@@ -4,7 +4,12 @@ import { SYSTEM_LOG_PERIODS } from './system-log-query.js';
 
 const bad = message => { const error = new Error(message); error.status = 400; return error; };
 const text = (value, max) => String(value ?? '').slice(0, max).trim();
-const OVERALL_PRIORITY = ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Unknown', 'Operational', 'Disabled'];
+// Unknown means "no evidence yet", so a working system outranks it; only a set with
+// nothing better known reports Unknown.
+const OVERALL_PRIORITY = ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Operational', 'Unknown', 'Disabled'];
+// Client connections say who is using GuildSync, not whether the GuildSync services
+// are healthy, and a closed client must never turn the whole system Offline.
+const CLIENT_SERVICES = new Set(['desktop']);
 
 export function overallHealth(states = []) {
  return OVERALL_PRIORITY.find(state => states.includes(state)) || 'Operational';
@@ -71,7 +76,7 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
    catch { logs = { unavailable: true, total: null, bySeverity: [], byService: [] }; }
    return {
     generatedAt: current.generatedAt || new Date(now()).toISOString(),
-    overall: overallHealth(rows.map(row => row.state)),
+    overall: overallHealth(rows.filter(row => !CLIENT_SERVICES.has(row.service)).map(row => row.state)),
     components: rows.length,
     states: counts,
     services,

@@ -33,7 +33,7 @@ test('fresh, stale, unreachable, disconnected and recovered remote instances rem
  report('bot-two',3);assert.equal(registry.snapshot().components.find(r=>r.instanceId==='bot-two').state,'Operational');
 });
 
-test('a disconnected desktop instance is removed after its retention window',()=>{
+test('desktop instances are removed after their retention window, even without a disconnect',()=>{
  let time=1000;const settings={...systemHealthSettings({}),desktopRetentionMs:120000};
  const registry=createHealthRegistry({identity,now:()=>time,settings});
  const source={service:'desktop',instanceId:'client-one',hostname:null,version:'2.2.7',startedAt:'2026-12-03T00:00:00.000Z'};
@@ -44,6 +44,10 @@ test('a disconnected desktop instance is removed after its retention window',()=
  assert.equal(registry.snapshot().components[0].state,'Offline');
  time+=119000;assert.equal(registry.snapshot().components.length,1,'the disconnect stays visible inside the window');
  time+=2000;assert.deepEqual(registry.snapshot().components,[]);
+ // A client that vanished without a disconnect event is dropped on age alone.
+ const second={...source,instanceId:'client-two'};
+ registry.reportFor(second,'desktop',{state:'Operational',connected:true});
+ time+=121000;assert.deepEqual(registry.snapshot().components,[]);
 });
 
 test('stuck work is degraded even while a process keeps heartbeating; disabled work is not overdue',()=>{

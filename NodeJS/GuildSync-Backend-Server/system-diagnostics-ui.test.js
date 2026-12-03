@@ -295,6 +295,13 @@ test('health state grouping and live merges follow the backend aggregation', () 
  const merged = mergeHealthSnapshot({ logs: { total: 5 }, states: { Operational: 1 } }, { generatedAt: stamp(-1000), components: [{ service: 'backend', component: 'backend', instanceId: 'b1', state: 'Offline' }] });
  assert.equal(merged.overall, 'Offline');
  assert.deepEqual(merged.logs, { total: 5 });
+ const withClients = mergeHealthSnapshot(null, { generatedAt: stamp(-1000), components: [
+  { service: 'backend', component: 'backend', instanceId: 'b1', state: 'Operational' },
+  { service: 'backend', component: 'roster-sync', instanceId: 'b1', state: 'Unknown' },
+  { service: 'desktop', component: 'desktop', instanceId: 'd1', state: 'Offline' }
+ ] });
+ assert.equal(withClients.overall, 'Operational', 'a closed desktop client and an unrun component do not degrade the banner');
+ assert.deepEqual(withClients.states, { Operational: 1, Unknown: 1, Offline: 1 }, 'counts still include them');
 });
 
 test('a logs load uses the selected filters and exposes totals, rows and paging', async () => {

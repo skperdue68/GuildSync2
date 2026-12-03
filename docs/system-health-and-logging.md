@@ -234,7 +234,7 @@ The backend and bot `.env.example` files document the shared settings. The bot d
 | `SYSTEM_HEALTH_HEARTBEAT_INTERVAL_SECONDS` | `15` | 5–300 seconds. |
 | `SYSTEM_HEALTH_STALE_SECONDS` | `45` | 10–3,600; forced to at least twice the heartbeat. |
 | `SYSTEM_HEALTH_UNREACHABLE_SECONDS` | `90` | 15–7,200; forced above stale plus one heartbeat. |
-| `SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS` | `300` | 30–86,400; a disconnected desktop instance is removed after this. |
+| `SYSTEM_HEALTH_DESKTOP_RETENTION_SECONDS` | `300` | 30–86,400; a desktop instance row is removed this long after its last heartbeat. |
 | `SYSTEM_HEALTH_DB_CHECK_INTERVAL_SECONDS` | `30` | 10–3,600 seconds. |
 | `SYSTEM_HEALTH_DB_TIMEOUT_MS` | `3000` | 100–10,000 ms. |
 | `SYSTEM_HEALTH_HISTORY_RETENTION_DAYS` | `30` | 1–365 days. |

@@ -23,7 +23,25 @@ test('overall health prefers the most severe state', () => {
  assert.equal(overallHealth(['Operational', 'Warning']), 'Warning');
  assert.equal(overallHealth(['Degraded', 'Unreachable']), 'Unreachable');
  assert.equal(overallHealth(['Offline', 'Unreachable']), 'Offline');
+ assert.equal(overallHealth(['Operational', 'Unknown']), 'Operational', 'no evidence yet does not outrank a working system');
+ assert.equal(overallHealth(['Operational', 'Unknown', 'Disabled']), 'Operational');
+ assert.equal(overallHealth(['Starting', 'Unknown']), 'Starting');
+ assert.equal(overallHealth(['Unknown']), 'Unknown');
+ assert.equal(overallHealth(['Unknown', 'Disabled']), 'Unknown');
  assert.equal(overallHealth([]), 'Operational');
+});
+
+test('desktop client rows do not decide overall service health', async () => {
+ const rows = [
+  { service: 'backend', component: 'backend', instanceId: 'backend-1', state: 'Operational', connected: true },
+  { service: 'discord-bot', component: 'bot', instanceId: 'bot-1', state: 'Operational', connected: true },
+  { service: 'desktop', component: 'desktop', instanceId: 'client-1', state: 'Offline', connected: false }
+ ];
+ const health = createSystemHealthQuery({ snapshot: () => ({ generatedAt: '2026-12-03T12:00:00.000Z', components: rows }) });
+ const summary = await health.summary({});
+ assert.equal(summary.overall, 'Operational');
+ assert.equal(summary.services.find(service => service.service === 'desktop').state, 'Offline', 'the client row is still listed');
+ assert.deepEqual(summary.states, { Operational: 2, Offline: 1 });
 });
 
 test('summary groups services, states, instances, versions and log counts', async () => {

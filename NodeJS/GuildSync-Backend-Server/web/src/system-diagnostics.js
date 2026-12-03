@@ -135,7 +135,8 @@ export function healthSummaryLine(summary) {
 }
 
 export function overallFromStates(states = {}) {
- for (const state of ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Unknown', 'Operational', 'Disabled']) {
+ // Unknown means "no evidence yet", so a working component outranks it.
+ for (const state of ['Offline', 'Unreachable', 'Stopping', 'Degraded', 'Warning', 'Starting', 'Operational', 'Unknown', 'Disabled']) {
   if (Number(states[state]) > 0) return state;
  }
  return 'Operational';
@@ -362,10 +363,14 @@ export function mergeHealthSnapshot(previous, snapshot) {
  const components = list(snapshot?.components);
  const states = {};
  for (const row of components) states[row.state] = (states[row.state] || 0) + 1;
+ // Client connections are not service health, so a closed desktop client cannot
+ // turn the whole system Offline between the backend's own reports.
+ const serviceStates = {};
+ for (const row of components) if (row.service !== 'desktop') serviceStates[row.state] = (serviceStates[row.state] || 0) + 1;
  return {
   ...(previous || {}),
   generatedAt: snapshot?.generatedAt || previous?.generatedAt || new Date().toISOString(),
-  overall: overallFromStates(states),
+  overall: overallFromStates(serviceStates),
   components: components.length,
   states,
   services: groupServiceHealth(components),
