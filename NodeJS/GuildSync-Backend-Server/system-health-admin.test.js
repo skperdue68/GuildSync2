@@ -35,12 +35,14 @@ test('desktop client rows do not decide overall service health', async () => {
  const rows = [
   { service: 'backend', component: 'backend', instanceId: 'backend-1', state: 'Operational', connected: true },
   { service: 'discord-bot', component: 'bot', instanceId: 'bot-1', state: 'Operational', connected: true },
-  { service: 'desktop', component: 'desktop', instanceId: 'client-1', state: 'Offline', connected: false }
+  { service: 'desktop', component: 'desktop', instanceId: 'client-1', state: 'Offline', connected: false, metrics: { clientType: 'web' } }
  ];
  const health = createSystemHealthQuery({ snapshot: () => ({ generatedAt: '2026-12-03T12:00:00.000Z', components: rows }) });
  const summary = await health.summary({});
  assert.equal(summary.overall, 'Operational');
- assert.equal(summary.services.find(service => service.service === 'desktop').state, 'Offline', 'the client row is still listed');
+ const clientService = summary.services.find(service => service.service === 'desktop');
+ assert.equal(clientService.state, 'Offline', 'the client row is still listed');
+ assert.equal(clientService.components[0].clientType, 'web', 'the connection keeps its client type');
  assert.equal(summary.components, 2, 'client connections are not service components');
  assert.deepEqual(summary.states, { Operational: 2 }, 'a departed client is not an offline component');
 });

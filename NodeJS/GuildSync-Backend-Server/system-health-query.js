@@ -36,7 +36,7 @@ export function createSystemHealthQuery({ snapshot = () => ({ components: [] }),
    versions,
    components: rows.map(row => ({
     component: row.component, state: row.state, instanceId: row.instanceId, version: row.version || '',
-    connected: row.connected, alive: row.alive ?? null, uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
+    connected: row.connected, alive: row.alive ?? null, clientType: row.metrics?.clientType || '', uptimeSeconds: row.uptimeSeconds ?? null, lastHeartbeat: row.lastHeartbeat || null,
     lastSuccessfulOperation: row.lastSuccessfulOperation || null, lastFailedOperation: row.lastFailedOperation || null,
     responseLatencyMs: Number.isFinite(row.responseLatencyMs) ? row.responseLatencyMs : null,
     pendingWorkCount: Number.isFinite(row.pendingWorkCount) ? row.pendingWorkCount : null,

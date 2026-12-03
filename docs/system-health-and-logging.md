@@ -39,7 +39,7 @@ System Health answers whether the backend, Discord bot, database and background 
 - The dashboard shows component counts, per-service details, connected instances, latency, pending/failed work, log activity, recent warnings/errors and transitions.
 - Health collection is best-effort telemetry. A logging or health failure never fails the business operation being observed.
 
-Implemented sources include the backend process and listeners, the MariaDB dependency, backend background workers, the Discord bot and gateway, the bot's authenticated backend socket, bot workers, and authenticated desktop connections. Desktop rows prove connection liveness through existing Engine.IO heartbeats; they do not prove native worker health.
+Implemented sources include the backend process and listeners, the MariaDB dependency, backend background workers, the Discord bot and gateway, the bot's authenticated backend socket, bot workers, and authenticated web and desktop client connections. Client rows prove connection liveness through existing Engine.IO heartbeats; they do not prove native worker health.
 
 The summary is held in memory and persisted when the database is available. A completely offline backend cannot serve its own dashboard. Use the lightweight `/health/live` and `/health/ready` probes for external liveness/readiness checks.
 
@@ -143,9 +143,9 @@ The bot registers:
 
 Bot feature flags mark irrelevant workers `Disabled`. Gateway readiness and authenticated-socket state are reported separately from individual worker work.
 
-### Desktop clients
+### Client connections
 
-Each authenticated desktop connection is an instance in the `desktop` service. The row reports connection liveness and client version. Account names and tokens are not shown. Detailed diagnostics are separately opt-in.
+Each authenticated GuildSync connection — the desktop client or a browser tab — is an instance in the `desktop` service. The row reports connection liveness, client type (web or desktop) and client version. Account names and tokens are not shown. Detailed diagnostics are separately opt-in and come from the desktop client only.
 
 ### Metrics and evidence
 

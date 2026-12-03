@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import {createDatabaseHealthCheck} from './system-health-db.js';
 import {createHealthRegistry} from './system-health-core.js';
 import {registerSystemHealthSocket} from './system-health-socket.js';
+import {createBackendSystemHealth} from './system-health-runtime.js';
 const identity={service:'backend',instanceId:'backend',hostname:'host'};
+
+test('web and desktop sessions report client rows while bot sockets do not',()=>{
+ const logger={identity:()=>({service:'backend',instanceId:'backend-test',hostname:'host',version:'2.2.7'}),settings:{enabled:false,level:'TRACE',fileFallback:false},info(){},warn(){},error(){},recordFailure(){},stats:()=>({queued:0,queuedBytes:0,dropped:0,failed:0,persisted:0})};
+ const runtime=createBackendSystemHealth({logger,getPool:()=>null,env:{},schedule:false,now:()=>1000});
+ const connect=(authType,clientType)=>runtime.registerSocket({guildSyncAuthenticated:true,guildSyncAuthType:authType,guildSyncUser:{discord_user_id:'7'},guildSyncClientType:clientType,guildSyncClientVersion:'2.2.7',on(){}},async()=>true);
+ connect('GuildSync user','web');connect('GuildSync user','desktop');connect('discord-bot','desktop');
+ const clients=runtime.registry.snapshot().components.filter(row=>row.service==='desktop');
+ assert.deepEqual(clients.map(row=>row.metrics.clientType).sort(),['desktop','web'],'both browser and desktop sessions are listed with their type');
+ assert.equal(clients.filter(row=>row.connected===true).length,2);
+});
 
 test('database probe is non-overlapping, times out, reports outage and recovers',async()=>{
  const registry=createHealthRegistry({identity});let fail=false,queries=0,released=0,destroyed=0;
