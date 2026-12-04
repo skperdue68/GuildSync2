@@ -73,6 +73,8 @@ The release also includes `GuildSync-Server-<version>.zip`, containing backend r
 
 On a Linux host without a checkout, `tools/fetch-server-release.sh` performs that download and extraction: it reads the release from the GitHub API (pass `--tag v1.4.0` to pin one, or `--prerelease` for the newest build), verifies the asset size and ZIP signature, and unpacks the bundle into `~/GuildSync-Server` unless `--destination` says otherwise. Add `--install` to run `npm ci` in both service directories afterwards, and it refuses to replace a folder containing `.env` or `public/downloads`. The copy, migration and restart steps above still apply.
 
+Upgrading an install made with an earlier run of the script: the default destination used to be `./GuildSync-Server-<version>` in the current directory, with the ZIP beside it. It is now `~/GuildSync-Server`, with the ZIP at `<destination>.zip`. Pass `--destination` and `--archive` to keep the old layout, or install the new tree beside the old one and copy `.env`, `public/downloads` and the state files across; a destination is still never replaced without `--force`, and `--force` still refuses a tree containing `.env` or `public/downloads`.
+
 ### systemd units
 
 Both services run from the same tree but use different entry files, so set the working directory and the entry together; copying one unit into the other is how they end up swapped. Replace `stephanie` with the account that owns the tree, and drop `mariadb.service` from `After=` when the database is on another host.
