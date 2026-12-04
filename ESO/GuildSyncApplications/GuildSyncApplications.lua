@@ -3,7 +3,7 @@
 local GSA = {}
 
 GSA.name = "GuildSyncApplications"
-GSA.version = "2.2.1"
+GSA.version = "2.3.0"
 
 local WELCOME_GUILD_NAME = "Alphabet Mafia"
 
