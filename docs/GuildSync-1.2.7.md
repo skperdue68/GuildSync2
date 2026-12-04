@@ -15,7 +15,7 @@ Mac users should follow the [Mac installation directions](GuildSync-Mac-Installa
 
 ## Server configuration and installer availability
 
-The backend reads its release version from its stamped `package.json`. The Go updater keeps `GUILDSYNC_CLIENT_VERSION` in an existing local `.env` synchronized for compatibility; run `go run tools/update-version.go` from the repository root after pulling. The backend still derives its version from package.json. Preserve the deployment's existing secrets and other configuration. Set `GUILDSYNC_DOWNLOADS_DIR` to the installer directory if it differs from the default `NodeJS/GuildSync-Backend-Server/public/downloads`. Set `GUILDSYNC_WEB_PUBLIC_URL` to the externally accessible HTTPS origin used for download links.
+The backend reads its release version from its stamped `package.json`. Run `go run tools/update-version.go` from the repository root after pulling. The backend still derives its version from package.json. Preserve the deployment's existing secrets and other configuration. Set `GUILDSYNC_DOWNLOADS_DIR` to the installer directory if it differs from the default `NodeJS/GuildSync-Backend-Server/public/downloads`. Set `GUILDSYNC_WEB_PUBLIC_URL` to the externally accessible HTTPS origin used for download links.
 
 Place these exact files directly in the download directory (case-sensitive on Linux):
 

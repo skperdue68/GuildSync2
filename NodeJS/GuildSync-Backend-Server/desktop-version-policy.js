@@ -18,7 +18,8 @@ export function compareDesktopVersions(a,b) {
 export function createDesktopVersionPolicy({minimum='',latest,download=()=>null,fallbackUrl,timeoutMs=15000}) {
  minimum=String(minimum||'').trim();
  if(minimum&&!parse(minimum))throw Error('GUILDSYNC_MIN_DESKTOP_VERSION must be blank or a release version such as 1.5.0.');
- const fallback=new URL(fallbackUrl||'https://github.com/skperdue68/GuildSync/releases/latest');
+ // GuildSync2 publishes the current line; the original GuildSync repository stops at the retired 1.x releases.
+ const fallback=new URL(fallbackUrl||'https://github.com/skperdue68/GuildSync2/releases');
  if(!['http:','https:'].includes(fallback.protocol))throw Error('GUILDSYNC_DESKTOP_UPDATE_URL must be an HTTP(S) URL.');
  function status(identity={}) {
   const version=String(identity.version||'').trim(),desktop=identity.client_type!=='web';

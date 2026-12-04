@@ -6,17 +6,20 @@ Set these optional values in **NodeJS/GuildSync-Backend-Server/.env** and restar
 # Blank/unset keeps minimum-version enforcement disabled.
 GUILDSYNC_MIN_DESKTOP_VERSION=
 
-# Optional fallback when a compatible platform installer is not available locally.
-GUILDSYNC_DESKTOP_UPDATE_URL=https://github.com/skperdue68/GuildSync/releases/latest
+# Optional override for the fallback page. The built-in fallback is
+# https://github.com/skperdue68/GuildSync2/releases, which also lists beta
+# releases; the original GuildSync repository stops at the retired 1.x line.
+GUILDSYNC_DESKTOP_UPDATE_URL=https://github.com/skperdue68/GuildSync2/releases
 ```
 
 Set the minimum to a published desktop release, for example `1.5.0` (no leading `v`). Version comparison is numeric, including prerelease ordering; `1.10.0` is newer than `1.9.0` and `1.5.0-beta.1` is older than `1.5.0`.
+A missing GUILDSYNC_DESKTOP_UPDATE_URL uses https://github.com/skperdue68/GuildSync2/releases, so a client is never sent to the retired 1.x downloads; set it only to point at a different page.
 Invalid configuration fails startup with a configuration error. There is no administrator-screen override for these settings.
 
 The server checks desktop compatibility before registering application handlers, subscribing the socket to data broadcasts, or sending account/admin notifications. Older clients without handshake metadata must report their version first; otherwise they are disconnected after 15 seconds. Web clients, the authenticated Discord bot, and standalone voice clients are outside this desktop policy.
 
 A supported but outdated desktop may continue working and retain the existing optional update prompt. A desktop below the minimum is sent an unsupported-version message, minimum version, and upgrade link, then disconnected.
-The link uses the server's existing installer lookup for that platform when its version satisfies the minimum. A locally available installer below the minimum is never offered as the solution; the configured fallback is used instead. Publish compatible installers before raising the minimum.
+The link uses the server's existing installer lookup for that platform when its version satisfies the minimum. A locally available installer below the minimum is never offered as the solution; the configured fallback (by default the GuildSync2 releases page) is used instead. Publish compatible installers before raising the minimum.
 
 The updated desktop stops reconnection, polling, queued server requests, file watching, and voice hotkeys when rejected. It removes the roster, banking, history, profile and other GuildSync views and shows only the upgrade screen, download button, and window controls.
 Queued local banking/mail upload records are preserved, not deleted. In-flight work already started before rejection is not undone.
