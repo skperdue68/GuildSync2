@@ -22,6 +22,11 @@
 # Steps whose configuration is still missing are skipped and listed at the end
 # instead of failing the whole run.
 #
+# When the destination already holds a live install (a backend or bot .env), the
+# run upgrades it in place instead of refusing: the running units are stopped, the
+# new release is copied over the tree, .env files, logs, public/downloads and other
+# runtime data are kept, and the restart later in the run loads the new code.
+#
 # Usage:
 #   tools/fetch-server-release.sh [-d DEST] [-t TAG] [--prerelease] [-f] [-n] [-z ARCHIVE]
 #
@@ -32,7 +37,7 @@
 #       --prerelease        take the newest published release even if GitHub marks
 #                           it as a prerelease
 #   -f, --force             replace an existing extracted tree at the destination
-#                           (refused when it holds .env, because that is a live install)
+#                           (a tree that holds .env is upgraded in place instead)
 #   -n, --no-install        skip the npm ci runs in the backend and bot directories
 #       --no-setup          stop after the files and dependencies are in place: no
 #                           .env copies, migrations, slash commands or services
@@ -57,6 +62,7 @@ install=1
 setup=1
 restart=1
 dry_run=0
+upgrade=0
 dest=""
 archive=""
 
@@ -79,6 +85,22 @@ run() {
         return 0
     fi
     "$@"
+}
+
+stop_services_for_upgrade() {
+    # The release is copied over a running install, so stop its units first and let
+    # the restart later in the run load the new files.
+    [ "$restart" -eq 1 ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    for unit_file in /etc/systemd/system/guildsync*.service; do
+        [ -f "$unit_file" ] || continue
+        unit_name="$(basename "$unit_file")"
+        systemctl is-active --quiet "$unit_name" 2>/dev/null || continue
+        printf '\nStopping %s for the upgrade...\n' "$unit_name"
+        run sudo systemctl stop "$unit_name" ||
+            printf 'warning: could not stop %s; the files are replaced anyway\n' "$unit_name" >&2
+    done
+    return 0
 }
 
 while [ "$#" -gt 0 ]; do
@@ -203,9 +225,10 @@ dest_parent="$(dirname "$dest")"
 
 if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest" 2>/dev/null || true)" ]; }; then
     [ -d "$dest" ] || die "destination exists and is not a directory: $dest"
-    [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
-    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ]; then
-        die "refusing to replace $dest because it holds .env and looks like a live deployment; extract to a fresh folder and copy the runtime files across"
+    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ] || [ -f "$dest/NodeJS/GuildSync-Discord-Bot/.env" ]; then
+        upgrade=1
+    else
+        [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
     fi
 fi
 
@@ -219,6 +242,11 @@ printf 'Asset   : %s (%s.%s MB)\n' "$asset_name" \
     "$((asset_size / 1048576))" "$(( (asset_size % 1048576) * 100 / 1048576 ))"
 printf 'Archive : %s\n' "$archive"
 printf 'Target  : %s\n' "$dest"
+if [ "$upgrade" -eq 1 ]; then
+    printf 'Mode    : upgrade in place (keeps .env, logs, downloads and data)\n'
+else
+    printf 'Mode    : fresh install\n'
+fi
 
 download_flags=(-fL --retry 3 --retry-delay 2 -H 'Accept: application/octet-stream')
 if [ -n "$token" ]; then
@@ -253,10 +281,30 @@ for required in \
     [ -e "$inner/$required" ] || die "archive is incomplete: missing $required"
 done
 
-if [ -e "$dest" ]; then
-    rm -rf -- "$dest"
+if [ "$upgrade" -eq 1 ]; then
+    stop_services_for_upgrade
+    if [ "$dry_run" -eq 1 ]; then
+        printf '\n[dry-run] copy %s over %s, keeping .env, logs, public/downloads and data\n' \
+            "$release_tag" "$dest"
+    else
+        printf '\nUpgrading the existing installation in %s...\n' "$dest"
+        cp -a "$inner/." "$dest/" || die "could not copy the new release over $dest"
+        rm -rf "$work/extract"
+        note '.env files, logs, public/downloads and runtime data were kept'
+    fi
+else
+    if [ -e "$dest" ]; then
+        rm -rf -- "$dest"
+    fi
+    mv "$inner" "$dest"
 fi
-mv "$inner" "$dest"
+
+# A dry run leaves a live install untouched, so describe and download into the
+# copy staged in the temp folder instead of the tree that is already running.
+stage="$dest"
+if [ "$dry_run" -eq 1 ] && [ "$upgrade" -eq 1 ]; then
+    stage="$inner"
+fi
 
 backend_dir="$dest/NodeJS/GuildSync-Backend-Server"
 bot_dir="$dest/NodeJS/GuildSync-Discord-Bot"
@@ -296,11 +344,12 @@ PYTHON
 
 installer_count=0
 if [ -s "$work/installers.tsv" ]; then
-    mkdir -p "$backend_dir/public/downloads"
+    downloads_dir="$stage/NodeJS/GuildSync-Backend-Server/public/downloads"
+    mkdir -p "$downloads_dir"
     printf '\nDownloading desktop installers into public/downloads...\n'
     while IFS=$'\t' read -r installer_name installer_size installer_url; do
         [ -n "$installer_name" ] || continue
-        installer_path="$backend_dir/public/downloads/$installer_name"
+        installer_path="$downloads_dir/$installer_name"
         printf '  %s (%s.%s MB)\n' "$installer_name" \
             "$((installer_size / 1048576))" "$(( (installer_size % 1048576) * 100 / 1048576 ))"
         curl "${download_flags[@]}" "$installer_url" -o "$installer_path" ||
@@ -328,11 +377,11 @@ if [ "$install" -eq 1 ]; then
     fi
 fi
 
-file_count="$(find "$dest" -type f | wc -l | tr -d ' ')"
-migration_count="$(find "$dest/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
-version_file="$(tr -d '\r\n' <"$dest/VERSION")"
-backend_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Backend-Server/package.json")"
-bot_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Discord-Bot/package.json")"
+file_count="$(find "$stage" -type f | wc -l | tr -d ' ')"
+migration_count="$(find "$stage/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
+version_file="$(tr -d '\r\n' <"$stage/VERSION")"
+backend_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$stage/NodeJS/GuildSync-Backend-Server/package.json")"
+bot_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$stage/NodeJS/GuildSync-Discord-Bot/package.json")"
 
 printf '\nInstalled %s\n' "$release_tag"
 printf '  files      : %s\n' "$file_count"
@@ -653,7 +702,9 @@ else
     [ "$deploy_done" -eq 1 ] && printf '  2. slash commands were registered by this run\n' || { printf '  2. cd %s && npm run deploy   # registers the slash commands\n' "$bot_dir"; pending=1; }
     [ "$services_done" -eq 1 ] && printf '  3. systemd units are installed\n' || { printf '  3. systemd units: docs/GuildSync-1.2.7.md (re-run this script with sudo available to install them)\n'; pending=1; }
     [ "$health_ok" -eq 1 ] && printf '  4. /health/live and /health/ready answered\n' || { printf '  4. check /health/live and /health/ready once the backend is running\n'; pending=1; }
-    if [ "$pending" -eq 0 ]; then
+    if [ "$pending" -eq 0 ] && [ "$upgrade" -eq 1 ]; then
+        printf '  Nothing: %s is installed and running; .env, downloads and data from the previous install were kept.\n' "$release_tag"
+    elif [ "$pending" -eq 0 ]; then
         printf '  Nothing: %s is installed and running. Keep .env and public/downloads on upgrades.\n' "$release_tag"
     fi
 fi
