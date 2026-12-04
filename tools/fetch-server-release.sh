@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# Download and extract the GuildSync server release bundle without a git checkout.
+#
+# The archive holds the backend runtime, the bot runtime, the compiled web assets,
+# the migrations and the .env.example files. It never contains .env, node_modules,
+# logs, runtime data or public/downloads, so extracting it cannot overwrite live
+# configuration.
+#
+# Usage:
+#   tools/fetch-server-release.sh [-d DEST] [-t TAG] [--prerelease] [-f] [-z ARCHIVE]
+#
+#   -d, --destination DIR   where the GuildSync-Server tree is extracted
+#                           (default: ./GuildSync-Server-<version>)
+#   -t, --tag TAG           release tag to fetch, for example v2.2.12-beta
+#                           (default: the release GitHub reports as current)
+#       --prerelease        take the newest published release even if GitHub marks
+#                           it as a prerelease
+#   -f, --force             replace an existing extracted tree at the destination
+#                           (refused when it holds .env or public/downloads)
+#   -z, --archive FILE      where to keep the downloaded ZIP
+#                           (default: ./GuildSync-Server-<version>.zip)
+#   -r, --repository NAME   owner/name to fetch from
+#                           (default: skperdue68/GuildSync2)
+#   -h, --help              show this help
+#
+# GITHUB_TOKEN is used when set. It is only needed for a private repository or to
+# raise the anonymous API rate limit.
+set -euo pipefail
+
+repo="${GUILDSYNC_REPO:-skperdue68/GuildSync2}"
+token="${GITHUB_TOKEN:-}"
+tag=""
+prerelease=0
+force=0
+dest=""
+archive=""
+
+usage() {
+    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -d|--destination)
+            [ "$#" -ge 2 ] || die "$1 needs a directory"
+            dest="$2"; shift 2 ;;
+        -t|--tag)
+            [ "$#" -ge 2 ] || die "$1 needs a tag"
+            tag="$2"; shift 2 ;;
+        -z|--archive)
+            [ "$#" -ge 2 ] || die "$1 needs a file path"
+            archive="$2"; shift 2 ;;
+        -r|--repository)
+            [ "$#" -ge 2 ] || die "$1 needs owner/name"
+            repo="$2"; shift 2 ;;
+        --prerelease)
+            prerelease=1; shift ;;
+        -f|--force)
+            force=1; shift ;;
+        -h|--help)
+            usage; exit 0 ;;
+        *)
+            usage >&2
+            die "unknown argument: $1" ;;
+    esac
+done
+
+for dependency in curl unzip; do
+    command -v "$dependency" >/dev/null 2>&1 || die "$dependency is required but not installed"
+done
+python_bin=""
+for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import json' >/dev/null 2>&1; then
+        python_bin="$candidate"
+        break
+    fi
+done
+[ -n "$python_bin" ] || die 'python3 (or python) is required to read the GitHub release metadata'
+
+curl_flags=(-fsSL --retry 3 --retry-delay 2
+    -H 'Accept: application/vnd.github+json'
+    -H 'User-Agent: GuildSync-server-release-fetch')
+if [ -n "$token" ]; then
+    curl_flags+=(-H "Authorization: Bearer $token")
+fi
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/guildsync-server.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+api="https://api.github.com/repos/$repo"
+if [ -n "$tag" ]; then
+    release_url="$api/releases/tags/$tag"
+elif [ "$prerelease" -eq 1 ]; then
+    release_url="$api/releases?per_page=10"
+else
+    release_url="$api/releases/latest"
+fi
+
+curl "${curl_flags[@]}" "$release_url" -o "$work/release.json" ||
+    die "could not read $release_url (check the tag name, and set GITHUB_TOKEN if the repository is private)"
+
+"$python_bin" - "$work/release.json" >"$work/asset.tsv" <<'PYTHON'
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding='utf-8') as stream:
+    data = json.load(stream)
+if isinstance(data, list):
+    data = next((release for release in data if not release.get('draft')), None)
+    if data is None:
+        sys.exit('no published release found')
+if not isinstance(data, dict):
+    sys.exit('unexpected GitHub release response')
+
+tag = data.get('tag_name') or ''
+assets = data.get('assets') or []
+pattern = re.compile(r'^GuildSync-Server-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.zip$')
+server = [asset for asset in assets if pattern.match(asset.get('name') or '')]
+if not server:
+    names = ', '.join(asset.get('name') or '?' for asset in assets) or 'none'
+    sys.exit(f'release {tag} has no GuildSync-Server-<version>.zip asset (assets: {names})')
+if len(server) > 1:
+    sys.exit(f'release {tag} has more than one server bundle; pin one with --tag')
+asset = server[0]
+url = asset.get('browser_download_url') or ''
+if not url or not isinstance(asset.get('size'), int):
+    sys.exit(f'release asset {asset.get("name")} is missing a download URL or size')
+print('\t'.join([tag, asset['name'], str(asset['size']), url]))
+PYTHON
+
+# Windows Python writes CRLF to a redirected stdout; strip CR so field values stay clean.
+IFS=$'\t' read -r release_tag asset_name asset_size asset_url < <(tr -d '\r' <"$work/asset.tsv")
+[ -n "$release_tag" ] || die 'could not determine the release tag'
+[ -n "$asset_size" ] || die 'could not determine the release asset size'
+
+version="${asset_name#GuildSync-Server-}"
+version="${version%.zip}"
+if [ "$version" != "${release_tag#v}" ]; then
+    printf 'warning: asset version %s does not match release tag %s\n' "$version" "$release_tag" >&2
+fi
+
+[ -n "$dest" ] || dest="GuildSync-Server-$version"
+[ "$dest" = "/" ] && die 'refusing to use / as the destination'
+case "$dest" in
+    */.|*/..|.|..) die "refusing to use $dest as the destination" ;;
+esac
+dest_parent="$(dirname "$dest")"
+[ -d "$dest_parent" ] || mkdir -p "$dest_parent"
+
+if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest" 2>/dev/null || true)" ]; }; then
+    [ -d "$dest" ] || die "destination exists and is not a directory: $dest"
+    [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
+    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ] ||
+        [ -d "$dest/NodeJS/GuildSync-Backend-Server/public/downloads" ]; then
+        die "refusing to replace $dest because it holds .env or public/downloads and looks like a live deployment; extract to a fresh folder and copy the runtime files across"
+    fi
+fi
+
+[ -n "$archive" ] || archive="$asset_name"
+archive_parent="$(dirname "$archive")"
+[ -d "$archive_parent" ] || mkdir -p "$archive_parent"
+[ -w "$archive_parent" ] || die "cannot write the archive to $archive_parent"
+
+printf 'Release : %s\n' "$release_tag"
+printf 'Asset   : %s (%s.%s MB)\n' "$asset_name" \
+    "$((asset_size / 1048576))" "$(( (asset_size % 1048576) * 100 / 1048576 ))"
+printf 'Archive : %s\n' "$archive"
+printf 'Target  : %s\n' "$dest"
+
+download_flags=(-fL --retry 3 --retry-delay 2 -H 'Accept: application/octet-stream')
+if [ -n "$token" ]; then
+    download_flags+=(-H "Authorization: Bearer $token")
+fi
+curl "${download_flags[@]}" "$asset_url" -o "$archive" ||
+    die "download failed: $asset_url"
+
+downloaded_size="$(stat -c %s "$archive" 2>/dev/null || stat -f %z "$archive")"
+[ "$downloaded_size" = "$asset_size" ] ||
+    die "downloaded size $downloaded_size does not match the release asset size $asset_size; download again"
+[ "$(head -c 2 "$archive")" = "PK" ] || die "downloaded file is not a ZIP archive: $archive"
+
+mkdir -p "$work/extract"
+unzip -q "$archive" -d "$work/extract" || die "could not extract $archive"
+
+inner="$work/extract/GuildSync-Server"
+if [ ! -d "$inner" ]; then
+    single="$(find "$work/extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    [ -n "$single" ] && [ "$(find "$work/extract" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" = "1" ] ||
+        die 'unexpected archive layout: no single GuildSync-Server folder at the archive root'
+    inner="$single"
+fi
+
+for required in \
+    VERSION \
+    NodeJS/GuildSync-Backend-Server/package.json \
+    NodeJS/GuildSync-Backend-Server/package-lock.json \
+    NodeJS/GuildSync-Backend-Server/public/index.html \
+    NodeJS/GuildSync-Backend-Server/migrations \
+    NodeJS/GuildSync-Discord-Bot/package.json; do
+    [ -e "$inner/$required" ] || die "archive is incomplete: missing $required"
+done
+
+if [ -e "$dest" ]; then
+    rm -rf -- "$dest"
+fi
+mv "$inner" "$dest"
+
+file_count="$(find "$dest" -type f | wc -l | tr -d ' ')"
+migration_count="$(find "$dest/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
+version_file="$(tr -d '\r\n' <"$dest/VERSION")"
+backend_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Backend-Server/package.json")"
+bot_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Discord-Bot/package.json")"
+
+printf '\nInstalled %s\n' "$release_tag"
+printf '  files      : %s\n' "$file_count"
+printf '  VERSION    : %s\n' "$version_file"
+printf '  backend    : %s\n' "$backend_version"
+printf '  bot        : %s\n' "$bot_version"
+printf '  migrations : %s\n' "$migration_count"
+printf '  tree       : %s\n' "$dest"
+printf '  archive    : %s\n' "$archive"
+
+if [ "$version_file" != "$backend_version" ] || [ "$version_file" != "$bot_version" ]; then
+    printf 'warning: VERSION and the package.json versions disagree; check the release before deploying\n' >&2
+fi
+case "$release_tag" in
+    *-beta*|*-Beta*|*-BETA*)
+        if [ -z "$tag" ] && [ "$prerelease" -eq 0 ]; then
+            printf 'warning: GitHub reports %s as the current release, but its tag is a beta; pass --tag vX.Y.Z to pin a specific build\n' "$release_tag" >&2
+        fi ;;
+esac
+
+backend_dir="$dest/NodeJS/GuildSync-Backend-Server"
+bot_dir="$dest/NodeJS/GuildSync-Discord-Bot"
+printf '\nNext steps (no git checkout needed):\n'
+printf '  1. cd %s && npm ci\n' "$backend_dir"
+printf '  2. cd %s && npm ci\n' "$bot_dir"
+printf '  3. New install: copy .env.example to .env and fill it in. Existing install: copy the runtime files over your service folders and keep .env, public/downloads and logs.\n'
+printf '  4. Apply migrations/*.sql in filename order (all are CREATE TABLE IF NOT EXISTS and safe to re-run).\n'
+printf '  5. Restart the backend and bot, then check /health/live and /health/ready.\n'
