@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
-# Download and extract the GuildSync server release bundle without a git checkout.
+# Download, install and start a GuildSync server release without a git checkout.
 #
 # The archive holds the backend runtime, the bot runtime, the compiled web assets,
 # the migrations and the .env.example files. It never contains .env, node_modules,
 # logs, runtime data or public/downloads, so extracting it cannot overwrite live
-# configuration. The script then copies the matching GuildSync-Setup ZIPs from the
-# same release into the backend's public/downloads, which is what makes the backend
-# offer desktop clients an update prompt.
+# configuration.
+#
+# After extracting, the script also:
+#   - copies the matching GuildSync-Setup ZIPs into the backend's public/downloads,
+#     which is what makes the backend offer desktop clients an update prompt;
+#   - runs npm ci in both service directories;
+#   - creates missing .env files from the shipped examples (existing ones are never
+#     touched) and lists the settings that are still placeholders;
+#   - applies migrations/*.sql with the backend's own mysql2 and MARIADB_* values;
+#   - registers the Discord slash commands with npm run deploy;
+#   - installs /etc/systemd/system/guildsync-backend.service and
+#     guildsync-discord-bot.service (backing up and repairing units that point at
+#     the wrong entry file) and restarts them with sudo;
+#   - waits for /health/live and /health/ready.
+#
+# Steps whose configuration is still missing are skipped and listed at the end
+# instead of failing the whole run.
+#
+# When the destination already holds a live install (a backend or bot .env), the
+# run upgrades it in place instead of refusing: the running units are stopped, the
+# new release is copied over the tree, .env files, logs, public/downloads and other
+# runtime data are kept, and the restart later in the run loads the new code.
 #
 # Usage:
 #   tools/fetch-server-release.sh [-d DEST] [-t TAG] [--prerelease] [-f] [-n] [-z ARCHIVE]
@@ -18,8 +37,12 @@
 #       --prerelease        take the newest published release even if GitHub marks
 #                           it as a prerelease
 #   -f, --force             replace an existing extracted tree at the destination
-#                           (refused when it holds .env, because that is a live install)
+#                           (a tree that holds .env is upgraded in place instead)
 #   -n, --no-install        skip the npm ci runs in the backend and bot directories
+#       --no-setup          stop after the files and dependencies are in place: no
+#                           .env copies, migrations, slash commands or services
+#       --no-restart        install the systemd units but do not start or restart them
+#       --dry-run           print every step instead of running it
 #   -z, --archive FILE      where to keep the downloaded ZIP
 #                           (default: beside the destination)
 #   -r, --repository NAME   owner/name to fetch from
@@ -27,7 +50,7 @@
 #   -h, --help              show this help
 #
 # GITHUB_TOKEN is used when set. It is only needed for a private repository or to
-# raise the anonymous API rate limit.
+# raise the anonymous API rate limit. The service steps use sudo.
 set -euo pipefail
 
 repo="${GUILDSYNC_REPO:-skperdue68/GuildSync2}"
@@ -36,6 +59,10 @@ tag=""
 prerelease=0
 force=0
 install=1
+setup=1
+restart=1
+dry_run=0
+upgrade=0
 dest=""
 archive=""
 
@@ -46,6 +73,34 @@ usage() {
 die() {
     printf 'error: %s\n' "$*" >&2
     exit 1
+}
+
+note() {
+    printf '  %s\n' "$*"
+}
+
+run() {
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] %s\n' "$*"
+        return 0
+    fi
+    "$@"
+}
+
+stop_services_for_upgrade() {
+    # The release is copied over a running install, so stop its units first and let
+    # the restart later in the run load the new files.
+    [ "$restart" -eq 1 ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    for unit_file in /etc/systemd/system/guildsync*.service; do
+        [ -f "$unit_file" ] || continue
+        unit_name="$(basename "$unit_file")"
+        systemctl is-active --quiet "$unit_name" 2>/dev/null || continue
+        printf '\nStopping %s for the upgrade...\n' "$unit_name"
+        run sudo systemctl stop "$unit_name" ||
+            printf 'warning: could not stop %s; the files are replaced anyway\n' "$unit_name" >&2
+    done
+    return 0
 }
 
 while [ "$#" -gt 0 ]; do
@@ -68,6 +123,12 @@ while [ "$#" -gt 0 ]; do
             force=1; shift ;;
         -n|--no-install)
             install=0; shift ;;
+        --no-setup)
+            setup=0; shift ;;
+        --no-restart)
+            restart=0; shift ;;
+        --dry-run)
+            dry_run=1; shift ;;
         -h|--help)
             usage; exit 0 ;;
         *)
@@ -164,9 +225,10 @@ dest_parent="$(dirname "$dest")"
 
 if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest" 2>/dev/null || true)" ]; }; then
     [ -d "$dest" ] || die "destination exists and is not a directory: $dest"
-    [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
-    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ]; then
-        die "refusing to replace $dest because it holds .env and looks like a live deployment; extract to a fresh folder and copy the runtime files across"
+    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ] || [ -f "$dest/NodeJS/GuildSync-Discord-Bot/.env" ]; then
+        upgrade=1
+    else
+        [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
     fi
 fi
 
@@ -180,6 +242,11 @@ printf 'Asset   : %s (%s.%s MB)\n' "$asset_name" \
     "$((asset_size / 1048576))" "$(( (asset_size % 1048576) * 100 / 1048576 ))"
 printf 'Archive : %s\n' "$archive"
 printf 'Target  : %s\n' "$dest"
+if [ "$upgrade" -eq 1 ]; then
+    printf 'Mode    : upgrade in place (keeps .env, logs, downloads and data)\n'
+else
+    printf 'Mode    : fresh install\n'
+fi
 
 download_flags=(-fL --retry 3 --retry-delay 2 -H 'Accept: application/octet-stream')
 if [ -n "$token" ]; then
@@ -214,10 +281,30 @@ for required in \
     [ -e "$inner/$required" ] || die "archive is incomplete: missing $required"
 done
 
-if [ -e "$dest" ]; then
-    rm -rf -- "$dest"
+if [ "$upgrade" -eq 1 ]; then
+    stop_services_for_upgrade
+    if [ "$dry_run" -eq 1 ]; then
+        printf '\n[dry-run] copy %s over %s, keeping .env, logs, public/downloads and data\n' \
+            "$release_tag" "$dest"
+    else
+        printf '\nUpgrading the existing installation in %s...\n' "$dest"
+        cp -a "$inner/." "$dest/" || die "could not copy the new release over $dest"
+        rm -rf "$work/extract"
+        note '.env files, logs, public/downloads and runtime data were kept'
+    fi
+else
+    if [ -e "$dest" ]; then
+        rm -rf -- "$dest"
+    fi
+    mv "$inner" "$dest"
 fi
-mv "$inner" "$dest"
+
+# A dry run leaves a live install untouched, so describe and download into the
+# copy staged in the temp folder instead of the tree that is already running.
+stage="$dest"
+if [ "$dry_run" -eq 1 ] && [ "$upgrade" -eq 1 ]; then
+    stage="$inner"
+fi
 
 backend_dir="$dest/NodeJS/GuildSync-Backend-Server"
 bot_dir="$dest/NodeJS/GuildSync-Discord-Bot"
@@ -257,11 +344,12 @@ PYTHON
 
 installer_count=0
 if [ -s "$work/installers.tsv" ]; then
-    mkdir -p "$backend_dir/public/downloads"
+    downloads_dir="$stage/NodeJS/GuildSync-Backend-Server/public/downloads"
+    mkdir -p "$downloads_dir"
     printf '\nDownloading desktop installers into public/downloads...\n'
     while IFS=$'\t' read -r installer_name installer_size installer_url; do
         [ -n "$installer_name" ] || continue
-        installer_path="$backend_dir/public/downloads/$installer_name"
+        installer_path="$downloads_dir/$installer_name"
         printf '  %s (%s.%s MB)\n' "$installer_name" \
             "$((installer_size / 1048576))" "$(( (installer_size % 1048576) * 100 / 1048576 ))"
         curl "${download_flags[@]}" "$installer_url" -o "$installer_path" ||
@@ -279,17 +367,21 @@ else
 fi
 
 if [ "$install" -eq 1 ]; then
-    command -v npm >/dev/null 2>&1 || die 'npm is required to install dependencies; rerun with --no-install to skip it'
-    printf '\nInstalling dependencies with npm ci...\n'
-    ( cd "$backend_dir" && npm ci ) || die "npm ci failed in $backend_dir"
-    ( cd "$bot_dir" && npm ci ) || die "npm ci failed in $bot_dir"
+    if [ "$dry_run" -eq 1 ]; then
+        printf '\n[dry-run] npm ci in %s and %s\n' "$backend_dir" "$bot_dir"
+    else
+        command -v npm >/dev/null 2>&1 || die 'npm is required to install dependencies; rerun with --no-install to skip it'
+        printf '\nInstalling dependencies with npm ci...\n'
+        ( cd "$backend_dir" && npm ci ) || die "npm ci failed in $backend_dir"
+        ( cd "$bot_dir" && npm ci ) || die "npm ci failed in $bot_dir"
+    fi
 fi
 
-file_count="$(find "$dest" -type f | wc -l | tr -d ' ')"
-migration_count="$(find "$dest/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
-version_file="$(tr -d '\r\n' <"$dest/VERSION")"
-backend_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Backend-Server/package.json")"
-bot_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dest/NodeJS/GuildSync-Discord-Bot/package.json")"
+file_count="$(find "$stage" -type f | wc -l | tr -d ' ')"
+migration_count="$(find "$stage/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
+version_file="$(tr -d '\r\n' <"$stage/VERSION")"
+backend_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$stage/NodeJS/GuildSync-Backend-Server/package.json")"
+bot_version="$("$python_bin" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$stage/NodeJS/GuildSync-Discord-Bot/package.json")"
 
 printf '\nInstalled %s\n' "$release_tag"
 printf '  files      : %s\n' "$file_count"
@@ -300,7 +392,13 @@ printf '  migrations : %s\n' "$migration_count"
 printf '  downloads  : %s installer(s) in public/downloads\n' "$installer_count"
 printf '  tree       : %s\n' "$dest"
 printf '  archive    : %s\n' "$archive"
-if [ "$install" -eq 1 ]; then printf '  npm ci     : installed\n'; else printf '  npm ci     : skipped (--no-install)\n'; fi
+if [ "$dry_run" -eq 1 ]; then
+    printf '  npm ci     : skipped (--dry-run)\n'
+elif [ "$install" -eq 1 ]; then
+    printf '  npm ci     : installed\n'
+else
+    printf '  npm ci     : skipped (--no-install)\n'
+fi
 
 if [ "$version_file" != "$backend_version" ] || [ "$version_file" != "$bot_version" ]; then
     printf 'warning: VERSION and the package.json versions disagree; check the release before deploying\n' >&2
@@ -312,13 +410,301 @@ case "$release_tag" in
         fi ;;
 esac
 
-if [ "$install" -eq 1 ]; then install_note=' (done)'; else install_note=''; fi
-printf '\nNext steps (no git checkout needed):\n'
-printf '  1. npm ci in the backend and bot directories%s\n' "$install_note"
-printf '  2. cd %s && npm run deploy   # registers the slash commands\n' "$bot_dir"
-printf '  3. Copy .env.example to .env in both directories and fill it in; keep .env and public/downloads on upgrades.\n'
-printf '  4. Apply migrations/*.sql in filename order (all are CREATE TABLE IF NOT EXISTS and safe to re-run).\n'
-printf '  5. Start both services (systemd units: docs/GuildSync-1.2.7.md) and check /health/live and /health/ready.\n'
-if [ "$install" -eq 0 ]; then
-    printf '\nDependencies were skipped; run npm ci in %s and %s before starting the services.\n' "$backend_dir" "$bot_dir"
+env_value() {
+    # Value of KEY in a dotenv file, with surrounding quotes and a trailing CR removed.
+    sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | tail -n 1 |
+        tr -d '\r' | sed -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+is_placeholder() {
+    case "$1" in
+        ""|YOUR_*|REPLACE_WITH_*|MATCH_THE_*|123456789012345678*) return 0 ;;
+    esac
+    return 1
+}
+
+env_ready() {
+    # 0 when every named key has a non-placeholder value; otherwise prints the misses.
+    file="$1"; shift
+    ready=0
+    for key in "$@"; do
+        if is_placeholder "$(env_value "$file" "$key")"; then
+            note "$(basename "$(dirname "$file")")/$(basename "$file") still needs $key"
+            ready=1
+        fi
+    done
+    return "$ready"
+}
+
+copy_env() {
+    for dir in "$backend_dir" "$bot_dir"; do
+        if [ -e "$dir/.env" ]; then
+            note "$(basename "$dir")/.env exists, left untouched"
+            continue
+        fi
+        if [ "$dry_run" -eq 1 ]; then
+            printf '  [dry-run] copy %s/.env.example to %s/.env\n' "$dir" "$dir"
+            continue
+        fi
+        cp "$dir/.env.example" "$dir/.env"
+        note "$(basename "$dir")/.env created from .env.example"
+    done
+}
+
+apply_migrations() {
+    if [ ! -d "$backend_dir/migrations" ]; then
+        return 0
+    fi
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] apply %s migrations/*.sql to the database named in the backend .env\n' \
+            "$(find "$backend_dir/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
+        return 0
+    fi
+    command -v node >/dev/null 2>&1 || die 'node is required to apply migrations'
+    ( cd "$backend_dir" && node --input-type=module - ) <<'NODE' || die 'migrations failed; check the MARIADB_* values and grants in the backend .env'
+import 'dotenv/config';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import mysql from 'mysql2/promise';
+
+const connection = await mysql.createConnection({
+  host: process.env.MARIADB_HOST || '127.0.0.1',
+  port: Number(process.env.MARIADB_PORT || 3306),
+  user: process.env.MARIADB_USER,
+  password: process.env.MARIADB_PASSWORD,
+  database: process.env.MARIADB_DATABASE,
+  multipleStatements: true
+});
+
+try {
+  const files = (await fs.readdir('migrations')).filter(name => name.endsWith('.sql')).sort();
+  for (const file of files) {
+    await connection.query(await fs.readFile(path.join('migrations', file), 'utf8'));
+    console.log(`  applied ${file}`);
+  }
+} finally {
+  await connection.end();
+}
+NODE
+}
+
+deploy_commands() {
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] npm run deploy in %s\n' "$bot_dir"
+        return 0
+    fi
+    ( cd "$bot_dir" && npm run deploy ) || die 'slash command deployment failed'
+}
+
+unit_file_for_entry() {
+    # Units that already run the given entry file, so a differently named unit is kept.
+    entry="$1"; shift
+    for file in /etc/systemd/system/guildsync*.service; do
+        [ -f "$file" ] || continue
+        name="$(basename "$file")"
+        skip=0
+        for excluded in "$@"; do
+            [ "$name" = "$excluded" ] && skip=1
+        done
+        [ "$skip" -eq 1 ] && continue
+        grep -q -- "$entry" "$file" && { printf '%s' "${name%.service}"; return 0; }
+    done
+    return 1
+}
+
+write_unit() {
+    # name, entry file, unit body on stdin
+    name="$1"; entry="$2"
+    unit_path="/etc/systemd/system/$name.service"
+    body="$(cat)"
+
+    if [ -f "$unit_path" ] && grep -q -- "$entry" "$unit_path"; then
+        note "$name.service already starts $entry; left as is"
+        return 0
+    fi
+
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] write %s\n' "$unit_path"
+        printf '%s\n' "$body" | sed -e 's/^/      /'
+        return 0
+    fi
+
+    if [ -f "$unit_path" ]; then
+        backup="$unit_path.bak-$(date +%Y%m%d%H%M%S)"
+        sudo cp -p "$unit_path" "$backup" || die "could not back up $unit_path"
+        note "backed up the previous unit to $backup"
+    fi
+    printf '%s\n' "$body" | sudo tee "$unit_path" >/dev/null || die "could not write $unit_path"
+    note "wrote $unit_path"
+}
+
+install_services() {
+    if [ "$dry_run" -eq 0 ] && ! command -v systemctl >/dev/null 2>&1; then
+        printf 'warning: systemctl is not available, so the systemd units were not installed\n' >&2
+        return 1
+    fi
+
+    node_bin="$(command -v node || true)"
+    [ -n "$node_bin" ] || die 'node is required for the systemd units'
+
+    backend_unit="$(unit_file_for_entry guildsync-backend-server.js || printf 'guildsync-backend')"
+    bot_unit="$(unit_file_for_entry 'src/guildsync-discord-bot.js' "$backend_unit.service" || printf 'guildsync-discord-bot')"
+    bot_service="$bot_unit.service"
+
+    write_unit "$backend_unit" guildsync-backend-server.js <<UNIT
+[Unit]
+Description=GuildSync backend
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$(id -un)
+WorkingDirectory=$backend_dir
+ExecStart=$node_bin guildsync-backend-server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    write_unit "$bot_unit" 'src/guildsync-discord-bot.js' <<UNIT
+[Unit]
+Description=GuildSync Discord bot
+After=network-online.target $backend_unit.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$(id -un)
+WorkingDirectory=$bot_dir
+ExecStart=$node_bin src/guildsync-discord-bot.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+    run sudo systemctl daemon-reload || die 'systemctl daemon-reload failed'
+    run sudo systemctl enable "$backend_unit.service" >/dev/null 2>&1 || true
+    if [ "$restart" -eq 1 ]; then
+        run sudo systemctl restart "$backend_unit.service" || die "could not start $backend_unit.service"
+        [ "$dry_run" -eq 1 ] || note "$backend_unit.service restarted"
+    else
+        note "$backend_unit.service left stopped (--no-restart)"
+    fi
+    return 0
+}
+
+start_bot_service() {
+    service="${bot_service:-guildsync-discord-bot.service}"
+    run sudo systemctl enable "$service" >/dev/null 2>&1 || true
+    if [ "$restart" -eq 1 ]; then
+        run sudo systemctl restart "$service" || die "could not start $service"
+        [ "$dry_run" -eq 1 ] || note "$service restarted"
+    else
+        note "$service left stopped (--no-restart)"
+    fi
+}
+
+wait_for_health() {
+    port="$(env_value "$backend_dir/.env" PORT)"
+    [ -n "$port" ] || port=3001
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] poll http://127.0.0.1:%s/health/live and /health/ready\n' "$port"
+        return 0
+    fi
+    attempt=0
+    while [ "$attempt" -lt 30 ]; do
+        if curl -fsS "http://127.0.0.1:$port/health/live" >/dev/null 2>&1 &&
+            curl -fsS "http://127.0.0.1:$port/health/ready" >/dev/null 2>&1; then
+            note "backend healthy on port $port"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 2
+    done
+    printf 'warning: /health/live or /health/ready did not answer on port %s within 60s; check journalctl -u guildsync-backend\n' "$port" >&2
+    return 1
+}
+
+migrations_done=0
+deploy_done=0
+services_done=0
+health_ok=0
+pending=0
+
+if [ "$setup" -eq 1 ]; then
+    printf '\nFinishing the installation...\n'
+    copy_env
+
+    backend_keys='DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET GUILDSYNC_JWT_SECRET GUILDSYNC_BOT_SOCKET_KEY MARIADB_USER MARIADB_PASSWORD MARIADB_DATABASE'
+    bot_keys='DISCORD_TOKEN DISCORD_CLIENT_ID DISCORD_GUILD_ID GUILDSYNC_BOT_KEY'
+
+    backend_ready=0
+    bot_ready=0
+    if [ "$dry_run" -eq 0 ]; then
+        env_ready "$backend_dir/.env" $backend_keys || backend_ready=1
+        env_ready "$bot_dir/.env" $bot_keys || bot_ready=1
+        if is_placeholder "$(env_value "$backend_dir/.env" GUILDSYNC_ESO_GUILD_ID)"; then
+            note 'GUILDSYNC_ESO_GUILD_ID is unset, so the backend starts in legacy ESO guild mode'
+        fi
+    fi
+
+    if [ "$backend_ready" -eq 0 ]; then
+        printf '\nApplying migrations...\n'
+        apply_migrations
+        migrations_done=1
+    else
+        note 'migrations skipped until the backend .env is filled in'
+    fi
+
+    if [ "$bot_ready" -eq 0 ]; then
+        printf '\nRegistering the Discord slash commands...\n'
+        deploy_commands
+        deploy_done=1
+    else
+        note 'slash command deployment skipped until the bot .env is filled in'
+    fi
+
+    if [ "$backend_ready" -eq 0 ] && [ "$bot_ready" -eq 0 ]; then
+        printf '\nInstalling and starting the services with sudo...\n'
+        if install_services; then
+            services_done=1
+            if [ "$restart" -eq 1 ]; then
+                start_bot_service
+                wait_for_health && health_ok=1
+            fi
+        fi
+    elif [ "$backend_ready" -eq 0 ]; then
+        printf '\nInstalling and starting the backend unit only; the bot .env is incomplete...\n'
+        if install_services; then
+            services_done=1
+            if [ "$restart" -eq 1 ]; then
+                wait_for_health && health_ok=1
+            fi
+        fi
+    else
+        note 'services skipped until both .env files are filled in'
+    fi
+fi
+
+printf '\nRemaining manual steps:\n'
+if [ "$dry_run" -eq 1 ]; then
+    printf '  Nothing (dry run): %s would be installed and started; no file, database, unit or Discord change was made.\n' "$release_tag"
+else
+    [ "$setup" -eq 1 ] || printf '  (--no-setup: .env files, migrations, slash commands and services were skipped)\n'
+    [ "$migrations_done" -eq 1 ] && printf '  1. migrations were applied by this run\n' || { printf '  1. fill in both .env files, then re-run this script to apply migrations/*.sql\n'; pending=1; }
+    [ "$deploy_done" -eq 1 ] && printf '  2. slash commands were registered by this run\n' || { printf '  2. cd %s && npm run deploy   # registers the slash commands\n' "$bot_dir"; pending=1; }
+    [ "$services_done" -eq 1 ] && printf '  3. systemd units are installed\n' || { printf '  3. systemd units: docs/GuildSync-1.2.7.md (re-run this script with sudo available to install them)\n'; pending=1; }
+    [ "$health_ok" -eq 1 ] && printf '  4. /health/live and /health/ready answered\n' || { printf '  4. check /health/live and /health/ready once the backend is running\n'; pending=1; }
+    if [ "$pending" -eq 0 ] && [ "$upgrade" -eq 1 ]; then
+        printf '  Nothing: %s is installed and running; .env, downloads and data from the previous install were kept.\n' "$release_tag"
+    elif [ "$pending" -eq 0 ]; then
+        printf '  Nothing: %s is installed and running. Keep .env and public/downloads on upgrades.\n' "$release_tag"
+    fi
 fi
