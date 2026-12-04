@@ -61,11 +61,22 @@ for (const [client, directory] of [['web', './web/src/'], ['desktop', '../../GO/
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'guildsync-history-layout-'));
     try {
       const file = path.join(temporary, 'history.html');
+      // A frame that finishes parsing before its load listener is attached
+      // never fires that event again, so gating on "the last frame loaded"
+      // left the results empty and failed with no measurements. Poll the
+      // frame documents instead and serialize once every table is complete.
       fs.writeFileSync(file, `<html><body>${cases.join('')}<pre id="layout-results"></pre><script>
         const frames = [...document.querySelectorAll('iframe')];
-        let remaining = frames.length;
-        frames.forEach(frame => frame.addEventListener('load', () => {
-          if (--remaining) return;
+        let attempts = 0;
+        function measure() {
+          const ready = frames.every(frame => {
+            const doc = frame.contentDocument;
+            return doc && doc.readyState === 'complete' && doc.querySelector('table')?.tBodies[0]?.rows[0];
+          });
+          if (!ready) {
+            if (++attempts < 400) setTimeout(measure, 25);
+            return;
+          }
           const results = frames.map(frame => {
             const doc = frame.contentDocument, table = doc.querySelector('table');
             const headers = [...table.querySelectorAll('th')];
@@ -82,7 +93,8 @@ for (const [client, directory] of [['web', './web/src/'], ['desktop', '../../GO/
               ticketTotal: table.tBodies[0].rows[0].children[headers.length - 2].textContent.trim()};
           });
           document.querySelector('#layout-results').textContent = JSON.stringify(results);
-        }));
+        }
+        measure();
       </script></body></html>`);
       const result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),

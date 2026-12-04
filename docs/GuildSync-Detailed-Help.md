@@ -276,9 +276,8 @@ Use each component's own `.env`/deployment environment. Restart the owning proce
 | `GUILDSYNC_JWT_SECRET` | Required; secret | Session token signing secret. |
 | `GUILDSYNC_TOKEN_TTL_SECONDS` | Commented out in the example; unused | Does not set session lifetime; current JWT signing does not apply this value. Do not rely on it for expiry. |
 | `GUILDSYNC_BOT_SOCKET_KEY` | Required; secret | Bot authentication shared key; match bot `GUILDSYNC_BOT_KEY`. |
-| `GUILDSYNC_CLIENT_VERSION` | Optional; stamped by release tooling | Written into `.env` by `tools/update-version.go` during a release. The backend reports the version in `package.json` and ignores this value, logging a warning when the two differ, so do not use it to offer a build. |
 | `GUILDSYNC_MIN_DESKTOP_VERSION` | Optional; blank disables | Minimum desktop client version allowed to connect. Blank or unset disables enforcement; otherwise use a release version such as `1.5.0`. |
-| `GUILDSYNC_DESKTOP_UPDATE_URL` | Optional; GitHub releases page | Fallback download page when no compatible local platform installer is available. Must be an HTTP(S) URL. |
+| `GUILDSYNC_DESKTOP_UPDATE_URL` | Optional; GuildSync2 releases page | Fallback download page when no compatible local platform installer is available; defaults to the GuildSync2 releases page. Must be an HTTP(S) URL. |
 | `GUILDSYNC_WEB_DIST_DIR` | Optional; backend `public` | Served web bundle directory. |
 | `GUILDSYNC_DOWNLOADS_DIR` | Optional; backend `public/downloads` | Installer ZIP directory. |
 | `MAFIA_WEB_DIST_DIR` | Optional; backend `mafia` | Files for the mafia guild chat site. |
