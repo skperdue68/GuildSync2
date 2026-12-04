@@ -71,6 +71,54 @@ Publishing a release with a tag such as `v1.4.0` overrides VERSION in the build 
 
 The release also includes `GuildSync-Server-<version>.zip`, containing backend runtime, newly compiled web assets, bot runtime, migrations and example configuration. It excludes local .env files, credentials, node_modules, old downloads and runtime data. Extract into a staging folder, back up the deployment, and copy runtime files into the corresponding NodeJS service directories. Preserve existing .env, credentials, downloads and persistent data. Run npm ci in backend and bot directories and restart using your existing service manager. Review and apply any required migrations through your normal deployment process. No automatic deployment occurs.
 
-On a Linux host without a checkout, `tools/fetch-server-release.sh` performs that download and extraction: it reads the release from the GitHub API (pass `--tag v1.4.0` to pin one, or `--prerelease` for the newest build), verifies the asset size and ZIP signature, and unpacks the bundle into `GuildSync-Server-<version>`. It refuses to replace a folder containing `.env` or `public/downloads`, so extract to a staging folder; the copy, `npm ci`, migration and restart steps above still apply.
+On a Linux host without a checkout, `tools/fetch-server-release.sh` performs that download and extraction: it reads the release from the GitHub API (pass `--tag v1.4.0` to pin one, or `--prerelease` for the newest build), verifies the asset size and ZIP signature, and unpacks the bundle into `~/GuildSync-Server` unless `--destination` says otherwise. It then runs `npm ci` in both service directories (pass `--no-install` to skip) and copies the matching `GuildSync-Setup-<version>-*.zip` assets of the same release into the backend's `public/downloads`, which is what lets the backend offer desktop clients an update; it refuses to replace a folder containing `.env`, because that is a live install. The copy, migration and restart steps above still apply.
+
+Upgrading an install made with an earlier run of the script: the default destination used to be `./GuildSync-Server-<version>` in the current directory, with the ZIP beside it. It is now `~/GuildSync-Server`, with the ZIP at `<destination>.zip`. Pass `--destination` and `--archive` to keep the old layout, or install the new tree beside the old one and copy `.env`, `public/downloads` and the state files across; a destination is still never replaced without `--force`, and `--force` still refuses a tree containing `.env`.
+
+### systemd units
+
+Both services run from the same tree but use different entry files, so set the working directory and the entry together; copying one unit into the other is how they end up swapped. Replace `stephanie` with the account that owns the tree, and drop `mariadb.service` from `After=` when the database is on another host.
+
+```ini
+# /etc/systemd/system/guildsync-backend.service
+[Unit]
+Description=GuildSync backend
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stephanie
+WorkingDirectory=/home/stephanie/GuildSync-Server/NodeJS/GuildSync-Backend-Server
+ExecStart=/usr/bin/node guildsync-backend-server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```ini
+# /etc/systemd/system/guildsync-discord-bot.service
+[Unit]
+Description=GuildSync Discord bot
+After=network-online.target guildsync-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stephanie
+WorkingDirectory=/home/stephanie/GuildSync-Server/NodeJS/GuildSync-Discord-Bot
+ExecStart=/usr/bin/node src/guildsync-discord-bot.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The backend entry is `guildsync-backend-server.js` in the package root; the bot entry is `src/guildsync-discord-bot.js` under the bot package. Each directory needs its own `.env`, and the bot registers its slash commands once with `npm run deploy` from the bot directory.
 
 
