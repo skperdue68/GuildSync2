@@ -186,22 +186,44 @@ func (a *App) CommitGuildSyncRosterData(filePath string, fileName string) GuildS
 
 	originalText := string(originalBytes)
 
+	cleanedText, clearedGuildList := replaceLuaBracketSubtable(originalText, "guildList", renderEmptyGuildListSection())
+	cleanedText, clearedRosterEvents := replaceLuaBracketSubtable(cleanedText, "rosterEvents", renderEmptyLuaTableSection("rosterEvents"))
+
+	// The desktop watches this file, so every write starts another collect and
+	// upload. Rewriting it without clearing a section re-uploads the same events
+	// forever, so report the miss instead of touching the file.
+	if !clearedGuildList && !clearedRosterEvents {
+		baseResult.Message = fmt.Sprintf("Roster backend ACK received, but neither the guildList nor the rosterEvents section was found in %s, so nothing was cleared. The file was left unchanged; check the add-on's SavedVariables key names.", fileName)
+		return baseResult
+	}
+
+	if cleanedText == originalText || compactLuaWhitespace(cleanedText) == compactLuaWhitespace(originalText) {
+		baseResult.OK = true
+		baseResult.Message = fmt.Sprintf("Roster backend ACK received. %s had no pending guildlist or roster events to clear.", fileName)
+		return baseResult
+	}
+
 	backupPath, err := createGuildSyncSavedVarsBackup(filePath, originalBytes)
 	if err != nil {
 		baseResult.Message = fmt.Sprintf("Roster backend ACK received, but backup file could not be written: %v", err)
 		return baseResult
 	}
 
-	cleanedText, _ := replaceLuaBracketSubtable(originalText, "guildList", renderEmptyGuildListSection())
-	cleanedText, _ = replaceLuaBracketSubtable(cleanedText, "rosterEvents", renderEmptyLuaTableSection("rosterEvents"))
-
 	if err := os.WriteFile(filePath, []byte(cleanedText), info.Mode().Perm()); err != nil {
 		baseResult.Message = fmt.Sprintf("Roster backend ACK received, but SavedVariables file could not be cleared: %v", err)
 		return baseResult
 	}
 
+	clearedSections := []string{}
+	if clearedGuildList {
+		clearedSections = append(clearedSections, "guildList")
+	}
+	if clearedRosterEvents {
+		clearedSections = append(clearedSections, "rosterEvents")
+	}
+
 	baseResult.OK = true
-	baseResult.Message = fmt.Sprintf("Backend confirmed roster data. Cleared guildList and rosterEvents from %s.", fileName)
+	baseResult.Message = fmt.Sprintf("Backend confirmed roster data. Cleared %s from %s.", strings.Join(clearedSections, " and "), fileName)
 	baseResult.Data = map[string]interface{}{
 		"backup_path": backupPath,
 	}
@@ -320,6 +342,13 @@ func renderEmptyGuildListSection() string {
 
 func renderEmptyLuaTableSection(key string) string {
 	return fmt.Sprintf("[\"%s\"] = \n{\n}", luaString(key))
+}
+
+// compactLuaWhitespace drops spacing so the change check ignores indentation and
+// line breaks. A section that is already empty can render differently from the
+// file's own formatting; that alone must not rewrite the file and wake the watcher.
+func compactLuaWhitespace(text string) string {
+	return strings.Join(strings.Fields(text), "")
 }
 
 func indentLuaReplacement(replacement string, indent string) string {
