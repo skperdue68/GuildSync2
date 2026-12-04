@@ -7,18 +7,20 @@
 # configuration.
 #
 # Usage:
-#   tools/fetch-server-release.sh [-d DEST] [-t TAG] [--prerelease] [-f] [-z ARCHIVE]
+#   tools/fetch-server-release.sh [-d DEST] [-t TAG] [--prerelease] [-f] [-i] [-z ARCHIVE]
 #
 #   -d, --destination DIR   where the GuildSync-Server tree is extracted
-#                           (default: ./GuildSync-Server-<version>)
+#                           (default: ~/GuildSync-Server)
 #   -t, --tag TAG           release tag to fetch, for example v2.2.12-beta
 #                           (default: the release GitHub reports as current)
 #       --prerelease        take the newest published release even if GitHub marks
 #                           it as a prerelease
 #   -f, --force             replace an existing extracted tree at the destination
 #                           (refused when it holds .env or public/downloads)
+#   -i, --install           run npm ci in the backend and bot directories once the
+#                           tree is in place (needs npm and network access)
 #   -z, --archive FILE      where to keep the downloaded ZIP
-#                           (default: ./GuildSync-Server-<version>.zip)
+#                           (default: beside the destination)
 #   -r, --repository NAME   owner/name to fetch from
 #                           (default: skperdue68/GuildSync2)
 #   -h, --help              show this help
@@ -32,11 +34,12 @@ token="${GITHUB_TOKEN:-}"
 tag=""
 prerelease=0
 force=0
+install=0
 dest=""
 archive=""
 
 usage() {
-    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set -euo pipefail$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
 }
 
 die() {
@@ -62,6 +65,8 @@ while [ "$#" -gt 0 ]; do
             prerelease=1; shift ;;
         -f|--force)
             force=1; shift ;;
+        -i|--install)
+            install=1; shift ;;
         -h|--help)
             usage; exit 0 ;;
         *)
@@ -145,7 +150,10 @@ if [ "$version" != "${release_tag#v}" ]; then
     printf 'warning: asset version %s does not match release tag %s\n' "$version" "$release_tag" >&2
 fi
 
-[ -n "$dest" ] || dest="GuildSync-Server-$version"
+if [ -z "$dest" ]; then
+    [ -n "${HOME:-}" ] || die 'HOME is not set; pass --destination'
+    dest="$HOME/GuildSync-Server"
+fi
 [ "$dest" = "/" ] && die 'refusing to use / as the destination'
 case "$dest" in
     */.|*/..|.|..) die "refusing to use $dest as the destination" ;;
@@ -162,7 +170,7 @@ if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest" 2>/dev/null || 
     fi
 fi
 
-[ -n "$archive" ] || archive="$asset_name"
+[ -n "$archive" ] || archive="$(dirname "$dest")/$asset_name"
 archive_parent="$(dirname "$archive")"
 [ -d "$archive_parent" ] || mkdir -p "$archive_parent"
 [ -w "$archive_parent" ] || die "cannot write the archive to $archive_parent"
@@ -211,6 +219,16 @@ if [ -e "$dest" ]; then
 fi
 mv "$inner" "$dest"
 
+backend_dir="$dest/NodeJS/GuildSync-Backend-Server"
+bot_dir="$dest/NodeJS/GuildSync-Discord-Bot"
+
+if [ "$install" -eq 1 ]; then
+    command -v npm >/dev/null 2>&1 || die 'npm is required for --install'
+    printf '\nInstalling dependencies with npm ci...\n'
+    ( cd "$backend_dir" && npm ci ) || die "npm ci failed in $backend_dir"
+    ( cd "$bot_dir" && npm ci ) || die "npm ci failed in $bot_dir"
+fi
+
 file_count="$(find "$dest" -type f | wc -l | tr -d ' ')"
 migration_count="$(find "$dest/NodeJS/GuildSync-Backend-Server/migrations" -name '*.sql' -type f | wc -l | tr -d ' ')"
 version_file="$(tr -d '\r\n' <"$dest/VERSION")"
@@ -225,6 +243,7 @@ printf '  bot        : %s\n' "$bot_version"
 printf '  migrations : %s\n' "$migration_count"
 printf '  tree       : %s\n' "$dest"
 printf '  archive    : %s\n' "$archive"
+if [ "$install" -eq 1 ]; then printf '  npm ci     : installed\n'; fi
 
 if [ "$version_file" != "$backend_version" ] || [ "$version_file" != "$bot_version" ]; then
     printf 'warning: VERSION and the package.json versions disagree; check the release before deploying\n' >&2
@@ -236,11 +255,10 @@ case "$release_tag" in
         fi ;;
 esac
 
-backend_dir="$dest/NodeJS/GuildSync-Backend-Server"
-bot_dir="$dest/NodeJS/GuildSync-Discord-Bot"
+if [ "$install" -eq 1 ]; then install_note=' (done)'; else install_note=''; fi
 printf '\nNext steps (no git checkout needed):\n'
-printf '  1. cd %s && npm ci\n' "$backend_dir"
-printf '  2. cd %s && npm ci\n' "$bot_dir"
-printf '  3. New install: copy .env.example to .env and fill it in. Existing install: copy the runtime files over your service folders and keep .env, public/downloads and logs.\n'
+printf '  1. npm ci in the backend and bot directories%s\n' "$install_note"
+printf '  2. cd %s && npm run deploy   # registers the slash commands\n' "$bot_dir"
+printf '  3. Copy .env.example to .env in both directories and fill it in; keep .env, public/downloads and logs on upgrades.\n'
 printf '  4. Apply migrations/*.sql in filename order (all are CREATE TABLE IF NOT EXISTS and safe to re-run).\n'
-printf '  5. Restart the backend and bot, then check /health/live and /health/ready.\n'
+printf '  5. Start both services (systemd units: docs/GuildSync-1.2.7.md) and check /health/live and /health/ready.\n'
