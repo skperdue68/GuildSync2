@@ -71,4 +71,6 @@ Publishing a release with a tag such as `v1.4.0` overrides VERSION in the build 
 
 The release also includes `GuildSync-Server-<version>.zip`, containing backend runtime, newly compiled web assets, bot runtime, migrations and example configuration. It excludes local .env files, credentials, node_modules, old downloads and runtime data. Extract into a staging folder, back up the deployment, and copy runtime files into the corresponding NodeJS service directories. Preserve existing .env, credentials, downloads and persistent data. Run npm ci in backend and bot directories and restart using your existing service manager. Review and apply any required migrations through your normal deployment process. No automatic deployment occurs.
 
+On a Linux host without a checkout, `tools/fetch-server-release.sh` performs that download and extraction: it reads the release from the GitHub API (pass `--tag v1.4.0` to pin one, or `--prerelease` for the newest build), verifies the asset size and ZIP signature, and unpacks the bundle into `GuildSync-Server-<version>`. It refuses to replace a folder containing `.env` or `public/downloads`, so extract to a staging folder; the copy, `npm ci`, migration and restart steps above still apply.
+
 

@@ -34,7 +34,7 @@ Run the web build before `node --test`; the existing bundle test verifies the ac
 
 For the desktop, install Go, Node and the project-supported Wails CLI/platform dependencies, then run `wails3 dev -config build/config.yml` or `wails3 build` in `GO/GuildSync-Frontend-Client`. For a standalone frontend build, first run `wails3 generate bindings`, then `npm ci` and `npm run build` in `frontend`. The tracked empty `frontend/dist/.gitkeep` satisfies Go's embed directive before the first build; its source copy in `frontend/public/.gitkeep` preserves it across Vite builds. A usable desktop app still requires actual generated frontend output.
 
-For packaged server deployments, use `GuildSync-Server-<version>.zip` from the matching GitHub Release: it still contains freshly compiled web assets. See the release guide for preserving local configuration and installing backend/bot dependencies.
+For packaged server deployments, use `GuildSync-Server-<version>.zip` from the matching GitHub Release: it still contains freshly compiled web assets. On a Linux host without a checkout, `tools/fetch-server-release.sh` downloads and extracts that ZIP instead (pass `--tag v<version>` to pin a release). See the release guide for preserving local configuration and installing backend/bot dependencies.
 
 ## Existing installations and downloads
 
