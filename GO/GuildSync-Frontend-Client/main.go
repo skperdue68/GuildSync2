@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"os"
 	"runtime"
 
@@ -19,6 +20,17 @@ var appIcon []byte
 var trayIcon []byte
 
 func main() {
+	if isInstallerPreferenceReset(os.Args[1:]) {
+		path, err := desktopPreferencesPath()
+		if err == nil {
+			err = resetInstalledStartupPreference(path)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Could not reset Start minimized:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	loadOptionalEnvFile()
 	service := NewApp(appIcon, trayIcon)
 	// A login item starts the client with the window hidden, from the tray.

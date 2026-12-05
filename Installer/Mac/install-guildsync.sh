@@ -182,6 +182,8 @@ OSA
     replace_managed_path "$TMP_PAYLOAD/ESO/$addon" "$addons_dir" "$addon"
   done
   [[ -d "$install_parent/GuildSync.app/Contents/MacOS" ]] || { echo 'Application verification failed' >&2; return 1; }
+  # Run outside the elevated copy helper so preferences belong to the user.
+  "$install_parent/GuildSync.app/Contents/MacOS/GuildSync" --reset-start-minimized
   if [[ -d "$HOME/Desktop" && ( ! -e "$HOME/Desktop/GuildSync.app" || -L "$HOME/Desktop/GuildSync.app" ) ]]; then
     ln -sfn "$install_parent/GuildSync.app" "$HOME/Desktop/GuildSync.app" || echo 'Could not create desktop shortcut; application is installed.'
   fi
