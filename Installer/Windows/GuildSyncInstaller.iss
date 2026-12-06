@@ -59,6 +59,21 @@ Filename: "{cmd}"; Parameters: "/C if not exist ""{app}\.env"" if exist ""{app}\
 var
   ESOAddonPage: TInputDirWizardPage;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    { Reset only the installing user's window/tray preferences, even after elevation. }
+    if not ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'),
+      '--reset-window-preferences', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('GuildSync was installed, but Start minimized and Close to tray could not be reset. Please turn them off in the profile menu.');
+    if ResultCode <> 0 then
+      RaiseException('GuildSync was installed, but its startup preferences could not be updated. Please turn off Start minimized and Close to tray in the profile menu.');
+  end;
+end;
+
 procedure InitializeWizard;
 begin
   WizardForm.WelcomeLabel2.Caption := 'This installer will install GuildSync version {#MyAppVersion} on your computer.';

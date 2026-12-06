@@ -9,7 +9,7 @@ import (
 )
 
 // DesktopPreferences holds window/tray and login behaviour that the profile menu
-// exposes. It is stored next to the window state so a reinstall keeps it.
+// exposes. Installers reset StartMinimized and CloseToTray; other choices are retained.
 type DesktopPreferences struct {
 	CloseToTray           bool   `json:"closeToTray"`
 	StartMinimized        bool   `json:"startMinimized"`
