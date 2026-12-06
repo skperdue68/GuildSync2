@@ -1,7 +1,45 @@
-.sheets-export-inner{display:grid;gap:12px}
+/* This eight-column queue must not inherit the Discord roster column widths. */
+.sheets-export-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
 .sheets-export-inner .community-toolbar{align-items:center}
-.sheets-export-id{display:block;font-size:11px;opacity:.65}
-.sheets-export-error{max-width:240px;overflow-wrap:anywhere}
-.sheets-export-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.sheets-export-actions .refresh-discord-button{padding:5px 10px;font-size:12px}
-.sheets-export-inner .discord-reminder-table td{vertical-align:top}
+.sheets-export-table-shell{min-width:0;width:100%;container-type:inline-size}
+.sheets-export-table{width:100%;table-layout:fixed;border-collapse:collapse;color:#D9E2F4;font-size:13px}
+.sheets-export-caption{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sheets-export-table th,.sheets-export-table td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid rgba(148,163,184,.18);overflow-wrap:anywhere;line-height:1.45}
+.sheets-export-table th{background:#112246;color:#DCE6F7;font-weight:800}
+.sheets-export-table th:nth-child(1){width:15%}
+.sheets-export-table th:nth-child(2){width:13%}
+.sheets-export-table th:nth-child(3){width:7%}
+.sheets-export-table th:nth-child(4){width:6%}
+.sheets-export-table th:nth-child(5){width:6%}
+.sheets-export-table th:nth-child(6){width:13%}
+.sheets-export-table th:nth-child(7){width:24%}
+.sheets-export-table th:nth-child(8){width:16%}
+.sheets-export-id{display:block;font-size:11px;opacity:.75;margin-top:3px}
+.sheets-export-error{white-space:pre-wrap;word-break:normal}
+.sheets-export-actions{display:flex;flex-wrap:wrap;gap:6px}
+.sheets-export-actions .refresh-discord-button{padding:6px 8px;font-size:12px;white-space:nowrap;width:auto;flex:0 0 auto}
+@media(max-width:1200px),(pointer:coarse){
+ .sheets-export-table,.sheets-export-table tbody{display:block;width:100%}
+ .sheets-export-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .sheets-export-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:14px;margin-bottom:12px;border:1px solid rgba(148,163,184,.22);border-radius:12px;background:rgba(8,18,42,.44)}
+ .sheets-export-table td{display:block;min-width:0;padding:4px 0;border:0}
+ .sheets-export-table td::before{content:attr(data-label);display:block;margin-bottom:3px;color:#94A3B8;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+ .sheets-export-table td:nth-child(7),.sheets-export-table td:nth-child(8){grid-column:1/-1}
+}
+
+/* A report card can be narrower than its window, including touch layouts. */
+@container(max-width:1100px){
+ .sheets-export-table,.sheets-export-table tbody{display:block;width:100%}
+ .sheets-export-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .sheets-export-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:14px;margin-bottom:12px;border:1px solid rgba(148,163,184,.22);border-radius:12px;background:rgba(8,18,42,.44)}
+ .sheets-export-table td{display:block;min-width:0;padding:4px 0;border:0}
+ .sheets-export-table td::before{content:attr(data-label);display:block;margin-bottom:3px;color:#94A3B8;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+ .sheets-export-table td:nth-child(7),.sheets-export-table td:nth-child(8){grid-column:1/-1}
+}
+@media(max-width:420px){.sheets-export-table tr{grid-template-columns:minmax(0,1fr)}}
+
+.sheets-export-actions .sheets-export-process{background:#166534;border-color:#22c55e;box-shadow:none;color:#fff}
+.sheets-export-actions .sheets-export-process:hover{background:#15803d}
+.sheets-export-actions .sheets-export-cancel{background:#991b1b;border-color:#f87171;box-shadow:none;color:#fff}
+.sheets-export-actions .sheets-export-cancel:hover{background:#b91c1c}
+.sheets-export-actions .refresh-discord-button:disabled{opacity:.6;cursor:wait}

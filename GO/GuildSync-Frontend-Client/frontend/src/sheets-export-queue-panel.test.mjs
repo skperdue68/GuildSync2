@@ -85,3 +85,33 @@ test('member names are escaped before they reach the table', async () => {
   assert.match(card.nodes['[data-sheets-export-results]'].innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.doesNotMatch(card.nodes['[data-sheets-export-results]'].innerHTML, /<img src=x/);
 });
+
+test('the queue deduplicates transaction IDs and sorts numerically instead of by retry time', async () => {
+  const card = fakeCard();
+  const exports = ['100', '9', '10', '9', '9007199254740993', '9007199254740992'].map(eventId => ({...row,eventId,accountName:`Member-${eventId}`}));
+  const panel = createSheetsExportQueuePanel({request:async()=>reply(exports),canAdmin:()=>true});
+  await panel.load({querySelector:()=>card});
+  const html=card.nodes['[data-sheets-export-results]'].innerHTML;
+  assert.deepEqual([...html.matchAll(/Transaction (\d+)</g)].map(match=>match[1]),['9','10','100','9007199254740992','9007199254740993']);
+  assert.match(card.nodes['[data-sheets-export-summary]'].textContent,/5 purchases waiting/);
+  assert.match(html,/>PROCESS<\/button>/);
+  assert.match(html,/>CANCEL<\/button>/);
+});
+
+for(const action of ['retry','stop']) test(`${action} preserves the Admin scroll position through pending and settled updates`,async()=>{
+  const card=fakeCard();
+  const scroll={scrollTop:760,scrollLeft:0,parentElement:null};
+  card.parentElement=scroll;
+  let html='';
+  Object.defineProperty(card.nodes['[data-sheets-export-results]'],'innerHTML',{
+    get:()=>html,set:value=>{html=value;scroll.scrollTop=0;}
+  });
+  const panel=createSheetsExportQueuePanel({request:async event=>reply(event.includes('action')&&action==='stop'?[]:[row]),canAdmin:()=>true});
+  const root={querySelector:()=>card};
+  panel.wire(root);await panel.load(root);
+  scroll.scrollTop=760;
+  card.handlers.click({target:{closest:()=>({dataset:{sheetsExportAction:action,sheetsExportEvent:row.eventId,sheetsExportSpreadsheet:row.spreadsheetId}})}});
+  assert.equal(scroll.scrollTop,760,'pending update jumped');
+  await settle();
+  assert.equal(scroll.scrollTop,760,'settled update jumped');
+});
