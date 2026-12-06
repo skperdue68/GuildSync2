@@ -1,17 +1,51 @@
-# GuildSync user settings
+# GuildSync Desktop Client - Optional Configuration Overrides
 #
-# This file is intentionally named .txt so it is easy to find and edit.
-# Lines starting with # are comments.
-# Use KEY=value format.
+# Why this file exists
+# Some users found the hidden .env file difficult to locate or edit.
+# GuildSyncSettings.txt provides an easier-to-find, plain-text alternative for
+# the same desktop startup settings. You do not need to use both files.
 #
-# Settings in this file override matching settings from the hidden .env file.
-
-# The ESO SavedVariables directory now belongs to your GuildSync account. Open the
-# profile menu (top-right avatar) and choose User Settings to change it. A value left
-# in SAVED_VARS_DIR below is moved into the database the first time you sign in, and
-# the database is used from then on.
-
-# Obsolete in the desktop client. To override receipt recipients for testing,
-# set GUILDSYNC_DEPOSIT_MAIL_FORCE_RECIPIENT in
-# NodeJS/GuildSync-Backend-Server/.env.
-# GUILDSYNC_DEPOSIT_MAIL_FORCE_RECIPIENT=
+# Which settings take priority?
+# - In the same folder, GuildSync reads .env first and GuildSyncSettings.txt
+#   second. Matching values in this file therefore override values in .env.
+# - Settings managed inside GuildSync, such as your account's SavedVariables
+#   folder, use the saved application/account preference instead of a file hint.
+#   When an in-app setting is available, change it there.
+# - Environment variables supplied directly by the operating system take
+#   priority over values read from either file.
+#
+# GuildSync checks the folder containing its executable, then its current
+# working folder. In each folder it reads .env before GuildSyncSettings.txt.
+# If these folders differ, values from the working folder are read last.
+#
+# How to use this file
+# Most users can leave this file blank or remove it. GuildSync runs without it,
+# using its built-in defaults and saved preferences.
+# To override a desktop startup setting, add one KEY=value entry per line.
+# Use the setting names documented in the desktop .env.example file.
+# Lines beginning with # are comments and do not change any settings.
+# Restart GuildSync after editing startup settings in this file.
+#
+# This file is for the desktop client only. Backend and Discord bot settings
+# belong in their own .env files; never put their secrets in this client file.
+#
+# ESO SavedVariables folder
+# Open the profile menu (your avatar in the upper-right corner) and choose
+# User Settings to select the folder. GuildSync saves it with your account.
+# You do not need to configure the folder in this file or in .env.
+#
+# An existing SAVED_VARS_DIR value is a legacy migration hint. If your account
+# has no folder saved, GuildSync can import that value into your account.
+# After migration, the old entry can be removed; manage the folder in GuildSync.
+#
+# Startup preferences
+# Options such as Start minimized and Start GuildSync on login are saved by
+# the desktop client, not in this file. Changing release defaults alone does
+# not overwrite saved choices. Installers can reset Start minimized and Close
+# to tray so the next launch is visible and closing the window exits the app.
+# Other saved preferences are retained.
+#
+# Retired desktop setting
+# GUILDSYNC_DEPOSIT_MAIL_FORCE_RECIPIENT is no longer used by the desktop.
+# Receipt-recipient overrides for testing belong in the backend server's .env:
+# NodeJS/GuildSync-Backend-Server/.env
