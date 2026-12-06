@@ -18,5 +18,5 @@
     "test": "node --test mafia-site.test.js mafia-live-rows.test.js"
   },
   "type": "module",
-  "version": "2.3.2"
+  "version": "2.3.3"
 }

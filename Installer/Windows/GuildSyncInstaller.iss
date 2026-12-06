@@ -1,7 +1,7 @@
 #ifndef MyAppVersion
-#define MyAppVersion "2.3.2"
+#define MyAppVersion "2.3.3"
 #endif
-#define MyAppNumericVersion "2.3.2"
+#define MyAppNumericVersion "2.3.3"
 #ifndef SourceRoot
 #define SourceRoot "payload"
 #endif
@@ -22,7 +22,7 @@ DisableDirPage=no
 DisableWelcomePage=no
 DefaultGroupName=GuildSync
 OutputDir={#OutputRoot}
-OutputBaseFilename=GuildSync-Setup-2.3.2-Windows
+OutputBaseFilename=GuildSync-Setup-2.3.3-Windows
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
