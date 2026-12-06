@@ -31,7 +31,7 @@ Afterward, you should still see GuildSync prompts asking you to select folders:
 1. **GuildSync application destination:** choose **Applications** unless you want the app elsewhere. With this default, the installed application will be `/Applications/GuildSync.app`.
 2. **ESO add-on destination:** choose your actual ESO **AddOns** folder. For the usual North American setup, this is `~/Documents/Elder Scrolls Online/live/AddOns`. An EU setup may use `~/Documents/Elder Scrolls Online/liveeu/AddOns`; use the folder your ESO installation actually uses.
 
-Select **AddOns itself**, not `live` and not an individual `GuildSyncBanking`, `GuildSyncRoster`, or `GuildSyncApplications` folder. The installer places those three add-on folders inside AddOns for you.
+Select **AddOns itself**, not `live` and not an individual add-on folder. The installer places six add-on folders inside AddOns for you: **GuildSyncBanking**, **GuildSyncRoster**, **GuildSyncApplications**, **GuildSyncTrader**, **GuildSyncChat** and **GuildSyncDiscordReminder**.
 
 If no GuildSync prompts appear, check behind other windows. Open **Finder → Applications → GuildSync Installer** manually if necessary. If macOS blocks that app, use **Open Anyway** for it as described above. Avoid starting another copy while an installer is already waiting for your folder choices.
 

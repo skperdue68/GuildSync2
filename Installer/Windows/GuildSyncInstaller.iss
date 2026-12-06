@@ -44,6 +44,7 @@ Source: "{#SourceRoot}\ESO\GuildSyncRoster\*"; DestDir: "{code:GetESOAddonDir}\G
 Source: "{#SourceRoot}\ESO\GuildSyncApplications\*"; DestDir: "{code:GetESOAddonDir}\GuildSyncApplications"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#SourceRoot}\ESO\GuildSyncTrader\*"; DestDir: "{code:GetESOAddonDir}\GuildSyncTrader"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#SourceRoot}\ESO\GuildSyncDiscordReminder\*"; DestDir: "{code:GetESOAddonDir}\GuildSyncDiscordReminder"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SourceRoot}\ESO\GuildSyncChat\*"; DestDir: "{code:GetESOAddonDir}\GuildSyncChat"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{group}\GuildSync"; Filename: "{app}\{#MyAppExeName}"

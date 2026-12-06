@@ -32,6 +32,9 @@ See [GuildSync account roles](GuildSync-Roles.md) for the Viewer/User/Admin perm
 | ESO GuildSyncBanking | Collects cached guild gold-deposit history; classifies base tickets; sends receipt mail written into its queue. |
 | ESO GuildSyncRoster | Collects roster/history events and optional current-member snapshots. |
 | ESO GuildSyncApplications | Captures application decisions and prepares configured welcome actions. |
+| ESO GuildSyncTrader | Records guild trader sales for the invoice messages the bot sends. |
+| ESO GuildSyncChat | Records guild chat and recorder sessions for the Guild Chat log. |
+| ESO GuildSyncDiscordReminder | Sends queued reminder mail in ESO and reports delivery results back to GuildSync. |
 | GuildSync desktop app | Discord login, local SavedVariables watchers, reliable uploads, local backups, receipt queue writes, and operator screens. |
 | GuildSync web app | Server-backed browsing and administration; does not access a user's local ESO SavedVariables. |
 | Node.js backend / MariaDB | Authentication, durable records, account links, bonus policies, receipts, spreadsheet coordination, archive result persistence, and onboarding state. |
@@ -85,7 +88,7 @@ Raffle commands return ephemeral results by default. Optional channel announceme
 
 ## ESO command reference
 
-Install add-on folders in the ESO `live/AddOns` directory. Exported `.lua` data belongs in `live/SavedVariables`. GuildSyncBanking and GuildSyncRoster require **LibHistoire**; GuildSyncApplications requires **LibAddonMenu-2.0**. Add-on manifests currently declare version 1.2.7 and API 101050. Banking and roster target the guild name **Alphabet Mafia**, case-insensitively; that target is currently in Lua source, not a `.env` setting.
+Install add-on folders in the ESO `live/AddOns` directory. Exported `.lua` data belongs in `live/SavedVariables`. GuildSyncBanking and GuildSyncRoster require **LibHistoire**; GuildSyncApplications requires **LibAddonMenu-2.0**. Add-on manifests declare API 101051 and keep their own version numbers. Banking and roster target the guild name **Alphabet Mafia**, case-insensitively; that target is currently in Lua source, not a `.env` setting.
 
 Commands are typed in **ESO chat**. Arguments are case-insensitive and trimmed. There are no additional registered slash aliases.
 
@@ -465,7 +468,7 @@ Current repository packaging note: the roster manifest names `GSRData.lua`, but 
 | Sparse saved fields | [raffle-archive-cells.js](../NodeJS/GuildSync-Backend-Server/raffle-archive-cells.js), [raffle-results.js](../NodeJS/GuildSync-Backend-Server/raffle-results.js) |
 | Bonus calculation | [raffle-bonus.js](../NodeJS/GuildSync-Backend-Server/raffle-bonus.js) |
 | Onboarding worker/store | [member-onboarding.js](../NodeJS/GuildSync-Discord-Bot/src/member-onboarding.js), [discord-onboarding.js](../NodeJS/GuildSync-Backend-Server/discord-onboarding.js) |
-| ESO add-ons | [Banking](../ESO/GuildSyncBanking/GuildSyncBanking.lua), [Roster](../ESO/GuildSyncRoster/GuildSyncRoster.lua), [Applications](../ESO/GuildSyncApplications/GuildSyncApplications.lua) |
+| ESO add-ons | [Banking](../ESO/GuildSyncBanking/GuildSyncBanking.lua), [Roster](../ESO/GuildSyncRoster/GuildSyncRoster.lua), [Applications](../ESO/GuildSyncApplications/GuildSyncApplications.lua), [Trader](../ESO/GuildSyncTrader/GuildSyncTrader.lua), [Chat](../ESO/GuildSyncChat/GuildSyncChat.lua), [Discord Reminder](../ESO/GuildSyncDiscordReminder/GuildSyncDiscordReminder.lua) |
 
 External protocol references: [Discord threads](https://github.com/discord/discord-api-docs/blob/main/developers/topics/threads.mdx), [Discord permissions](https://github.com/discord/discord-api-docs/blob/main/developers/topics/permissions.mdx), and [Apps Script deployment setup](google-apps-script-setup.md). Repository behavior is defined by the source files above.
 
