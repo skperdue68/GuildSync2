@@ -10,7 +10,7 @@ import (
 // Installers invoke this command as the installing user, before any Wails
 // initialization. Ordinary launches must preserve the user's later opt-in.
 func isInstallerPreferenceReset(args []string) bool {
-	return len(args) == 1 && args[0] == "--reset-start-minimized"
+	return len(args) == 1 && args[0] == "--reset-window-preferences"
 }
 
 func resetInstalledStartupPreference(path string) error {
@@ -29,6 +29,7 @@ func resetInstalledStartupPreference(path string) error {
 		return fmt.Errorf("desktop preferences must be a JSON object")
 	}
 	fields["startMinimized"] = json.RawMessage("false")
+	fields["closeToTray"] = json.RawMessage("false")
 	data, err = json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		return err

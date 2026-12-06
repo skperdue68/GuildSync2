@@ -26,7 +26,7 @@ func main() {
 			err = resetInstalledStartupPreference(path)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Could not reset Start minimized:", err)
+			fmt.Fprintln(os.Stderr, "Could not reset window/tray preferences:", err)
 			os.Exit(1)
 		}
 		return

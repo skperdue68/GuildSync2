@@ -65,12 +65,12 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    { Reset only the installing user's visibility preference, even after elevation. }
+    { Reset only the installing user's window/tray preferences, even after elevation. }
     if not ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'),
-      '--reset-start-minimized', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('GuildSync was installed, but Start minimized could not be reset. Please turn it off in the profile menu.');
+      '--reset-window-preferences', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('GuildSync was installed, but Start minimized and Close to tray could not be reset. Please turn them off in the profile menu.');
     if ResultCode <> 0 then
-      RaiseException('GuildSync was installed, but its startup preferences could not be updated. Please turn off Start minimized in the profile menu.');
+      RaiseException('GuildSync was installed, but its startup preferences could not be updated. Please turn off Start minimized and Close to tray in the profile menu.');
   end;
 end;
 

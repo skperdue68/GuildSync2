@@ -149,8 +149,8 @@ func installPayload(installDir, addonsDir string) error {
 		exePath := filepath.Join(installDir, exeName)
 		if _, err := os.Stat(exePath); err == nil {
 			_ = os.Chmod(exePath, 0755)
-			if output, err := exec.Command(exePath, "--reset-start-minimized").CombinedOutput(); err != nil {
-				return fmt.Errorf("reset Start minimized: %w: %s", err, output)
+			if output, err := exec.Command(exePath, "--reset-window-preferences").CombinedOutput(); err != nil {
+				return fmt.Errorf("reset window/tray preferences: %w: %s", err, output)
 			}
 			if err := createDesktopFiles(exePath, installDir); err != nil {
 				return err

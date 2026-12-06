@@ -24,18 +24,18 @@ func TestInstallerResetPreservesOtherPreferences(t *testing.T) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if fields["startMinimized"] != false || fields["startAtLogin"] != false || fields["closeToTray"] != true || fields["futureOption"] != "keep" {
+	if fields["startMinimized"] != false || fields["startAtLogin"] != false || fields["closeToTray"] != false || fields["futureOption"] != "keep" {
 		t.Fatalf("unexpected preferences: %s", data)
 	}
 }
 
 func TestOnlyInstallerCommandResetsPreference(t *testing.T) {
-	for _, args := range [][]string{nil, {"--start-hidden"}, {"--other", "--reset-start-minimized"}} {
+	for _, args := range [][]string{nil, {"--start-hidden"}, {"--other", "--reset-window-preferences"}} {
 		if isInstallerPreferenceReset(args) {
 			t.Fatalf("ordinary arguments requested reset: %v", args)
 		}
 	}
-	if !isInstallerPreferenceReset([]string{"--reset-start-minimized"}) {
+	if !isInstallerPreferenceReset([]string{"--reset-window-preferences"}) {
 		t.Fatal("installer command not recognized")
 	}
 }
