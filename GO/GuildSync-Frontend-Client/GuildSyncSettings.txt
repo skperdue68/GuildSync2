@@ -41,8 +41,9 @@
 # Startup preferences
 # Options such as Start minimized and Start GuildSync on login are saved by
 # the desktop client, not in this file. Changing release defaults alone does
-# not overwrite saved choices. Installers can reset Start minimized so the
-# next launch is visible; other saved preferences are retained.
+# not overwrite saved choices. Installers can reset Start minimized and Close
+# to tray so the next launch is visible and closing the window exits the app.
+# Other saved preferences are retained.
 #
 # Retired desktop setting
 # GUILDSYNC_DEPOSIT_MAIL_FORCE_RECIPIENT is no longer used by the desktop.
