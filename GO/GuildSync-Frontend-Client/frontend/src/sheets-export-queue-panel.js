@@ -18,17 +18,17 @@ export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
   const wired = new WeakSet();
   const summary = () => rows.length ? `${rows.length} purchase${rows.length === 1 ? '' : 's'} waiting` : 'Nothing waiting';
   const status = () => loading ? 'Loading the spreadsheet export queue…' : message;
-  const table = () => rows.length ? `<div class="discord-reminder-table-shell"><table class="discord-member-table discord-reminder-table">
-    <thead><tr><th>Member</th><th>Purchased</th><th>Gold</th><th>Tickets</th><th>Attempts</th><th>Next retry</th><th>Last error</th><th>Actions</th></tr></thead>
+  const table = () => rows.length ? `<div class="sheets-export-table-shell"><table class="sheets-export-table"><caption class="sheets-export-caption">Pending Google Sheets purchases</caption>
+    <thead><tr><th scope="col">Member</th><th scope="col">Purchased</th><th scope="col">Gold</th><th scope="col">Tickets</th><th scope="col">Attempts</th><th scope="col">Next retry</th><th scope="col">Last error</th><th scope="col">Actions</th></tr></thead>
     <tbody>${rows.map(row => `<tr>
-      <td>${escape(row.accountName || 'Unknown member')}<small class="sheets-export-id">Transaction ${escape(row.eventId)}</small></td>
-      <td>${escape(stamp(row.purchasedAt) || 'Unknown')}</td>
-      <td>${escape(count(row.amount))}</td>
-      <td>${escape(row.tickets === null ? '—' : count(row.tickets))}</td>
-      <td>${escape(count(row.attempts))}</td>
-      <td>${escape(stamp(row.nextAttemptAt) || 'Next scan')}</td>
-      <td class="sheets-export-error">${escape(row.lastError || 'Waiting for the sheet to reach this purchase')}</td>
-      <td><div class="sheets-export-actions">
+      <td data-label="Member">${escape(row.accountName || 'Unknown member')}<small class="sheets-export-id">Transaction ${escape(row.eventId)}</small></td>
+      <td data-label="Purchased">${escape(stamp(row.purchasedAt) || 'Unknown')}</td>
+      <td data-label="Gold">${escape(count(row.amount))}</td>
+      <td data-label="Tickets">${escape(row.tickets === null ? '—' : count(row.tickets))}</td>
+      <td data-label="Attempts">${escape(count(row.attempts))}</td>
+      <td data-label="Next retry">${escape(stamp(row.nextAttemptAt) || 'Next scan')}</td>
+      <td data-label="Last error" class="sheets-export-error">${escape(row.lastError || 'Waiting for the sheet to reach this purchase')}</td>
+      <td data-label="Actions"><div class="sheets-export-actions">
         <button type="button" class="refresh-discord-button" data-sheets-export-action="retry" data-sheets-export-event="${escape(row.eventId)}" data-sheets-export-spreadsheet="${escape(row.spreadsheetId)}" ${busy ? 'disabled' : ''}>Retry now</button>
         <button type="button" class="refresh-discord-button" data-sheets-export-action="stop" data-sheets-export-event="${escape(row.eventId)}" data-sheets-export-spreadsheet="${escape(row.spreadsheetId)}" ${busy ? 'disabled' : ''}>Stop retrying</button>
       </div></td>
