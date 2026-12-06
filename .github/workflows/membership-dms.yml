@@ -2,10 +2,10 @@ name: Test membership DM workflow
 
 on:
   pull_request:
-    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', '.github/workflows/membership-dms.yml']
+    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', 'scripts/google-apps-script/**', '.github/workflows/membership-dms.yml']
   push:
     branches: [master]
-    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', '.github/workflows/membership-dms.yml']
+    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', 'scripts/google-apps-script/**', '.github/workflows/membership-dms.yml']
   workflow_dispatch:
 
 permissions:
