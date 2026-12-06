@@ -26,6 +26,7 @@ const ONE_SIDED_DESKTOP_MODULES = new Map([
   ['chat-upload.js', 'desktop uploads the local GuildSyncChat export; the web client has no local files'],
   ['desktop-support.js', 'the blocked-desktop screen for an out-of-date desktop build'],
   ['manual-browser.js', 'resolves bundled Wails manual pages to the configured HTTP help server for the system browser'],
+  ['help-source.js', 'reads the administrator-chosen help source for the desktop manual; the web client always serves its own /manual pages'],
   ['profile-menu-shell.js', 'desktop profile menu chrome wired to the Wails window'],
   ['shortcut-capture.js', 'captures the desktop global mute shortcut'],
   ['voice-hotkey.js', 'Wails global hotkey controller for voice mute']
@@ -160,7 +161,11 @@ const ONE_SIDED_DESKTOP_STYLES = styleAllowlist([
   ['.user-manual-dialog > .roster-history-header', 'header layout for the desktop-only user manual dialog'],
   ['.user-manual-frame', 'embedded manual page inside the desktop user manual dialog'],
   ['.user-manual-actions', 'manual dialog action row (open in browser, close)'],
-  ['.user-manual-browser-status', 'reports the system-browser hand-off in the desktop manual dialog']
+  ['.user-manual-browser-status', 'reports the system-browser hand-off in the desktop manual dialog'],
+  ['.help-launcher', 'the header help button that opens the desktop manual dialog; the web client reaches help from its Manual tab'],
+  ['.help-launcher:hover', 'hover state for the desktop-only header help button'],
+  ['.help-launcher:focus-visible', 'keyboard focus ring for the desktop-only header help button'],
+  ['.help-launcher img', 'the icon inside the desktop-only header help button']
 ]);
 const ONE_SIDED_WEB_STYLES = styleAllowlist([]);
 

@@ -2,13 +2,24 @@
 # Embedded into GuildSync Installer.app by make-macos-installer.sh.
 set -Eeuo pipefail
 APP_VERSION="__GUILDSYNC_APP_VERSION__"
+# One list drives the payload check, the install loop and the name guard below, so
+# an add-on cannot be installed without being accepted by replace_managed_path.
+MANAGED_ADDONS=(GuildSyncBanking GuildSyncRoster GuildSyncApplications GuildSyncTrader GuildSyncChat GuildSyncDiscordReminder)
+
+is_managed_name() {
+  local name="$1" addon
+  case "$name" in
+    GuildSync.app|GuildSyncSettings.txt|.env.example|.env) return 0 ;;
+  esac
+  for addon in "${MANAGED_ADDONS[@]}"; do
+    if [[ "$name" == "$addon" ]]; then return 0; fi
+  done
+  return 1
+}
 
 replace_managed_path() {
   local source="$1" parent="$2" name="$3" stage
-  case "$name" in
-    GuildSync.app|GuildSyncSettings.txt|.env.example|.env|GuildSyncBanking|GuildSyncRoster|GuildSyncApplications|GuildSyncTrader|GuildSyncDiscordReminder) ;;
-    *) echo "Refusing unmanaged destination: $name" >&2; return 1 ;;
-  esac
+  is_managed_name "$name" || { echo "Refusing unmanaged destination: $name" >&2; return 1; }
   [[ -e "$source" && ! -L "$source" ]] || { echo "Missing or linked payload: $source" >&2; return 1; }
   [[ -d "$parent" && ! -L "$parent/$name" ]] || { echo "Invalid or linked destination: $parent/$name" >&2; return 1; }
   parent="$(cd "$parent" && pwd -P)"
@@ -160,7 +171,7 @@ main() {
   TMP_PAYLOAD="$(mktemp -d)"
   tar -xzf "$archive" -C "$TMP_PAYLOAD"
   [[ -d "$TMP_PAYLOAD/GuildSync.app/Contents/MacOS" ]] || { echo 'Application missing from payload' >&2; return 1; }
-  for addon in GuildSyncBanking GuildSyncRoster GuildSyncApplications GuildSyncTrader GuildSyncDiscordReminder; do
+  for addon in "${MANAGED_ADDONS[@]}"; do
     [[ -f "$TMP_PAYLOAD/ESO/$addon/$addon.txt" ]] || { echo "Incomplete add-on payload: $addon" >&2; return 1; }
   done
   # Check existing objects too: a writable parent can contain root-owned app/settings.
@@ -178,7 +189,7 @@ on run args
 end run
 OSA
   fi
-  for addon in GuildSyncBanking GuildSyncRoster GuildSyncApplications GuildSyncTrader GuildSyncDiscordReminder; do
+  for addon in "${MANAGED_ADDONS[@]}"; do
     replace_managed_path "$TMP_PAYLOAD/ESO/$addon" "$addons_dir" "$addon"
   done
   [[ -d "$install_parent/GuildSync.app/Contents/MacOS" ]] || { echo 'Application verification failed' >&2; return 1; }

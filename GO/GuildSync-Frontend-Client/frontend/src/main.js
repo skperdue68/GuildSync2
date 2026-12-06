@@ -1,5 +1,6 @@
 import {pendingReceiptCount, createReceiptTrayPublisher} from './receipt-tray.js';
 import {manualBrowserURL} from './manual-browser.js';
+import {loadOnlineManualURL} from './help-source.js';
 import {wireGuildToolsLauncher, decorateProfileMenu, resetGuildToolsLauncher} from './guild-tools.js';
 const profileOpenSections = new Set();
 import {createGuildChatPanel} from './guild-chat-panel.js';
@@ -41,6 +42,7 @@ import {renderMemberHistoryButton, createMemberHistoryActions} from './member-hi
 import splashImage from './assets/splash.png';
 import appIcon from './assets/icon.png';
 import guildSyncLogo from './assets/GuildSync-Graphic.png';
+import helpIcon from './assets/help-icon.webp';
 import { io } from 'socket.io-client';
 
 import {
@@ -450,6 +452,7 @@ function showMainWindow() {
               <div class="compact-brand-title">GuildSync</div>
               <div class="compact-brand-version">Version ${escapeHtml(GUILDSYNC_APP_VERSION)}</div>
             </div>
+            <button id="headerHelpButton" class="help-launcher" type="button" title="GuildSync help" aria-label="Open the GuildSync user manual"><img src="${helpIcon}" alt="" /></button>
           </div>
           <div class="compact-header-actions">
             <div id="desktopUpdateArea" class="desktop-update-area"></div>
@@ -503,6 +506,8 @@ function showMainWindow() {
     .addEventListener('click', async () => {
       await MaximizeWindow();
     });
+
+  document.querySelector('#headerHelpButton')?.addEventListener('click', () => openUserManual());
 
   renderDiscordArea();
   renderDesktopUpdateArea();
@@ -9932,6 +9937,29 @@ function openUserManual() {
   });
   overlay.querySelector('.user-manual-close').addEventListener('click', () => overlay.remove());
   document.body.append(overlay);
+
+  // The bundled pages are already showing. If Administrator Configuration asks
+  // for the server's copy, swap to it and fall back if it never arrives.
+  const frame = overlay.querySelector('.user-manual-frame');
+  const status = overlay.querySelector('.user-manual-browser-status');
+  const helpServerURL = guildSyncSession.socket_url || 'https://guildsync.perdues.me';
+  let online = false;
+  let fallbackTimer = null;
+  frame.addEventListener('load', () => {
+    if (online) clearTimeout(fallbackTimer);
+  });
+  void loadOnlineManualURL(helpServerURL).then((onlineURL) => {
+    if (!onlineURL || !overlay.isConnected) return;
+    online = true;
+    frame.src = onlineURL;
+    fallbackTimer = setTimeout(() => {
+      if (!online) return;
+      online = false;
+      frame.src = '/manual/index.html';
+      status.textContent = 'The online help did not respond, so this is the copy inside GuildSync.';
+      status.hidden = false;
+    }, 7000);
+  });
 }
 
 function renderOpenProfileMenuContents() {
