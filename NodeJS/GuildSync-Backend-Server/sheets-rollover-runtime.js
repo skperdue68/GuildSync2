@@ -2,7 +2,7 @@ import {withHealth,reportHealth,healthFailure,healthSuccess} from './system-heal
 import { saveArchiveCells } from './raffle-archive-cells.js';
 import { formatArchiveMessage } from './raffle-archive-message.js';
 import { saveFormulaTemplates, loadFormulaTemplates, readResultFormulas, resultClearRequests, resultRequests } from './raffle-results.js';
-import { resetRequests, drawDateRequest } from './raffle-sheet-layout.js';
+import { resetRequests, drawDateRequest, searchLogResetRequests } from './raffle-sheet-layout.js';
 import { createHash } from 'node:crypto';
 import { requestArchive } from './apps-script-archive.js';
 import { createRollover } from './raffle-sheet-rollover.js';
@@ -79,6 +79,7 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
         const metadata = (tab.developerMetadata || []).filter(item => item.metadataKey === MARKER && item.location?.sheetId === sheet.sheetId);
         if (metadata.some(item => item.metadataValue === key)) continue;
         requests.push(...resetRequests(sheet.sheetId, raffle.type, key, metadata));
+        requests.push(...searchLogResetRequests(sheet.sheetId, raffle.type));
         const next = nextWindows?.find(item => item.type === raffle.type);
         if (next) requests.push(drawDateRequest(sheet.sheetId, raffle.type, next.drawTime));
       }
@@ -161,6 +162,7 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
       if (!tab) throw new Error('Missing raffle tab: ' + tabFor(type));
       requests.push(...resetRequests(tab.properties.sheetId, type, '').filter(request => request.updateCells || request.updateDimensionProperties));
       requests.push(...resultClearRequests(tab.properties.sheetId, type), ...resultRequests(tab.properties.sheetId, type, templates[type], true), ...resultRequests(tab.properties.sheetId, type, formulas[type], true));
+      requests.push(...searchLogResetRequests(tab.properties.sheetId, type));
       const column = type === 'biweekly' ? 17 : 15;
       requests.push({ updateCells: { range: { sheetId: tab.properties.sheetId, startRowIndex: 6, endRowIndex: 7, startColumnIndex: column, endColumnIndex: column + 1 }, fields: 'userEnteredValue' } });
     }

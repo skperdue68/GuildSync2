@@ -22,7 +22,7 @@ test('restoration retains exact sparse rows, types and zero; rejects out of rang
   assert.equal(requests[0].updateCells.start.rowIndex, 47);
   assert.equal(requests[1].updateCells.start.rowIndex, 199);
   assert.equal(requests[1].updateCells.rows[0].values[0].userEnteredValue.numberValue, 0);
-  assert.throws(() => resultRequests(7, 'monthly', [{ address: 'Q48', value: 'bad' }]), /cell/);
+  assert.throws(() => resultRequests(7, 'monthly', [{ address: 'R48', value: 'bad' }]), /cell/);
 });
 test('snapshot upsert stores empty replacement and rollback on failure', async () => {
   const calls = [];
@@ -52,6 +52,15 @@ test('historical values are frozen while formula templates can be restored expli
  const cells=[{address:'S31',value:200000,formula:'=RANDBETWEEN(1,999999)'}];
  assert.equal(resultRequests(1,'biweekly',cells)[0].updateCells.rows[0].values[0].userEnteredValue.numberValue,200000);
  assert.equal(resultRequests(1,'biweekly',cells,true)[0].updateCells.rows[0].values[0].userEnteredValue.formulaValue,cells[0].formula);
+});
+
+test('ticket-search log restores in place and rejects cells outside the table',()=>{
+ assert.deepEqual(resultRequests(1,'biweekly',[{address:'O74',value:'1)'}])[0].updateCells.start,{sheetId:1,rowIndex:73,columnIndex:14});
+ assert.deepEqual(resultRequests(1,'biweekly',[{address:'Q74',value:978}])[0].updateCells.start,{sheetId:1,rowIndex:73,columnIndex:16});
+ assert.deepEqual(resultRequests(1,'monthly',[{address:'M48',value:'1)'}])[0].updateCells.start,{sheetId:1,rowIndex:47,columnIndex:12});
+ assert.deepEqual(resultRequests(1,'monthly',[{address:'Q247',value:'Winner'}])[0].updateCells.start,{sheetId:1,rowIndex:246,columnIndex:16});
+ for (const [type,address] of [['biweekly','Q73'],['biweekly','Q274'],['biweekly','V8'],['monthly','M47'],['monthly','Q248'],['monthly','R8']])
+  assert.throws(()=>resultRequests(1,type,[{address,value:'x'}]),/cell/);
 });
 
 test('existing-deployment migration matches automatic schema initialization', async()=>{

@@ -296,8 +296,12 @@ function readArchiveDiagnosticCells(book, biweeklyTab, fiftyFiftyTab) {
     [biweeklyTab, 'Q33:Q52', 33, ['Q']],
     [biweeklyTab, 'J5:K254', 5, ['J', 'K']],
     [biweeklyTab, 'O55', 55, ['O']],
+    [biweeklyTab, 'O74:O273', 74, ['O']],
+    [biweeklyTab, 'Q74:S273', 74, ['Q', 'R', 'S']],
     [fiftyFiftyTab, 'P25', 25, ['P']],
-    [fiftyFiftyTab, 'M28', 28, ['M']]
+    [fiftyFiftyTab, 'M28', 28, ['M']],
+    [fiftyFiftyTab, 'M48:M247', 48, ['M']],
+    [fiftyFiftyTab, 'O48:Q247', 48, ['O', 'P', 'Q']]
   ].forEach(([tab, address, firstRow, columns]) => {
     const sheet = book.getSheetByName(tab);
     if (!sheet) throw new Error('Missing raffle tab: ' + tab);

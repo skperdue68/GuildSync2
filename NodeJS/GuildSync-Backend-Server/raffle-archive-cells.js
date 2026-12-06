@@ -24,7 +24,9 @@ export async function saveArchiveCells(db, result, archiveId, sourceId, settings
   }
   const cells = result.diagnosticCells.map(item => {
     const type = item.tab === settings.biweeklyTab ? 'biweekly' : item.tab === settings.fiftyFiftyTab ? 'monthly' : null;
-    const allowed = type === 'biweekly' ? /^(?:Q(?:3[3-9]|4[0-9]|5[0-2])|[JK](?:[5-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-4])|O55)$/ : /^(?:P25|M28)$/;
+    const allowed = type === 'biweekly'
+      ? /^(?:Q(?:3[3-9]|4[0-9]|5[0-2])|[JK](?:[5-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-4])|O55|[OQRS](?:7[4-9]|[89][0-9]|1[0-9]{2}|2[0-6][0-9]|27[0-3]))$/
+      : /^(?:P25|M28|[MOPQ](?:4[89]|[5-9][0-9]|1[0-9]{2}|2[0-3][0-9]|24[0-7]))$/;
     const date = result.drawDates[type];
     if (!type || !allowed.test(item.cell) || typeof item.value !== 'string' || !item.value.length || !validDate(date)) throw Error('Invalid archive cell or draw date; reset remains paused.');
     return [archiveId,type,date,sourceId,item.tab,item.cell,item.value];
@@ -61,8 +63,14 @@ export async function loadArchiveCells(db, periods, sourceId) {
       AND archive_id=(SELECT archive_id FROM guildsync_raffle_archive_cells WHERE source_spreadsheet_id=? AND raffle_type=? AND draw_date=? ORDER BY captured_at DESC,archive_id DESC LIMIT 1)`,[sourceId,period.type,date,sourceId,period.type,date]);
     // Select one latest legacy archive, avoiding stale cells from older copies.
     const cells = new Map();
+    // K bonus amounts and the log's raffle-roll column keep their numeric type.
+    const logRoll = period.type === 'biweekly'
+      ? /^Q(?:7[4-9]|[89][0-9]|1[0-9]{2}|2[0-6][0-9]|27[0-3])$/
+      : /^O(?:4[89]|[5-9][0-9]|1[0-9]{2}|2[0-3][0-9]|24[0-7])$/;
     for (const row of rows) {
-      const value = period.type === 'biweekly' && /^K/.test(row.cell_address) && String(row.cell_value).trim() !== '' && Number.isFinite(Number(row.cell_value)) ? Number(row.cell_value) : row.cell_value;
+      const address = String(row.cell_address || '');
+      const numberCell = logRoll.test(address) || (period.type === 'biweekly' && /^K/.test(address));
+      const value = numberCell && String(row.cell_value).trim() !== '' && Number.isFinite(Number(row.cell_value)) ? Number(row.cell_value) : row.cell_value;
       cells.set(row.cell_address,{address:row.cell_address,value});
     }
     result[period.type] = [...cells.values()];

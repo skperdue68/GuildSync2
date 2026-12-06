@@ -75,11 +75,11 @@ test('temporary archive diagnostics read requested tabs/ranges and preserve spar
  const context = vm.createContext({});
  vm.runInContext(await readFile(new URL('../../scripts/google-apps-script/Archive.gs', import.meta.url), 'utf8'), context);
  const reads = [];
- const fixtures = {'Q33:Q52':[['Alice'],[''],[null],[0]], 'J5:K254':[['Attendee',0],['',null],['Next',false]], 'O55':[['Officer']], 'P25':[['Winner']], 'M28':[['Sender']]};
+ const fixtures = {'Q33:Q52':[['Alice'],[''],[null],[0]], 'J5:K254':[['Attendee',0],['',null],['Next',false]], 'O55':[['Officer']], 'O74:O273':[['1)'],['2)']], 'Q74:S273':[['583','Evainefaye','Winner'],[],['614','Evainefaye','Reroll']], 'P25':[['Winner']], 'M28':[['Sender']], 'M48:M247':[['1)']], 'O48:Q247':[['592','Bob','Reroll - Requested']]};
  const book = {getSheetByName:tab=>({getRange:range=>{reads.push(tab+':'+range);return {getValues:()=>fixtures[range]};}})};
  const result = JSON.parse(JSON.stringify(context.readArchiveDiagnosticCells(book,'Bi-Weekly Raffle','50/50')));
- assert.deepEqual(reads,['Bi-Weekly Raffle:Q33:Q52','Bi-Weekly Raffle:J5:K254','Bi-Weekly Raffle:O55','50/50:P25','50/50:M28']);
- assert.deepEqual(result.map(item=>item.cell),['Q33','Q36','J5','K5','J7','K7','O55','P25','M28']);
+ assert.deepEqual(reads,['Bi-Weekly Raffle:Q33:Q52','Bi-Weekly Raffle:J5:K254','Bi-Weekly Raffle:O55','Bi-Weekly Raffle:O74:O273','Bi-Weekly Raffle:Q74:S273','50/50:P25','50/50:M28','50/50:M48:M247','50/50:O48:Q247']);
+ assert.deepEqual(result.map(item=>item.cell),['Q33','Q36','J5','K5','J7','K7','O55','O74','O75','Q74','R74','S74','Q76','R76','S76','P25','M28','M48','O48','P48','Q48']);
  assert.equal(result.find(item=>item.cell==='K5').value,'0');
  assert.equal(result.find(item=>item.cell==='K7').value,'false');
  assert.equal(result.find(item=>item.cell==='P25').tab,'50/50');

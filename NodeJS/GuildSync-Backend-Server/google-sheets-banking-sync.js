@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resetRequests, drawDateRequest } from './raffle-sheet-layout.js';
+import { resetRequests, drawDateRequest, searchLogRestoreRequests } from './raffle-sheet-layout.js';
 import { formatBonusLabel } from './bonus-format.js';
 import {redact,systemLogSettings} from './system-log-core.js';
 import {appendProtectedLogLine} from './system-log-file.js';
@@ -204,7 +204,7 @@ async function writeEntries(entries, uploadedBy, state, log, {replace = false, i
     for (const type of ['biweekly', 'monthly']) {
       const tab = tabFor(type, settings);
       const sheet = info.sheets?.find(item => item.properties.title === tab)?.properties;
-      if (!sheet || sheet.gridProperties.rowCount < 254 || sheet.gridProperties.columnCount < (type === 'biweekly' ? 19 : 16)) {
+      if (!sheet || sheet.gridProperties.rowCount < (type === 'biweekly' ? 273 : 247) || sheet.gridProperties.columnCount < (type === 'biweekly' ? 19 : 17)) {
         throw new Error('Missing worksheet or grid too small for refresh: ' + tab);
       }
       preparation.push(
@@ -213,6 +213,7 @@ async function writeEntries(entries, uploadedBy, state, log, {replace = false, i
         ...resultRequests(sheet.sheetId, type, templates[type] || [], true),
         ...resultRequests(sheet.sheetId, type, formulas[type], true),
         ...resultRequests(sheet.sheetId, type, results[type] || []),
+        ...searchLogRestoreRequests(sheet.sheetId, type, results[type] || []),
         drawDateRequest(sheet.sheetId, type, periods.find(period => period.type === type).end),
         { updateDimensionProperties: { range: { sheetId: sheet.sheetId, dimension: 'COLUMNS', startIndex: 6, endIndex: 8 },
           properties: { hiddenByUser: !entries.some(entry => entry.type === type && entry.bonusEnabled === true) }, fields: 'hiddenByUser' } },

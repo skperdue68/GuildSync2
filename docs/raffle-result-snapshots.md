@@ -14,8 +14,8 @@ Current `load` uses the working file. A historical `load` searches the archive f
 
 | Raffle | Current sparse archive-cell fields |
 | --- | --- |
-| Bi-Weekly | Q33:Q52; J5:K254 attendance/bonus; O55 winnings sent by |
-| 50/50 | P25 winner; M28 winnings sent by |
+| Bi-Weekly | Q33:Q52; J5:K254 attendance/bonus; O55 winnings sent by; O74:S273 ticket-search log |
+| 50/50 | P25 winner; M28 winnings sent by; M48:Q247 ticket-search log |
 
 `guildsync_raffle_archive_cells` stores nonempty displayed values by archive ID/type/cell with draw date, source ID, tab, and capture time. Numeric zero is nonempty. Save clears the previous source/type/draw-date cells transactionally before writing the replacement, so deleted sheet entries disappear from the database. Historical load restores the chosen raffle's cells; K bonus amounts are numeric where valid.
 
@@ -33,6 +33,6 @@ Persisted operation markers permit recovery after uncertain responses without in
 
 ## Setup and validation
 
-Use the [Apps Script deployment guide](google-apps-script-setup.md), including owner execution, Drive v3 service, three Script Properties, matching backend secret/source ID, service-account editor/protected-range access, and `/exec` deployment. Changes to Archive.gs require saving and deploying a new version of the existing project. This documentation/onboarding update does not change Archive.gs.
+Use the [Apps Script deployment guide](google-apps-script-setup.md), including owner execution, Drive v3 service, three Script Properties, matching backend secret/source ID, service-account editor/protected-range access, and `/exec` deployment. Changes to Archive.gs require saving and deploying a new version of the existing project. The ticket-search log is captured from Bi-Weekly O74:S273 and 50/50 M48:Q247: an incrementing `1)` roll count in O (Bi-Weekly) or M (50/50), then raffle roll, lookup result and result in Q:R:S or O:P:Q under the row 73 / row 47 header. It holds up to 200 rolls.
 
 Test with a spare spreadsheet/database: archive known sparse values, reload a historical date, edit and update that same file, and verify removed cells are removed from storage. Check bot lookup logs for filename, folder, matches, selected ID, and created flag. After reset, run current load to restore R7/P7 before archiving.
