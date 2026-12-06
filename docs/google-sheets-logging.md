@@ -6,6 +6,8 @@ The current [detailed help](GuildSync-Detailed-Help.md#banking-spreadsheets-arch
 
 Backend Sheets export defaults disabled. Configure `GUILDSYNC_GOOGLE_SHEETS_ENABLED`, working spreadsheet ID, service-account file or inline JSON, and exact tab titles. The account needs editing rights on all managed/protected fields. Spreadsheet writes occur after database commit; failures do not discard banking entries.
 
+The server release ZIP intentionally excludes private credentials. `tools/fetch-server-release.sh` (sometimes downloaded as `fetch-guildsync-server.sh`) checks the credential path and lists missing/unreadable files under Remaining manual steps; it never creates or overwrites a key. For a default install, copy the real Google service-account JSON key to `~/GuildSync-Server/NodeJS/GuildSync-Backend-Server/guildsync-service-account.json`. On Stephanie's server this is `/home/stephanie/GuildSync-Server/NodeJS/GuildSync-Backend-Server/guildsync-service-account.json`. Set `GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_FILE` in the backend `.env` to the absolute path, and ensure the backend service user can read it. If no key exists, create/download one for the Google service account in Google Cloud; an empty JSON placeholder will not work. Existing custom paths are honored, and inline `GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_JSON` takes precedence and does not require a file. Restart the backend after configuration changes, then use Admin → Google Sheets export queue → Retry now for pending purchases.
+
 Archive/historical load/update require the Apps Script `/exec` URL and matching secret, with the working source/folder IDs configured in Script Properties. The old Google OAuth/folder environment settings are retired.
 
 ## Period filtering and rollover
