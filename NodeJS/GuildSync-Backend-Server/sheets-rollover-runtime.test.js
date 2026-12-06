@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resetRequests, startSheetsRollover, drawDateRequest } from './sheets-rollover-runtime.js';
 import { configureSheetsCoordinator, syncBankingEntriesToGoogleSheets } from './google-sheets-banking-sync.js';
+import { flushProtectedLogFiles } from './system-log-file.js';
 process.env.MARIADB_USER ||= 'test';
 process.env.MARIADB_PASSWORD ||= 'test';
 
@@ -121,6 +122,9 @@ async function fixture(t, { appendFailure = false, copyFailure = false, uncertai
     selectPeriods: (date, at) => ({raffles:['biweekly','monthly'].map(type=>({type,start:0,end:date ? Date.parse(type==='biweekly'?'2026-09-26T23:00:00Z':'2026-10-24T23:00:00Z')/1000 : at+1}))})
   });
   t.after(async () => {
+    // exportLog queues disk writes without awaiting them. Drain those writes
+    // before removing their directory or restoring the next fixture's settings.
+    await flushProtectedLogFiles(5000);
     globalThis.fetch = originalFetch;
     configureSheetsCoordinator(async operation => operation({}));
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
