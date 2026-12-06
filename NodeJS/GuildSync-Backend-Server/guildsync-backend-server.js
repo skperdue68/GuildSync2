@@ -49,6 +49,7 @@ import 'dotenv/config';
 import { readReleaseVersion } from './release-version.js';
 import express from 'express';
 import cors from 'cors';
+import {registerDesktopHelpRoute} from './desktop-help-config.js';
 import http from 'node:http';
 import {createDesktopVersionPolicy} from './desktop-version-policy.js';
 import {ingestGuildChatMessages as ingestGuildChatMessagesOperation} from './guild-chat-ingest.js';
@@ -365,6 +366,10 @@ async function broadcastMafiaChatUpdate(detail = {}) {
 }
 
 app.use(cors());
+
+// The desktop client asks which copy of the manual to show, so Administrator
+// Configuration can move help to the server without shipping a client release.
+registerDesktopHelpRoute(app, {getConfiguration: () => configurationService?.view()});
 app.use(express.json({ limit: '25mb' }));
 registerSheetChangeRoute(app,{notify:change=>sheetChangeSync.notify(change),secret:process.env.GUILDSYNC_SHEETS_NOTIFY_SECRET||'',log:async message=>Log(message)});
 

@@ -7626,6 +7626,32 @@ body {
 .guild-tools-launcher[open]>summary {
   background:#214788}
 
+/* Help launcher beside the brand: the Tools button's chrome and height, so the
+   header controls line up (11px padding + the text line + 1px borders). */
+.help-launcher {
+  width: 47px;
+  height: 47px;
+  padding: 0;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #344563;
+  border-radius: 10px;
+  background: #142340;
+  cursor: pointer;
+  pointer-events: auto}
+.help-launcher:hover {
+  background: #214788}
+.help-launcher:focus-visible {
+  outline: 2px solid #7fa5df;
+  outline-offset: 2px}
+.help-launcher img {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain}
+
 .guild-tools-popup {
   position:absolute;
   right:0;
@@ -7763,6 +7789,9 @@ body {
 .guild-tools-launcher>summary {
   padding:9px;
   gap:5px}
+.help-launcher {
+  width: 43px;
+  height: 43px}
 .discord-profile-wrap {
   gap:8px}
 .discord-profile-menu {
