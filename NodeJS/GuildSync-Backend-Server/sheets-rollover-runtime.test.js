@@ -26,15 +26,25 @@ for (const [type, donationRows, donationColumns] of [['biweekly', [61, 70], [15,
     assert.ok(requests.some(({ updateCells: cell }) => cell?.range.startRowIndex === 4 && cell.range.endRowIndex === 254 && cell.range.startColumnIndex === 7 && cell.range.endColumnIndex === 8 && cell.fields === 'userEnteredValue,note'));
     assert.ok(ranges.some(range => range.startRowIndex === donationRows[0] && range.endRowIndex === donationRows[1] && range.startColumnIndex === donationColumns[0] && range.endColumnIndex === donationColumns[1]));
     if (type === 'biweekly') {
+      assert.ok(ranges.some(range => range.startRowIndex === 27 && range.endRowIndex === 28 && range.startColumnIndex === 17 && range.endColumnIndex === 18),'clear R28 ticket search');
       assert.ok(ranges.some(range => range.startRowIndex === 2 && range.endRowIndex === 4 && range.startColumnIndex === 17 && range.endColumnIndex === 18));
       assert.ok(ranges.some(range => range.startRowIndex === 32 && range.endRowIndex === 52 && range.startColumnIndex === 16 && range.endColumnIndex === 17));
     } else {
+      assert.ok(ranges.some(range => range.startRowIndex === 30 && range.endRowIndex === 31 && range.startColumnIndex === 15 && range.endColumnIndex === 16),'clear P31 ticket search');
       assert.ok(ranges.some(range => range.startRowIndex === 2 && range.endRowIndex === 4 && range.startColumnIndex === 15 && range.endColumnIndex === 16));
       assert.ok(ranges.some(range => range.startRowIndex === 24 && range.endRowIndex === 25 && range.startColumnIndex === 15 && range.endColumnIndex === 16));
       assert.ok(ranges.some(range => range.startRowIndex === 27 && range.endRowIndex === 28 && range.startColumnIndex === 12 && range.endColumnIndex === 13));
     }
     assert.ok(requests.some(request => request.deleteDeveloperMetadata));
     assert.ok(requests.some(request => request.createDeveloperMetadata));
+    const clearsCell = (row,column) => ranges.some(range=>range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=column&&range.endColumnIndex>column);
+    if(type==='biweekly'){
+      assert.equal(clearsCell(28,17),false,'preserve R29 lookup formula');
+      assert.equal(clearsCell(32,17),false,'preserve R33 prize formula');
+    }else{
+      assert.equal(clearsCell(31,15),false,'preserve P32 lookup formula');
+      assert.equal(clearsCell(26,12),false,'preserve M27 sent-by label');
+    }
     const formatClears = requests.filter(request => request.updateCells?.fields.includes('userEnteredFormat'));
     assert.equal(formatClears.length, type === 'biweekly' ? 1 : 0);
     if (type === 'biweekly') {

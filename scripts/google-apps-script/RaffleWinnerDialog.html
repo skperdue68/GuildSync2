@@ -20,8 +20,8 @@
   </head>
   <body>
     <form id="winnerForm">
-      <p>“<strong id="winnerName"></strong>” added to the winners.</p>
-      <p id="fundsWarning" hidden>⚠️ NOTE: The raffle funds are now exhausted!</p>
+      <p>“<strong id="winnerName"></strong>” is a potential winner!</p>
+      <p id="fundsWarning" hidden>⚠️ NOTE: Accepting this winner will exhaust the raffle funds!</p>
       <p id="status" role="status" aria-live="polite"></p>
       <div class="actions">
         <button id="ok" type="submit" autofocus>OK</button>
@@ -43,7 +43,7 @@
         busy = true;
         ok.disabled = reroll.disabled = true;
         status.className = '';
-        status.textContent = action === 'reroll' ? 'Removing this winner…' : 'Confirming winner… Please wait.';
+        status.textContent = action === 'reroll' ? 'Recording declined roll…' : 'Confirming winner… Please wait.';
         google.script.run.withSuccessHandler(function (result) {
           if (result && result.focus) google.script.host.editor.focus();
           google.script.host.close();

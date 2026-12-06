@@ -114,12 +114,14 @@ export function resetRequests(sheetId, type, key, oldMetadata = []) {
     ...(type === 'biweekly'
       ? [
           { updateCells: { range: range(2, 4, 17, 18), fields: 'userEnteredValue' } },
+          { updateCells: { range: range(27, 28, 17, 18), fields: 'userEnteredValue' } }, // R28 search, not its R29 formula.
           { updateCells: { range: range(32, 52, 16, 17), fields: 'userEnteredValue' } }
         ]
       : [
           { updateCells: { range: range(2, 4, 15, 16), fields: 'userEnteredValue' } },
           { updateCells: { range: range(24, 25, 15, 16), fields: 'userEnteredValue' } },
-          { updateCells: { range: range(27, 28, 12, 13), fields: 'userEnteredValue' } }
+          { updateCells: { range: range(27, 28, 12, 13), fields: 'userEnteredValue' } }, // M28 is the merged sent-by field's value anchor.
+          { updateCells: { range: range(30, 31, 15, 16), fields: 'userEnteredValue' } } // P31 search, not its P32 formula.
         ]),
     ...oldMetadata.map(metadata => ({ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { metadataId: metadata.metadataId } } } })),
     { createDeveloperMetadata: { developerMetadata: { metadataKey: MARKER, metadataValue: key, visibility: 'DOCUMENT', location: { sheetId } } } }
