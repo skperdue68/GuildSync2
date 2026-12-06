@@ -23,7 +23,7 @@ function fixture({admin = true} = {}) {
     guildSyncUser: {discord_user_id: '42', username: 'Officer'},
     on: (event, handler) => handlers.set(event, handler)
   };
-  registerSheetsExportQueueSocket(socket, db, {authorizeAdmin: async () => admin, log: async message => logs.push(message)});
+  registerSheetsExportQueueSocket(socket, db, {authorizeAdmin: async () => admin, log: async message => logs.push(message),config:()=>({spreadsheetId:'sheet-1'})});
   return {calls, handlers, logs, socket};
 }
 
@@ -32,7 +32,7 @@ const ask = (handlers, event, payload) => new Promise(resolve => handlers.get(ev
 test('the queue lists pending purchases with their banking details', async () => {
   const calls = [];
   const db = {async execute(sql, args) { calls.push({sql, args}); return [[storedRow]]; }};
-  const rows = await listSheetsExportQueue(db);
+  const rows = await listSheetsExportQueue(db,{spreadsheetId:'sheet-1'});
   assert.deepEqual(rows, [{
     spreadsheetId: 'sheet-1', eventId: '705259099', status: 'pending', uploadedBy: 'GuildSync automatic recovery',
     attempts: 3, nextAttemptAt: 1790000000, lastError: '', completedAt: '',
@@ -42,6 +42,14 @@ test('the queue lists pending purchases with their banking details', async () =>
   assert.match(calls[0].sql, /LEFT JOIN guildsync_banking_entries b ON b\.event_id = q\.event_id/);
   assert.match(calls[0].sql, /WHERE q\.status='pending'/);
   assert.match(calls[0].sql, /LIMIT 200/);
+  assert.match(calls[0].sql,/q\.spreadsheet_id=\?/);
+  assert.deepEqual(calls[0].args,['sheet-1']);
+  assert.doesNotMatch(calls[0].sql,/ORDER BY q\.next_attempt_at/);
+});
+
+test('an unconfigured sheet has no active export queue',async()=>{
+  const db={execute:async()=>assert.fail('must not list every historic spreadsheet')};
+  assert.deepEqual(await listSheetsExportQueue(db,{spreadsheetId:''}),[]);
 });
 
 test('stopping a retry retires only that pending export marker', async () => {

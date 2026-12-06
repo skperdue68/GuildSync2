@@ -4,6 +4,10 @@ Updated October 5, 2026. For the full current command and setting reference, see
 
 This guide sets up archiving in a personal Google Drive. Follow it from the beginning for a new account. You create a **standalone Google Apps Script project in your browser**, not a spreadsheet cell or a new Google Cloud project.
 
+## Winner-selection script
+
+The spreadsheet's officer-operated winner dialog is separate from the archive web app. Its maintained source, red reroll button, and installation instructions are in [Raffle sheet winner selection](raffle-sheet-winner-script.md).
+
 ## What each part does
 
 | Part | Purpose |

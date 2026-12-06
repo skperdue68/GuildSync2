@@ -12,6 +12,8 @@
 #   - runs npm ci in both service directories;
 #   - creates missing .env files from the shipped examples (existing ones are never
 #     touched) and lists the settings that are still placeholders;
+#   - checks the backend's Google service-account key and reports where to copy
+#     a missing key; existing credential files are never created or overwritten;
 #   - applies migrations/*.sql with the backend's own mysql2 and MARIADB_* values;
 #   - registers the Discord slash commands with npm run deploy;
 #   - installs /etc/systemd/system/guildsync-backend.service and
@@ -225,7 +227,11 @@ dest_parent="$(dirname "$dest")"
 
 if [ -e "$dest" ] && { [ ! -d "$dest" ] || [ -n "$(ls -A "$dest" 2>/dev/null || true)" ]; }; then
     [ -d "$dest" ] || die "destination exists and is not a directory: $dest"
-    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ] || [ -f "$dest/NodeJS/GuildSync-Discord-Bot/.env" ]; then
+    if [ -f "$dest/NodeJS/GuildSync-Backend-Server/.env" ] || [ -f "$dest/NodeJS/GuildSync-Discord-Bot/.env" ] ||
+       [ -e "$dest/NodeJS/GuildSync-Backend-Server/guildsync-service-account.json" ] ||
+       [ -L "$dest/NodeJS/GuildSync-Backend-Server/guildsync-service-account.json" ] ||
+       [ -e "$dest/NodeJS/GuildSync-Backend-Server/service-account.json" ] ||
+       [ -L "$dest/NodeJS/GuildSync-Backend-Server/service-account.json" ]; then
         upgrade=1
     else
         [ "$force" -eq 1 ] || die "destination already exists: $dest (pass --force to replace an earlier extraction, or choose another --destination)"
@@ -451,6 +457,47 @@ copy_env() {
     done
 }
 
+check_google_service_account() {
+    google_account_pending=0
+    if [ "$dry_run" -eq 1 ]; then
+        note '[dry-run] check the configured Google service-account file; preserve any existing key'
+        return
+    fi
+    # The generated services read this persisted .env, not the installer's shell.
+    local inline=""
+    local configured=""
+    if [ -f "$backend_dir/.env" ]; then
+        inline="$(env_value "$backend_dir/.env" GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_JSON)"
+        configured="$(env_value "$backend_dir/.env" GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_FILE)"
+    fi
+    if [ -n "$inline" ]; then
+        note 'Google Sheets uses inline service-account JSON; no credential file is required (value not displayed)'
+        return
+    fi
+    local key_path="$backend_dir/guildsync-service-account.json"
+    if [ -n "$configured" ]; then
+        case "$configured" in
+            /*) key_path="$configured" ;;
+            *) key_path="$backend_dir/${configured#./}" ;;
+        esac
+    fi
+    if [ -n "$configured" ] && [ -f "$key_path" ] && [ -r "$key_path" ] && [ -s "$key_path" ]; then
+        note "Google service-account file exists and is readable; left untouched: $key_path"
+        return
+    fi
+    google_account_pending=1
+    printf '\nGoogle Sheets credential setup required (core server setup can continue):\n'
+    if [ -e "$key_path" ] || [ -L "$key_path" ]; then
+        note "Existing path left untouched; check that it is a readable, nonempty Google service-account JSON file: $key_path"
+    else
+        note "Copy your existing Google service-account JSON key to: $key_path"
+        note 'If no key exists, create/download a JSON key for your Google service account in Google Cloud; do not create an empty placeholder.'
+    fi
+    note "Set GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_FILE in $backend_dir/.env to that absolute path."
+    note 'Keep the key private and readable by the backend service user. Never commit it or include it in a release.'
+    note 'After supplying the key, restart the backend and retry pending Google Sheets exports in GuildSync.'
+}
+
 apply_migrations() {
     if [ ! -d "$backend_dir/migrations" ]; then
         return 0
@@ -641,6 +688,7 @@ pending=0
 if [ "$setup" -eq 1 ]; then
     printf '\nFinishing the installation...\n'
     copy_env
+    check_google_service_account
 
     backend_keys='DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET GUILDSYNC_JWT_SECRET GUILDSYNC_BOT_SOCKET_KEY MARIADB_USER MARIADB_PASSWORD MARIADB_DATABASE'
     bot_keys='DISCORD_TOKEN DISCORD_CLIENT_ID DISCORD_GUILD_ID GUILDSYNC_BOT_KEY'
@@ -693,6 +741,8 @@ if [ "$setup" -eq 1 ]; then
     fi
 fi
 
+if [ "$setup" -eq 0 ]; then check_google_service_account; fi
+
 printf '\nRemaining manual steps:\n'
 if [ "$dry_run" -eq 1 ]; then
     printf '  Nothing (dry run): %s would be installed and started; no file, database, unit or Discord change was made.\n' "$release_tag"
@@ -702,6 +752,10 @@ else
     [ "$deploy_done" -eq 1 ] && printf '  2. slash commands were registered by this run\n' || { printf '  2. cd %s && npm run deploy   # registers the slash commands\n' "$bot_dir"; pending=1; }
     [ "$services_done" -eq 1 ] && printf '  3. systemd units are installed\n' || { printf '  3. systemd units: docs/GuildSync-1.2.7.md (re-run this script with sudo available to install them)\n'; pending=1; }
     [ "$health_ok" -eq 1 ] && printf '  4. /health/live and /health/ready answered\n' || { printf '  4. check /health/live and /health/ready once the backend is running\n'; pending=1; }
+    if [ "$google_account_pending" -eq 1 ]; then
+        printf '  5. Google Sheets: supply/check the service-account key at the path printed above, set GUILDSYNC_GOOGLE_SERVICE_ACCOUNT_FILE in the backend .env, then restart the backend. Existing keys were left untouched.\n'
+        pending=1
+    fi
     if [ "$pending" -eq 0 ] && [ "$upgrade" -eq 1 ]; then
         printf '  Nothing: %s is installed and running; .env, downloads and data from the previous install were kept.\n' "$release_tag"
     elif [ "$pending" -eq 0 ]; then

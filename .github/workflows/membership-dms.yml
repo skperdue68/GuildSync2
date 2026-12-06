@@ -2,10 +2,10 @@ name: Test membership DM workflow
 
 on:
   pull_request:
-    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', '.github/workflows/membership-dms.yml']
+    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', 'scripts/google-apps-script/**', '.github/workflows/membership-dms.yml']
   push:
     branches: [master]
-    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', '.github/workflows/membership-dms.yml']
+    paths: ['NodeJS/**', 'ESO/GuildSyncChat/**', 'ESO/tests/guild-chat*.lua', 'tools/test-guild-chat.py', 'tools/fetch-server-release*', 'scripts/google-apps-script/**', '.github/workflows/membership-dms.yml']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,8 @@ jobs:
         run: npm run build:web
       - name: Test guild chat add-on and recording sessions
         run: python tools/test-guild-chat.py
+      - name: Test server installer credential checks
+        run: bash tools/fetch-server-release.test.sh
       - name: Test backend and workflow integration
         working-directory: NodeJS/GuildSync-Backend-Server
         run: node --test *.test.js

@@ -45,6 +45,28 @@
     <figcaption><span class="shot-id">SHOT-FAQ-01</span> A banking entry open for editing, with its type field and the ticket count it produces.</figcaption>
   </figure>
 
+  <section id="tickets-missing-from-sheet">
+    <h2>Not all tickets show on the raffle sheet</h2>
+    <p>A purchase reaches the raffle sheet only after two things are true: GuildSync has read the deposit from ESO's guild bank history, and the purchase belongs to the raffle the sheet is currently showing. Check those in order.</p>
+    <ol>
+      <li>
+        <strong>Confirm GuildSync has the purchase.</strong> Open <strong>Lookup Banking History</strong> for the member and find the deposit. If it is not there, GuildSync has not read it yet: log out of ESO and back in so the guild bank history is read again, then look once more. Older purchases still count, but toward the raffle they were bought in, so they will not appear on a sheet for a later raffle.
+      </li>
+      <li>
+        <strong>Check the export queue.</strong> If the purchase is in GuildSync but still not on the sheet, open <strong>Admin → Google Sheets export queue</strong>. It lists every purchase GuildSync has not written to the live spreadsheet yet, with the member, purchase time, gold, tickets, attempts and the reason it was held back.
+      </li>
+      <li>
+        <strong>Read the reason and choose an action.</strong> The <em>Last error</em> column names the cause — the sheet has no valid draw date, the purchase belongs to another raffle, the sheet's ticket range is full, and so on. When it is blank, the purchase is simply waiting for the sheet to reach its raffle.
+        <ul>
+          <li><strong>Process</strong> asks GuildSync to try the write again on the next scan, about a minute later.</li>
+          <li><strong>Cancel</strong> keeps the purchase in GuildSync and in the database but stops trying to write it to the sheet. Nothing is deleted, so the purchase still counts for tickets and receipts.</li>
+        </ul>
+      </li>
+    </ol>
+    <p>To compare the two records, read the <strong>Entries</strong> total at the bottom of <strong>Bank Deposits / Raffle Tickets</strong>. It counts deposits that bought at least one ticket — the same purchases the sheet's ticket table holds — so it should match the number of ticket rows on the sheet. If it does not, the export queue normally explains the difference.</p>
+    <p>If the queue is empty and the rows still differ, check the sheet itself: both tabs must be named <code>bi-weekly raffle</code> and <code>50/50</code>, each needs a free row in its 5–254 ticket range, and the draw date (Bi-Weekly <code>R7</code>, 50/50 <code>P7</code>) must be the raffle those purchases belong to. See <a href="raffles.html">Raffles</a> and <a href="banking.html">Banking</a>.</p>
+  </section>
+
   <section id="move-banking-entry">
     <h2>How do I move an entry between raffle types or Other?</h2>
     <p>See <a href="banking.html#moving-entries">Banking — Moving entries</a> for automatic spreadsheet updates, formula preservation, and how replacement receipts are queued.</p>

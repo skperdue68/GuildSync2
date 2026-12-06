@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      body{margin:0;padding:20px 24px;font:14px/1.5 Arial,sans-serif;color:#202124}
+      p{margin:0 0 16px;overflow-wrap:anywhere}
+      #fundsWarning{color:#5f6368}
+      #status{min-height:22px;margin-bottom:12px;font-size:12px;color:#5f6368}
+      #status.error{color:#b91c1c}
+      .actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+      button{border-radius:20px;padding:9px 22px;font:600 14px Arial,sans-serif;cursor:pointer}
+      #reroll{background:#b91c1c;color:white;border:2px solid #b91c1c}
+      #reroll:hover{background:#991b1b;border-color:#991b1b}
+      #ok{background:#166534;color:white;border:2px solid #166534}
+      #ok:hover{background:#15803d;border-color:#15803d}
+      button:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+      button:disabled{opacity:.6;cursor:wait}
+    </style>
+  </head>
+  <body>
+    <form id="winnerForm">
+      <p>“<strong id="winnerName"></strong>” added to the winners.</p>
+      <p id="fundsWarning" hidden>⚠️ NOTE: The raffle funds are now exhausted!</p>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="ok" type="submit" autofocus>OK</button>
+        <button id="reroll" type="button">REROLL</button>
+      </div>
+    </form>
+    <script>
+      const draw = <?!= payloadJSON ?>;
+      const form = document.getElementById('winnerForm');
+      const ok = document.getElementById('ok');
+      const reroll = document.getElementById('reroll');
+      const status = document.getElementById('status');
+      let busy = false;
+      document.getElementById('winnerName').textContent = draw.name;
+      document.getElementById('fundsWarning').hidden = !draw.fundsExhausted;
+
+      function choose(action) {
+        if (busy) return;
+        busy = true;
+        ok.disabled = reroll.disabled = true;
+        status.className = '';
+        status.textContent = action === 'reroll' ? 'Removing this winner…' : 'Confirming winner… Please wait.';
+        google.script.run.withSuccessHandler(function (result) {
+          if (result && result.focus) google.script.host.editor.focus();
+          google.script.host.close();
+        }).withFailureHandler(function (error) {
+          busy = false;
+          ok.disabled = reroll.disabled = false;
+          status.className = 'error';
+          status.textContent = error && error.message ? error.message : 'The change could not be completed. Please try again.';
+          ok.focus();
+        }).resolveRaffleWinner(draw.token, action);
+      }
+
+      // Enter submits OK. REROLL requires selecting its separate red button.
+      form.addEventListener('submit', function (event) { event.preventDefault(); choose('ok'); });
+      reroll.addEventListener('click', function () { choose('reroll'); });
+      ok.focus();
+    </script>
+  </body>
+</html>

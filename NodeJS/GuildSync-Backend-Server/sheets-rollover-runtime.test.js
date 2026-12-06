@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resetRequests, startSheetsRollover, drawDateRequest } from './sheets-rollover-runtime.js';
 import { configureSheetsCoordinator, syncBankingEntriesToGoogleSheets } from './google-sheets-banking-sync.js';
+import { flushProtectedLogFiles } from './system-log-file.js';
 process.env.MARIADB_USER ||= 'test';
 process.env.MARIADB_PASSWORD ||= 'test';
 
@@ -105,7 +106,7 @@ async function fixture(t, { appendFailure = false, copyFailure = false, uncertai
       mutations.push(appends.length ? 'append' : 'clear');
       for (const request of appends) sheetRows.push(request.updateCells.rows[0].values.map(cell => Object.values(cell.userEnteredValue)[0]));
       batches.push(requests);
-      assert.ok(requests.every(request => [7,8].includes(request.updateCells?.range?.sheetId ?? request.updateCells?.start?.sheetId ?? request.updateDimensionProperties?.range.sheetId ?? request.createDeveloperMetadata?.developerMetadata.location.sheetId)));
+      assert.ok(requests.every(request => [7,8].includes(request.updateCells?.range?.sheetId ?? request.updateCells?.start?.sheetId ?? request.updateDimensionProperties?.range.sheetId ?? request.updateBorders?.range?.sheetId ?? request.repeatCell?.range.sheetId ?? request.createDeveloperMetadata?.developerMetadata.location.sheetId)));
       markers.push(...requests.filter(request => request.createDeveloperMetadata).map(request => request.createDeveloperMetadata.developerMetadata));
       if (failClear) { failClear = false; throw new Error('response lost after clear'); }
       body = {};
@@ -121,6 +122,9 @@ async function fixture(t, { appendFailure = false, copyFailure = false, uncertai
     selectPeriods: (date, at) => ({raffles:['biweekly','monthly'].map(type=>({type,start:0,end:date ? Date.parse(type==='biweekly'?'2026-09-26T23:00:00Z':'2026-10-24T23:00:00Z')/1000 : at+1}))})
   });
   t.after(async () => {
+    // exportLog queues disk writes without awaiting them. Drain those writes
+    // before removing their directory or restoring the next fixture's settings.
+    await flushProtectedLogFiles(5000);
     globalThis.fetch = originalFetch;
     configureSheetsCoordinator(async operation => operation({}));
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -192,7 +196,7 @@ test('production clear empties both tabs and draw dates without archiving or cha
   const before = structuredClone(f.state());
   await f.start().clear();
   assert.deepEqual(f.mutations, ['clear']); assert.deepEqual(f.state(), before);
-  const dates = f.batches[0].filter(r => r.updateCells?.range.startRowIndex === 6);
+  const dates = f.batches[0].filter(r => r.updateCells?.range?.startRowIndex === 6 && r.updateCells.range.endRowIndex === 7);
   assert.deepEqual(dates.map(r => [r.updateCells.range.sheetId, r.updateCells.range.startColumnIndex]), [[7, 17], [8, 15]]);
   assert.ok(dates.every(r => r.updateCells.fields === 'userEnteredValue' && !r.updateCells.rows));
   assert.ok(f.batches[0].every(r => !r.createDeveloperMetadata && !r.deleteDeveloperMetadata));
@@ -219,8 +223,8 @@ test('hold blocks clear and exports but archive bypasses hold and rebuilds both 
   assert.equal(result.archiveId, 'archive-copy');
   assert.equal(result.name, '260926 Raffle', 'use returned R7 name rather than runtime schedule');
   assert.equal(f.state().pending, null); assert.equal(f.state().catchupRequired, false);
-  assert.ok(f.batches[0].some(r => r.updateCells?.range.sheetId === 7));
-  assert.ok(f.batches[0].some(r => r.updateCells?.range.sheetId === 8));
+  assert.ok(f.batches[0].some(r => r.updateCells?.range?.sheetId === 7 || r.updateBorders?.range?.sheetId === 7));
+  assert.ok(f.batches[0].some(r => r.updateCells?.range?.sheetId === 8 || r.updateBorders?.range?.sheetId === 8));
 });
 
 test('failed catchup remains durable and retries without clearing again', async t => {
@@ -324,7 +328,7 @@ test('archive succeeds without result metadata or snapshot database access', asy
 test('ongoing monthly results are not cleared during a biweekly reset', async t => {
   const f=await fixture(t);
   await f.start().archive();
-  const requests=f.batches.flat().filter(item=>item.updateCells?.range.sheetId===8);
+  const requests=f.batches.flat().filter(item=>item.updateCells?.range?.sheetId===8);
   assert.ok(!requests.some(item=>item.updateCells.range.startRowIndex===22 && item.updateCells.range.startColumnIndex===11));
   assert.ok(!requests.some(item=>item.updateCells.range.startRowIndex===25 && item.updateCells.range.startColumnIndex===9));
 });
