@@ -89,7 +89,7 @@ import {
 
 import * as AppBridge from '../bindings/GuildSync/app.js';
 const publishReceiptTrayCount = createReceiptTrayPublisher(count => typeof AppBridge?.SetPendingReceiptCount === 'function' ? AppBridge.SetPendingReceiptCount(count) : Promise.resolve());
-import {Browser, Events} from '@wailsio/runtime';
+import {Browser, Dialogs, Events} from '@wailsio/runtime';
 import {createEventsOn} from './desktop-events.mjs';
 import {uploadGuildChatAndMaybeClear} from './chat-upload.js';
 const EventsOn = createEventsOn(Events);
@@ -10462,6 +10462,32 @@ function closeUserSettingsDialog() {
   renderGuildSyncTabLayout();
 }
 
+// The folder picker walks the real filesystem, so a person can find the
+// SavedVariables folder instead of typing the path from memory.
+async function browseUserSettingsFolder() {
+  if (userSettingsSaving) return;
+  const startingDirectory = String(userSettingsForm.savedVarsDir || userSettingsInfo?.defaultSavedVarsDir || '').trim();
+  try {
+    const selected = await Dialogs.OpenFile({
+      Title: 'Choose the ESO SavedVariables folder',
+      Message: 'Select the folder that holds your ESO SavedVariables .lua files.',
+      ButtonText: 'Use this folder',
+      CanChooseDirectories: true,
+      CanChooseFiles: false,
+      CanCreateDirectories: true,
+      ...(startingDirectory ? {Directory: startingDirectory} : {})
+    });
+    const picked = Array.isArray(selected) ? selected[0] : selected;
+    if (!picked) return; // Cancelled: keep whatever is already in the field.
+    userSettingsForm = { savedVarsDir: String(picked) };
+    userSettingsError = '';
+    renderGuildSyncTabLayout();
+  } catch (error) {
+    userSettingsError = formatError(error);
+    renderGuildSyncTabLayout();
+  }
+}
+
 async function loadUserSettingsDialogValues() {
   try {
     userSettingsInfo = await GetSavedVarsDirSetting();
@@ -10743,26 +10769,31 @@ function renderUserSettingsDialog() {
           <button id="closeUserSettingsDialogButton" class="roster-history-close modal-close-button" type="button" aria-label="Close">×</button>
         </div>
 
-        ${userSettingsError ? `<div class="discord-data-error">${escapeHtml(userSettingsError)}</div>` : ''}
+        <div class="user-settings-body">
+          <div class="user-settings-form">
+            ${userSettingsError ? `<div class="discord-data-error">${escapeHtml(userSettingsError)}</div>` : ''}
 
-        <div class="manual-ticket-form">
-          <label class="manual-ticket-note-field">
-            <span>ESO SavedVariables folder</span>
-            <input id="userSettingsSavedVarsDirInput" class="discord-search-input" type="text" spellcheck="false" placeholder="${escapeAttribute(defaultLabel)}" value="${escapeAttribute(value)}" />
-          </label>
+            <label class="user-settings-field">
+              <span>ESO SavedVariables folder</span>
+              <div class="user-settings-folder-row">
+                <input id="userSettingsSavedVarsDirInput" class="discord-search-input" type="text" spellcheck="false" placeholder="${escapeAttribute(defaultLabel)}" value="${escapeAttribute(value)}" />
+                <button id="browseUserSettingsFolderButton" class="discord-secondary-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>BROWSE…</button>
+              </div>
+            </label>
 
-          <div class="roster-history-muted">
-            Leave blank to use the default folder. This value is stored with your GuildSync account, and a leading <code>~</code> expands to your home folder. An existing GuildSyncSettings.txt value was moved here automatically.
+            <div class="roster-history-muted">
+              Leave blank to use the default folder. This value is stored with your GuildSync account, and a leading <code>~</code> expands to your home folder. An existing GuildSyncSettings.txt value was moved here automatically.
+            </div>
+            <div class="roster-history-muted">Default: ${escapeHtml(defaultLabel)}</div>
+            <div class="roster-history-muted user-settings-in-use">In use now: ${escapeHtml(appliedValue || defaultLabel)}</div>
+
+            <div class="manual-ticket-actions banking-move-actions">
+              <button id="useDefaultUserSettingsButton" class="discord-secondary-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>USE DEFAULT</button>
+              <button id="saveUserSettingsButton" class="refresh-discord-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>${userSettingsSaving ? 'SAVING...' : 'SAVE'}</button>
+            </div>
           </div>
-          <div class="roster-history-muted">Default: ${escapeHtml(defaultLabel)}</div>
-          <div class="roster-history-muted user-settings-in-use">In use now: ${escapeHtml(appliedValue || defaultLabel)}</div>
-
-          <div class="manual-ticket-actions banking-move-actions">
-            <button id="useDefaultUserSettingsButton" class="discord-secondary-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>USE DEFAULT</button>
-            <button id="saveUserSettingsButton" class="refresh-discord-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>${userSettingsSaving ? 'SAVING...' : 'SAVE'}</button>
-          </div>
+          ${renderDesktopDiagnosticsSection()}
         </div>
-        ${renderDesktopDiagnosticsSection()}
       </div>
     </div>
   `;
@@ -10774,6 +10805,7 @@ function wireUserSettingsDialog() {
   }
 
   document.querySelector('#closeUserSettingsDialogButton')?.addEventListener('click', closeUserSettingsDialog);
+  document.querySelector('#browseUserSettingsFolderButton')?.addEventListener('click', () => void browseUserSettingsFolder());
   document.querySelector('#useDefaultUserSettingsButton')?.addEventListener('click', () => {
     userSettingsForm = { savedVarsDir: '' };
     userSettingsError = '';

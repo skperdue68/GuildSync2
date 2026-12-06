@@ -1,8 +1,18 @@
 /* Desktop-only diagnostics controls in the User Settings dialog. */
-.user-settings-dialog { overflow-y: auto; }
+/* The header stays put and only the body scrolls. Before this the whole dialog
+   scrolled while the form was allowed to shrink, so the SavedVariables field was
+   squeezed under the Diagnostics section and its label was cut in half. */
+.user-settings-dialog { overflow: hidden; }
+.user-settings-dialog .roster-history-header { flex: 0 0 auto; }
+.user-settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.user-settings-form { flex: 0 0 auto; display: flex; flex-direction: column; gap: 14px; padding: 24px 34px 28px; }
+.user-settings-field { display: flex; flex-direction: column; gap: 6px; color: #cbd5e1; font-size: 13px; font-weight: 600; }
+.user-settings-folder-row { display: flex; align-items: stretch; gap: 10px; }
+.user-settings-folder-row .discord-search-input { flex: 1 1 auto; min-width: 0; }
+.user-settings-folder-row .discord-secondary-button { flex: 0 0 auto; min-height: 40px; padding: 0 18px; white-space: nowrap; }
 .user-settings-diagnostics {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 0;
+  padding: 18px 34px 30px;
   border-top: 1px solid rgba(148, 163, 184, .28);
 }
 .user-settings-diagnostics-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
@@ -31,4 +41,10 @@
 .desktop-diagnostics-message { margin: 8px 0; font-size: 12px; }
 .desktop-diagnostics-message.ok { color: #a7f3d0; }
 .desktop-diagnostics-log { max-height: 280px; overflow: auto; margin: 10px 0 0; padding: 10px; border: 1px solid #334155; border-radius: 5px; background: #0b1220; color: #dbe3ee; font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .desktop-diagnostics-facts { grid-template-columns: 1fr; } .desktop-diagnostics-duration { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 640px) {
+  .desktop-diagnostics-facts { grid-template-columns: 1fr; }
+  .desktop-diagnostics-duration { align-items: flex-start; flex-direction: column; }
+  .user-settings-form { padding: 18px 18px 22px; }
+  .user-settings-diagnostics { padding: 16px 18px 24px; }
+  .user-settings-folder-row { flex-direction: column; }
+}
