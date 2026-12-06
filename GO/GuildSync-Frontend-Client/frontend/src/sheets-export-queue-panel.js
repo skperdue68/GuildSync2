@@ -42,7 +42,7 @@ export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
         <h3><button type="button" class="report-section-toggle" data-report-toggle="sheets-export" data-sheets-export-toggle aria-expanded="false" aria-controls="sheetsExportQueueContent">Google Sheets export queue <span aria-hidden="true">▾</span></button></h3>
         <div id="sheetsExportQueueContent" class="report-section-content" inert>
           <div class="report-section-inner sheets-export-inner">
-            <p class="discord-reminder-lede">Pending purchases for the configured raffle spreadsheet, ordered by transaction ID from oldest to newest. GuildSync retries them automatically. <strong>PROCESS</strong> requests another attempt on the next scan. <strong>CANCEL</strong> stops export retries; the purchase stays in GuildSync and in the database.</p>
+            <p class="discord-reminder-lede">Purchases GuildSync has not written to the live spreadsheet yet, ordered by transaction ID from oldest to newest. They stay in GuildSync and in the database, and GuildSync retries them automatically. <strong>CANCEL</strong> keeps a purchase in GuildSync only and stops trying to write it to Google Sheets; <strong>PROCESS</strong> asks for it again on the next scan.</p>
             <div class="community-toolbar"><p data-sheets-export-summary>${escape(summary())}</p><button type="button" class="refresh-discord-button" data-sheets-export-refresh ${loading || busy ? 'disabled' : ''}>Refresh</button></div>
             <p class="discord-reminder-status${messageError ? ' discord-data-error' : ''}" role="status" aria-live="polite" data-sheets-export-status>${escape(status())}</p>
             <div data-sheets-export-results>${table()}</div>
@@ -97,7 +97,7 @@ export function createSheetsExportQueuePanel({request,canAdmin=()=>false}) {
       const response = await request('guildsync:sheets-export-queue-action', {action, eventId: row.eventId, spreadsheetId: row.spreadsheetId});
       if(current !== generation)return;
       accept(response);
-      message = action === 'stop' ? `Stopped retrying transaction ${row.eventId}. It stays in GuildSync and in the database.` : `Transaction ${row.eventId} will be retried on the next scan.`;
+      message = action === 'stop' ? `Cancelled the export of transaction ${row.eventId}. It stays in GuildSync and in the database.` : `Transaction ${row.eventId} will be processed on the next scan.`;
     }catch(error){if(current === generation){messageError = true;message = error.message;}}
     finally{if(current === generation){busy = false;update(root);}}
   };
