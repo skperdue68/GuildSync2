@@ -31,7 +31,7 @@ for (const [client, directory] of [['web','./web/src/'], ['desktop','../../GO/Gu
     await panel.load({querySelector:()=>null});
     const markup = panel.render().replace('class="report-section-content" inert','class="report-section-content is-open"');
     const css = ['style.css','discord-reminders.css','sheets-export-queue.css'].map(name=>fs.readFileSync(new URL(directory+name,import.meta.url),'utf8')).join('\n');
-    const frames = [[1800,0],[1100,0],[560,0],[380,0],[1800,720]].map(([width,cardWidth])=>`<iframe data-width="${width}" style="width:${width}px;height:700px" srcdoc="${escape(`<style>${css}\n.report-option-card{${cardWidth ? `max-width:${cardWidth}px` : ""}}html,body{margin:0;display:block;width:100%;height:auto;overflow:auto}</style>${markup}`)}"></iframe>`);
+    const frames = [[1800,0],[1250,0],[1100,0],[560,0],[380,0],[1800,720]].map(([width,cardWidth])=>`<iframe data-width="${width}" style="width:${width}px;height:700px" srcdoc="${escape(`<style>${css}\n.report-option-card{${cardWidth ? `max-width:${cardWidth}px` : ""}}html,body{margin:0;display:block;width:100%;height:auto;overflow:auto}</style>${markup}`)}"></iframe>`);
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(),'guildsync-queue-layout-'));
     try {
       const file = path.join(temporary,'layout.html');
@@ -42,10 +42,15 @@ for (const [client, directory] of [['web','./web/src/'], ['desktop','../../GO/Gu
         document.querySelector('#results').textContent=JSON.stringify(frames.map(f=>{
           const d=f.contentDocument, rows=[...d.querySelectorAll('tbody tr')], cells=[...rows[0].children];
           const error=cells[6], shell=d.querySelector('table').parentElement;
+          const buttons=[...rows[0].querySelectorAll('button')];
           return {width:Number(f.dataset.width),count:rows.length,pageWidth:d.documentElement.scrollWidth,
             viewport:f.contentWindow.innerWidth,errorWidth:error.getBoundingClientRect().width,errorHeight:error.getBoundingClientRect().height,
             fields:cells.map(c=>({width:c.getBoundingClientRect().width,height:c.getBoundingClientRect().height,display:f.contentWindow.getComputedStyle(c).display})),
-            nestedScroll:shell.scrollHeight>shell.clientHeight+1,buttons:rows[0].querySelectorAll('button').length};
+            nestedScroll:shell.scrollHeight>shell.clientHeight+1,buttons:buttons.map(button=>({
+              label:button.textContent,color:f.contentWindow.getComputedStyle(button).backgroundColor,
+              top:button.getBoundingClientRect().top,right:button.getBoundingClientRect().right,
+              left:button.getBoundingClientRect().left
+            }))};
         }));
       } measure();</script></body></html>`);
       const result = spawnSync(browser,[...flags,`--user-data-dir=${path.join(temporary,'profile')}`,'--virtual-time-budget=10000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024});
@@ -58,9 +63,53 @@ for (const [client, directory] of [['web','./web/src/'], ['desktop','../../GO/Gu
         assert.ok(layout.errorWidth>=200,`Error squeezed: ${JSON.stringify(layout)}`);
         assert.ok(layout.errorHeight<180,`Error wraps vertically: ${JSON.stringify(layout)}`);
         assert.ok(layout.fields.every(c=>c.width>20&&c.height>0&&c.display!=='none'),`Hidden field: ${JSON.stringify(layout)}`);
-        assert.equal(layout.buttons,2);
+        assert.deepEqual(layout.buttons.map(b=>b.label),['PROCESS','CANCEL']);
+        assert.ok(Math.abs(layout.buttons[0].top-layout.buttons[1].top)<1,`Actions stacked: ${JSON.stringify(layout)}`);
+        assert.ok(layout.buttons.every(b=>b.left>=0&&b.right<=layout.viewport),`Action clipped: ${JSON.stringify(layout)}`);
+        const [processColor,cancelColor]=layout.buttons.map(b=>b.color.match(/\d+/g).map(Number));
+        assert.ok(processColor[1]>processColor[0],'PROCESS should be green');
+        assert.ok(cancelColor[0]>cancelColor[1],'CANCEL should be red');
         assert.equal(layout.nestedScroll,false,`Queue traps rows in a nested scroll: ${JSON.stringify(layout)}`);
       }
     } finally {fs.rmSync(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+  });
+
+  test(`${client} PROCESS and CANCEL preserve real Admin scrolling`,{skip:!browser&&'no usable headless browser'},()=>{
+    const source=fs.readFileSync(new URL(directory+'sheets-export-queue-panel.js',import.meta.url),'utf8').replace('export function','function');
+    const css=['style.css','discord-reminders.css','sheets-export-queue.css'].map(name=>fs.readFileSync(new URL(directory+name,import.meta.url),'utf8')).join('\n');
+    const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'guildsync-queue-scroll-'));
+    try{
+      const file=path.join(temporary,'scroll.html');
+      const frame=width=>`<iframe style="width:${width}px;height:700px" srcdoc="${escape(`<style>${css}\nhtml,body{display:block;margin:0;width:100%;height:auto;overflow:auto}.reports-scroll-area{display:block;height:600px;max-height:none;overflow:auto;scroll-behavior:auto}.report-section-content{transition:none}</style><div class="reports-scroll-area"></div><pre id="scroll-results"></pre><script>${source}
+      (async()=>{
+        let rows=Array.from({length:30},(_,i)=>({spreadsheetId:'sheet',eventId:String(i+1),accountName:'@Member',purchasedAt:1796514788,amount:10001,tickets:20,attempts:2,nextAttemptAt:1796518388,lastError:'An error with normal readable wrapping.'}));
+        const panel=createSheetsExportQueuePanel({canAdmin:()=>true,request:async(event,payload)=>{
+          if(event.includes('action')&&payload.action==='stop')rows=rows.filter(row=>row.eventId!==payload.eventId);
+          return {ok:true,exports:rows};
+        }});
+        const pane=document.querySelector('.reports-scroll-area');
+        pane.innerHTML=panel.render().replace('class="report-section-content" inert','class="report-section-content is-open"');
+        panel.wire(document);await panel.load(document);
+        pane.scrollTop=760;const before=pane.scrollTop;
+        pane.querySelector('[data-sheets-export-action="retry"]').click();
+        await new Promise(resolve=>setTimeout(resolve,50));const afterProcess=pane.scrollTop;
+        pane.querySelector('[data-sheets-export-action="stop"]').click();
+        await new Promise(resolve=>setTimeout(resolve,50));
+        document.querySelector('#scroll-results').textContent=JSON.stringify({before,afterProcess,afterCancel:pane.scrollTop,count:pane.querySelectorAll('tbody tr').length});
+      })();</script>`)}"></iframe>`;
+      fs.writeFileSync(file,`<html><body>${[1800,560].map(frame).join('')}<pre id="results"></pre><script>
+      function report(){const frames=[...document.querySelectorAll('iframe')];const values=frames.map(f=>f.contentDocument?.querySelector('#scroll-results')?.textContent);if(values.some(v=>!v)){setTimeout(report,25);return;}document.querySelector('#results').textContent=JSON.stringify(values.map(JSON.parse));}report();
+      </script></body></html>`);
+      const result=spawnSync(browser,[...flags,`--user-data-dir=${path.join(temporary,'profile')}`,'--virtual-time-budget=10000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024});
+      assert.equal(result.status,0,result.stderr);
+      const raw=result.stdout.match(/<pre id="results">([^]*?)<\/pre>/)?.[1];
+      assert.ok(raw,'Browser did not return scroll measurements');
+      for(const measurement of JSON.parse(raw)){
+        assert.ok(measurement.before>500,'Test must actually scroll the Admin pane');
+        assert.equal(measurement.afterProcess,measurement.before,'PROCESS moved the viewport');
+        assert.equal(measurement.afterCancel,measurement.before,'CANCEL moved the viewport');
+        assert.equal(measurement.count,29,'CANCEL should remove exactly one visible transaction');
+      }
+    }finally{fs.rmSync(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
   });
 }

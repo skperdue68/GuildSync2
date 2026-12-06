@@ -82,15 +82,18 @@ const normalizeExportRow = row => {
 // Everything still owed to a spreadsheet, including purchases the exporter is holding
 // because the sheet is showing another raffle. Failed rows are the same rows with
 // last_error set; completed rows are history and need no administrator.
-export async function listSheetsExportQueue(db,{limit=EXPORT_LIST_LIMIT}={}) {
+export async function listSheetsExportQueue(db,{limit=EXPORT_LIST_LIMIT,spreadsheetId=sheetsConfig().spreadsheetId}={}) {
+  if(!spreadsheetId)return [];
   const bound = Math.max(1,Math.min(500,Number(limit)||EXPORT_LIST_LIMIT));
   const [rows] = await db.execute(`SELECT q.spreadsheet_id,q.event_id,q.uploaded_by,q.status,q.attempts,q.next_attempt_at,q.last_error,q.completed_at,
     b.account_name,b.deposit_amount,b.ticket_quantity,b.event_timestamp
    FROM guildsync_sheets_export_queue q
    LEFT JOIN guildsync_banking_entries b ON b.event_id = q.event_id
-   WHERE q.status='pending'
-   ORDER BY q.next_attempt_at, q.event_id
-   LIMIT ${bound}`);
+   WHERE q.status='pending' AND q.spreadsheet_id=?
+   ORDER BY (q.event_id REGEXP '^[0-9]+$') DESC,
+     CASE WHEN q.event_id REGEXP '^[0-9]+$' THEN CAST(q.event_id AS DECIMAL(32,0)) END,
+     q.event_id
+   LIMIT ${bound}`,[spreadsheetId]);
   return rows.map(normalizeExportRow);
 }
 
@@ -116,7 +119,8 @@ export async function retrySheetsExportNow(db,{spreadsheetId,eventId}={}) {
   return {updated:Number(result?.affectedRows)||0};
 }
 
-export function registerSheetsExportQueueSocket(socket,db,{authorizeAdmin,log=exportLog}={}) {
+export function registerSheetsExportQueueSocket(socket,db,{authorizeAdmin,log=exportLog,config=sheetsConfig}={}) {
+  const list = () => listSheetsExportQueue(db,{spreadsheetId:config().spreadsheetId});
   const requireAdmin = async () => {
     if(!socket.guildSyncAuthenticated || socket.guildSyncAuthType === 'discord-bot' || !socket.guildSyncUser?.discord_user_id) throw Error('Admin access is required to manage the spreadsheet export queue.');
     if(!(await authorizeAdmin(socket.guildSyncUser.discord_user_id))) throw Error('Admin access is required to manage the spreadsheet export queue.');
@@ -127,7 +131,7 @@ export function registerSheetsExportQueueSocket(socket,db,{authorizeAdmin,log=ex
   };
   socket.on('guildsync:request-sheets-export-queue',(payload,callback) => {
     if(typeof callback !== 'function') return;
-    void settle(callback,async() => {await requireAdmin();return {exports:await listSheetsExportQueue(db)};});
+    void settle(callback,async() => {await requireAdmin();return {exports:await list()};});
   });
   socket.on('guildsync:sheets-export-queue-action',(payload,callback) => {
     if(typeof callback !== 'function') return;
@@ -138,7 +142,7 @@ export function registerSheetsExportQueueSocket(socket,db,{authorizeAdmin,log=ex
       else if(action === 'retry') await retrySheetsExportNow(db,payload);
       else throw Error('Unknown spreadsheet export action.');
       await log(`Spreadsheet export ${action} for transaction ${String(payload?.eventId || '').trim()} requested by ${user.username || user.display_name || 'an administrator'}.`);
-      return {exports:await listSheetsExportQueue(db)};
+      return {exports:await list()};
     });
   });
 }
