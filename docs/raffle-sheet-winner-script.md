@@ -1,6 +1,6 @@
 # Raffle sheet winner selection and reroll
 
-The canonical spreadsheet-bound script is [RaffleSheet.gs](../scripts/google-apps-script/RaffleSheet.gs), with [RaffleWinnerDialog.html](../scripts/google-apps-script/RaffleWinnerDialog.html) for the Bi-Weekly confirmation dialog. It is based on the complete officer-supplied working script, including the separate 200-entry roll logs. These files belong in the raffle workbook's Apps Script project, not the Node.js backend.
+The canonical spreadsheet-bound script is [RaffleSheet.gs](../scripts/google-apps-script/RaffleSheet.gs), with [RaffleWinnerDialog.html](../scripts/google-apps-script/RaffleWinnerDialog.html) for the shared Bi-Weekly and 50/50 confirmation dialog. It is based on the complete officer-supplied working script, including the separate 200-entry roll logs. These files belong in the raffle workbook's Apps Script project, not the Node.js backend.
 
 ## Install or update
 
@@ -14,26 +14,32 @@ The authorized trigger is required because custom modal dialogs use the containe
 
 The supplied layout uses exact tab names **Bi-Weekly Raffle** and **50/50**. Bi-Weekly input is **R28**, its lookup formula is **R29**, winners occupy **Q33:Q52**, and the prize check reads column **R**. The script does not overwrite those prize/lookup formulas. The separate 50/50 flow reads **P31/P32** and writes its winner to **P25**.
 
-## Bi-Weekly confirmation
+## Confirmation on both raffle sheets
 
-The script records a funded, nonduplicate winner and shows a dialog. The first button is green **OK**, with initial keyboard focus and the default form submission. The second button is red **REROLL**.
+A valid search opens a dialog for a **potential** winner. Before the response, the script does not add the candidate to the winner cells or roll log, and it does not change rounding notes. Green **OK** is first and has default keyboard focus/Enter submission; red **REROLL** is second.
 
-- **OK:** keeps the winner, preserves the existing five-second delayed clear of R28, and does not refocus R28 when funds are exhausted. A new edit interrupts the old clear so a newer search is not erased. The dialog displays a brief waiting message during that existing delay.
-- **REROLL:** removes only the winner recorded by that dialog, recalculates the existing U-column rounding note, logs `Reroll (winner declined)`, clears R28 and selects it for another ticket number. It does not choose a new ticket automatically. This works even when the dialog warned that the funds were exhausted. Other winners, tickets, deposits and prize formulas remain intact.
-- Closing the dialog with its window close control leaves the recorded winner in place. It does not perform a reroll. Use **OK** to finish the normal input clear.
+- **OK:** writes the plain winner name and one `Winner` roll-log result. Bi-Weekly still uses its guarded five-second clear of R28 and does not refocus it when prize funds are exhausted. A new search interrupts the old clear. On 50/50, OK writes P25; the lookup input P31 remains until another search or reset, matching its existing lookup behavior.
+- **REROLL:** writes one `Reroll (winner declined)` outcome, without adding a winner. It clears/selects R28 on Bi-Weekly or P31 on 50/50 for another ticket number. It does not select a new ticket automatically or alter other winners/prize formulas.
+- **Close the dialog:** leaves the winner list and roll log unchanged. No decision has been recorded.
 
-Winner names remain plain names. Ticket numbers stay in the separate roll log; no roll suffix is appended to winner names. The 50/50 flow retains its original direct-overwrite and OK-alert behavior.
+Once a 50/50 winner is confirmed in P25, another valid search shows **PRIZE MONEY EXHAUSTED** and cannot replace that winner. A reset is required before drawing a new 50/50 raffle. Invalid tickets on either sheet log `No such ticket` with `----` in the Name column. Existing Bi-Weekly duplicate-winner, no-funds and full-list guards remain.
 
-Reroll appends a decline entry to the roll log rather than erasing the earlier draw history. The supplied layout, headers, border formatting, 200-row capacity, oldest-line eviction and count renumbering remain in place.
+Winner names remain plain names, without a rolled-number suffix. The separate roll logs retain their supplied layout, headers, border formatting, 200-row capacity, oldest-line eviction and renumbering. The `1)`, `2)`, etc. count column is right-aligned on both append and full-log paths. A successful dialog choice records just its selected outcome, rather than a provisional Winner followed by a decline.
 
-## Protection against stale dialogs
+## Reset fields
 
-Each dialog uses a document-scoped opaque token bound to its workbook, sheet, winner row, winner name and draw date. The callback checks that the stored winner/date still match before undoing anything. A separate slot token prevents an old dialog from removing a newer draw, even if the winner name is the same. Repeated callbacks do not remove or log the same winner twice. A document lock serializes script mutations and is released before displaying a dialog or waiting for the delayed clear.
+The shared backend reset routine now clears **Bi-Weekly R28**, **50/50 P25 and P31**, and the merged “raffle winnings sent out by” entry whose value anchor is **M28**. It preserves the M27 label, R29/P32 lookup formulas, and prize formulas. The user corrected the initial P27 reference to P25/P31; P27 is not added to the reset clear list.
 
-If a sheet operation fails after the winner was cleared, that same reroll token can resume the remaining note/log/input work. It checks the latest matching roll-log result before appending so a formatting failure does not produce a duplicate decline entry. A partially started reroll must be finished with **REROLL**, rather than switched back to **OK**.
+These changes apply through the backend reset/load/rollover routines that share `raffle-sheet-layout.js`. **Deploy the updated backend as well as installing the script/dialog** to get the new reset clears. Replacing Apps Script alone does not change the running backend's reset behavior. Clearing a search invalidates an unresolved candidate so an old dialog cannot commit after reset.
 
-If another officer has already entered a different search in R28, resolving an older dialog leaves that newer input alone. Old confirmation tokens expire after 24 hours; token cleanup never deletes recorded winners. If the winner cell or draw date has changed, the dialog reports the mismatch and leaves the winner data unchanged.
+## Recovery and stale-dialog protection
+
+Each dialog uses a document-scoped token bound to workbook, sheet, candidate row, prior winner, search and draw date. A slot token prevents an older prompt from committing over a newer candidate. The choice is saved before sheet writes, and a callback retry must complete that same choice. Repeated callbacks do not record a second result. Locks serialize script changes and are released before displaying UI or waiting for the delayed clear.
+
+The audit writer saves a small per-sheet write intent and before/after hashes before changing notes or values. Its token is kept in a result-cell note, not in the displayed columns. If a write fails or its response is uncertain, the next attempt finishes that write without adding the same outcome again or shifting a full log twice. If manual changes conflict with the stored intent, it stops rather than overwriting history. Moving a full log also moves its decision-token notes.
+
+A changed search, prior-winner cell, slot token or draw date rejects an unresolved candidate. Confirmation tokens expire after 24 hours; cleanup never deletes confirmed winners. Finish/close existing dialogs before installing this update: prompts created by the earlier script version cannot be submitted to the new callback.
 
 ## Check before a real draw
 
-On a workbook copy, verify a normal **OK**, a **REROLL** on the last funded prize, a duplicate winner, an unfunded draw, and a fresh R28 edit during the delayed clear. Confirm R29 and R33:R52 still contain their formulas, other winner rows remain unchanged, and both roll-log sections still work. Repository tests simulate the Apps Script services; an actual Google Sheets dialog/edit test is still needed after installation.
+On a workbook copy, verify that neither winner nor audit is written while either dialog is open. Check OK and REROLL on each sheet, rejection of a second 50/50 prize, `----` for invalid tickets, duplicate/unfunded/full Bi-Weekly guards, and a fresh R28 edit during delayed clear. After deploying the backend, check reset clears R28/P25/P31/M28 while keeping labels/formulas intact. Repository tests simulate Apps Script services; actual Google Sheets edit/dialog verification is still required after installation.
