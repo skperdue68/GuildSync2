@@ -57,6 +57,13 @@ eq(saved.sentMailIds.a,1795521600,'confirmed sent')
 eq(saved.mailQueue.a,nil,'confirmed removed from queue')
 eq(saved.mailAck.a.status,'sent')
 eq(#sent,1,'paced')
+-- The progress total counts the mail being sent, not only the ones after it.
+local firstProgress
+for _,message in ipairs(messages) do
+    local text=tostring(message)
+    if text:find('Processed reminder mail ',1,true) then firstProgress=text end
+end
+assert(firstProgress and firstProgress:find(' 1 of 2 to ',1,true),'first progress line reports the whole run: '..tostring(firstProgress))
 tick(3000)
 eq(#sent,2,'second send')
 fire(EVENT_MAIL_SEND_FAILED,16)

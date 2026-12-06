@@ -170,6 +170,9 @@ nextMail = function()
         current = item; fail("failed", "Message is empty or exceeds ESO's subject/body limit. Edit the template."); return
     end
     current = item
+    -- Count the run before the uncertain marker below: dueCount() skips uncertain
+    -- requests, so marking this one first would leave the total one short.
+    if not sessionTotal then sessionTotal = dueCount() end
     -- Persist an uncertain marker before requesting the send. A reload while a
     -- response is in flight must not silently send this request a second time.
     acknowledgement(item, "uncertain", "Awaiting ESO mail confirmation.")
@@ -178,7 +181,6 @@ nextMail = function()
     -- arrives as EVENT_MAIL_SEND_FAILED. ESO's queued-attachment queries report
     -- leftovers on an empty draft too, so they are not used for chat noise.
     ClearQueuedMail()
-    if not sessionTotal then sessionTotal = dueCount() end
     local token = generation
     sendingNow = true
     SendMail(item.recipient, subject, body)
