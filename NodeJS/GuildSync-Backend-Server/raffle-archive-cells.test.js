@@ -33,6 +33,19 @@ test('load matches source and each selected raffle date and retains exact locati
 });
 
 
+test('ticket-search log cells save, restore the roll number type and reject rows outside the table',async()=>{
+ const rows=[{cell_address:'M48',cell_value:'1)'},{cell_address:'O48',cell_value:'583'},{cell_address:'P48',cell_value:'Evainefaye'},{cell_address:'Q48',cell_value:'Winner'}];
+ const db={execute:async(sql)=>sql.startsWith('SELECT')?[rows]:[{}]};
+ const loaded=await loadArchiveCells(db,[{type:'monthly',end:Date.parse('2026-09-26T16:00:00Z')/1000}],'source');
+ assert.deepEqual(loaded.monthly,[{address:'M48',value:'1)'},{address:'O48',value:583},{address:'P48',value:'Evainefaye'},{address:'Q48',value:'Winner'}]);
+ const save={beginTransaction:async()=>{},execute:async()=>[{}],commit:async()=>{},rollback:async()=>{}};
+ const settings={biweeklyTab:'Bi',fiftyFiftyTab:'Monthly'};
+ await saveArchiveCells(save,{diagnosticCells:[{tab:'Bi',cell:'O74',value:'1)'},{tab:'Bi',cell:'Q273',value:'583'},{tab:'Bi',cell:'S273',value:'Winner'},{tab:'Monthly',cell:'M48',value:'1)'},{tab:'Monthly',cell:'Q247',value:'Reroll'}],drawDates:{biweekly:'2026-10-10',monthly:'2026-09-26'}},'archive','source',settings);
+ for (const [tab,cell] of [['Bi','Q73'],['Bi','Q274'],['Bi','V8'],['Monthly','M47'],['Monthly','Q248'],['Monthly','R8']]) {
+  await assert.rejects(saveArchiveCells(save,{diagnosticCells:[{tab,cell,value:'x'}],drawDates:{biweekly:'2026-10-10',monthly:'2026-09-26'}},'archive','source',settings),/Invalid archive cell/);
+ }
+});
+
 test('replacement reconciles old archive IDs and removes their cell rows',async()=>{
  const calls=[];const db={beginTransaction:async()=>{},execute:async(sql,args)=>{calls.push([sql,args]);return [{}];},commit:async()=>{},rollback:async()=>{}};
  await saveArchiveCells(db,{diagnosticCells:[],drawDates:{biweekly:'2026-10-10'},replacedArchiveIds:['old']},'new','source',{});
