@@ -62,7 +62,7 @@ test('an action button posts the row and reports the result', async () => {
   card.handlers.click({target: {closest: () => ({dataset: {sheetsExportAction: 'stop', sheetsExportEvent: '705259099', sheetsExportSpreadsheet: 'sheet-1'}})}});
   await settle();
   assert.deepEqual(requests[1], {event: 'guildsync:sheets-export-queue-action', payload: {action: 'stop', eventId: '705259099', spreadsheetId: 'sheet-1'}});
-  assert.match(card.nodes['[data-sheets-export-status]'].textContent, /Stopped retrying transaction 705259099/);
+  assert.match(card.nodes['[data-sheets-export-status]'].textContent, /Cancelled the export of transaction 705259099/);
   assert.match(card.nodes['[data-sheets-export-results]'].innerHTML, /Nothing is waiting to be exported\./);
 });
 

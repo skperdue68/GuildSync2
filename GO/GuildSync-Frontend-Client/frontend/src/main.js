@@ -6628,7 +6628,7 @@ function renderBankDepositsPanel() {
           ${bankingActiveSection === 'monthly' ? `<div>Raffle Pot: <strong>${escapeHtml(formatGoldAmount(Math.floor(totals.amount / 2)))}</strong> <span aria-hidden="true">🪙</span></div>` : ''}
           ${bankingActiveSection === 'biweekly' ? `<div>Raffle Pot: <strong>${escapeHtml(formatGoldAmount(getRoundedBiweeklyRafflePot(totals.amount)))}</strong> <span aria-hidden="true">🪙</span></div>` : ''}
           ${bankingActiveSection === 'biweekly' ? `<div>Draws: <strong>${escapeHtml(String(getBiweeklyDrawCount(totals.amount)))}</strong></div>` : ''}
-          ${showTicketColumn ? `<div>Purchased: <strong>${escapeHtml(formatTicketAmount(totals.purchased))}</strong></div>${showBonusColumns ? `<div>Bonus: <strong>${escapeHtml(formatTicketAmount(totals.bonus))}</strong></div>` : ''}<div>Total Tickets: <strong>${escapeHtml(formatTicketAmount(totals.tickets))}</strong> <span aria-hidden="true">🎟</span></div>` : ''}
+          ${showTicketColumn ? `<div>Purchased: <strong>${escapeHtml(formatTicketAmount(totals.purchased))}</strong></div>${showBonusColumns ? `<div>Bonus: <strong>${escapeHtml(formatTicketAmount(totals.bonus))}</strong></div>` : ''}<div>Total Tickets: <strong>${escapeHtml(formatTicketAmount(totals.tickets))}</strong> <span aria-hidden="true">🎟</span></div><div title="Deposits that bought at least one ticket">Entries: <strong>${escapeHtml(String(totals.entries))}</strong></div>` : ''}
         </div>
       </div>
       ${bankingExportGridOpen ? renderBankingExportGrid(getBankingRowsForSection(bankingExportSection)) : ''}
@@ -7819,9 +7819,11 @@ function getBankingTotals(rows, section = bankingActiveSection) {
       totals.purchased += Number(entry.purchasedTickets) || 0;
       totals.bonus += Number(entry.bonusTickets) || 0;
       totals.tickets += Number(entry.totalTickets) || 0;
+      // A deposit that bought no ticket is not a raffle entry.
+      if (Number(entry.totalTickets) > 0) totals.entries += 1;
       return totals;
     },
-    { amount: 0, purchased: 0, bonus: 0, tickets: 0 }
+    { amount: 0, purchased: 0, bonus: 0, tickets: 0, entries: 0 }
   );
 }
 
