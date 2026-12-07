@@ -46,6 +46,9 @@ wanted without re-reading the prose.
 | `SHOT-BANK-05` | `banking.html` | Checked-out mail waiting for ESO closure. |
 | `SHOT-BANK-06` | `banking.html` | Mail Ready to Send after the queue has been written. |
 | `SHOT-BANK-07` | `banking.html` | ESO chat showing GuildSyncBanking processing receipt mail. |
+| `SHOT-BANK-08` | `banking.html` | Add Manual Entry dialog with Anonymous selected, a raffle type chosen, the donation in Gold Value and # Tickets left at 0. |
+| `SHOT-BANK-09` | `banking.html` | Other section of Bank Deposits / Raffle Tickets, with a donor's deposit and the Move action on its row. |
+| `SHOT-BANK-10` | `banking.html` | Move Banking Entry dialog with a raffle type selected under Move To and Tickets Awarded set to 0. |
 | `SHOT-RAFFLE-01` | `raffles.html` | Discord response to `/gsr load` with the Open Working Raffle button and the summary. |
 | `SHOT-RAFFLE-02` | `raffles.html` | Raffle Bonus Tickets section: raffle selector marking `(Bonuses)`, period list, Save Bonus Settings. |
 | `SHOT-RAFFLE-03` | `raffles.html` | Private `/tickets` reply: a Bi-Weekly and a 50/50 purchase, bonus percentage, As of and Latest recorded transaction times. |
