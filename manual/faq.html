@@ -27,6 +27,21 @@
   <h1>Frequently asked questions</h1>
   <p class="lede">Short answers to the questions that come up most often. Each one links to the section that explains the whole process.</p>
 
+  <nav class="contents page-contents" aria-label="On this page">
+    <span>On this page</span>
+    <a href="#manual-raffle-tickets">A manual raffle ticket sale</a>
+    <a href="#donation-for-raffle">Raffle donations</a>
+    <a href="#tickets-missing-from-sheet">Tickets missing from the sheet</a>
+    <a href="#move-banking-entry">Moving a banking entry</a>
+    <a href="#candidate-never-links">A link that never matches</a>
+    <a href="#unlink-disabled">Removing a link</a>
+    <a href="#opted-out-member">Members who opted out</a>
+    <a href="#who-changed-a-link">Who changed a link</a>
+    <a href="#promote-associate">Associates ready for promotion</a>
+    <a href="#receipt-mail">Raffle receipts</a>
+    <a href="#add-a-question">Adding to this page</a>
+  </nav>
+
   <section id="manual-raffle-tickets">
     <h2>How do I handle a manual raffle ticket sale?</h2>
     <p>Record it as a banking entry of the raffle-ticket type, not as a plain deposit: the ticket maths only counts entries typed as a ticket purchase, and a plain deposit will never produce tickets.</p>
@@ -44,6 +59,16 @@
     <div class="shot-slot"><span class="shot-id">SHOT-FAQ-01</span><span>Screenshot slot</span></div>
     <figcaption><span class="shot-id">SHOT-FAQ-01</span> A banking entry open for editing, with its type field and the ticket count it produces.</figcaption>
   </figure>
+
+  <section id="donation-for-raffle">
+    <h2>How do I handle a donation when it comes to a raffle?</h2>
+    <p>Record the donation against the raffle it is for with <strong>zero tickets</strong>, so the gold grows the prize pool without entering the donor in the draw. Enter the full amount: donations are always split with the guild, and half of the donation goes to the prize pool.</p>
+    <ul>
+      <li><strong>If the donor wants to stay anonymous:</strong> open <strong>Bank Deposits / Raffle Tickets</strong> and select <strong>Add Manual Entry</strong>. Choose <strong>Anonymous</strong> as the member, select the raffle type they are donating to, enter the full donation in <strong>Gold Value</strong>, and leave <strong># Tickets</strong> at 0.</li>
+      <li><strong>If the donor is named and has already deposited:</strong> open the <strong>Other</strong> section, find their deposit and select <strong>Move</strong>. Choose the raffle type they want it applied to and set <strong>Tickets Awarded</strong> to 0.</li>
+    </ul>
+    <p>See <a href="banking.html#donations">Banking — Handling donations for a raffle</a> for the full walk-through.</p>
+  </section>
 
   <section id="tickets-missing-from-sheet">
     <h2>Not all tickets show on the raffle sheet</h2>
@@ -87,7 +112,7 @@
 
   <section id="unlink-disabled">
     <h2>Why can't I remove a link?</h2>
-    <p>GuildSync only offers unlinking when the link could be rebuilt afterwards. If the member said they no longer play ESO or do not use Discord, or they are no longer on the roster, the member link dialog explains that unlink is disabled instead of showing the button. Removing that link would leave nothing to restore it from.</p>
+    <p>Viewers see links read-only: approving, unlinking and removing blocks needs User or Admin. For a User or Admin, GuildSync only offers unlinking when the link could be rebuilt afterwards. If the member said they no longer play ESO or do not use Discord, or they are no longer on the roster, the member link dialog explains that unlink is disabled instead of showing the button. Removing that link would leave nothing to restore it from.</p>
     <p>If the link is genuinely wrong, correct the member's roster record first, or ask an administrator. See <a href="members.html#linking">Members — linking</a>.</p>
   </section>
 

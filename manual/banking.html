@@ -28,6 +28,20 @@
   <p class="lede">Guild bank deposits are the record of everything: they buy raffle tickets, produce receipts, and feed the trading records.</p>
   <p class="receipt-shortcut"><a href="#receipts">Looking for raffle receipts? Open the illustrated sending guide →</a></p>
 
+  <nav class="contents page-contents" aria-label="On this page">
+    <span>On this page</span>
+    <a href="#deposits">Bank Deposits / Raffle Tickets</a>
+    <a href="#markers">How gold buys tickets</a>
+    <a href="#donations">Handling donations for a raffle</a>
+    <a href="#receipts">Sending raffle receipt emails</a>
+    <a href="#moving-entries">Moving an entry</a>
+    <a href="#duplicates">Duplicates and corrections</a>
+    <a href="#spreadsheets">Raffle spreadsheets</a>
+    <a href="#announcements">Purchase announcements</a>
+    <a href="#exports">Exports</a>
+    <a href="#permissions">Who can change things</a>
+  </nav>
+
   <section id="deposits">
     <h2>Bank Deposits / Raffle Tickets</h2>
     <p>The tab lists guild bank deposits collected by GuildSyncBanking: who deposited, when, how much, and what the deposit was for. Search and filters narrow the list; totals update with the filters.</p>
@@ -53,6 +67,56 @@
     <div class="shot-slot"><span class="shot-id">SHOT-BANK-01</span><span>Screenshot slot</span></div>
     <figcaption><span class="shot-id">SHOT-BANK-01</span> The Bank Deposits tab with search and filters, a deposit that bought raffle tickets, and the ticket and bonus columns.</figcaption>
   </figure>
+
+  <section id="donations">
+    <h2>Handling donations for a raffle</h2>
+    <p>A donation is gold given to a raffle instead of paid for tickets: the member wants the prize pool to grow, not to win it. Record it against the raffle type it is for with <strong>zero tickets</strong>, so the gold counts toward the prize and the donor is not entered in the draw.</p>
+    <aside class="note">
+      <h4>Enter the full donation</h4>
+      <p>Donations are always split to the guild, so enter the full donation. Half of the donation will automatically go to the prize pool.</p>
+    </aside>
+
+    <h3>If the donor wants to stay anonymous</h3>
+    <p>Record the donation by hand, with <strong>Anonymous</strong> in place of a member name, so no one is credited in the raffle records.</p>
+    <ol>
+      <li>Open <strong>Bank Deposits / Raffle Tickets</strong> and select <strong>Add Manual Entry</strong>.</li>
+      <li>Type <strong>Anonymous</strong> in the member field and choose it from the list.</li>
+      <li>Choose the raffle type the donation is for: <strong>Bi-Weekly</strong> or <strong>50/50</strong>.</li>
+      <li>Enter the full donation in <strong>Gold Value</strong>.</li>
+      <li>Leave <strong># Tickets</strong> at <strong>0</strong>. An anonymous entry cannot be awarded tickets, and GuildSync will not save it otherwise.</li>
+      <li>Add a note such as <em>Anonymous raffle donation</em>, then select <strong>Add Manual Entry</strong> to save.</li>
+    </ol>
+
+    <figure class="shot" id="SHOT-BANK-08" data-shot="SHOT-BANK-08">
+      <div class="shot-slot"><span class="shot-id">SHOT-BANK-08</span><span>Screenshot slot</span></div>
+      <figcaption><span class="shot-id">SHOT-BANK-08</span> The Add Manual Entry dialog with Anonymous selected, a raffle type chosen, the donation in Gold Value and # Tickets left at 0.</figcaption>
+    </figure>
+
+    <h3>If the donor is named and the gold is already deposited</h3>
+    <p>Do not add a second entry for gold that is already recorded. Move the deposit that exists, so the member's banking record and the raffle donation stay one row.</p>
+    <p>Deposits that bought no tickets are listed in the <strong>Other</strong> section of the same tab.</p>
+
+    <figure class="shot" id="SHOT-BANK-09" data-shot="SHOT-BANK-09">
+      <div class="shot-slot"><span class="shot-id">SHOT-BANK-09</span><span>Screenshot slot</span></div>
+      <figcaption><span class="shot-id">SHOT-BANK-09</span> The Other section of Bank Deposits / Raffle Tickets, with a donor's deposit and the Move action on its row.</figcaption>
+    </figure>
+
+    <ol>
+      <li>Open <strong>Bank Deposits / Raffle Tickets</strong> and select the <strong>Other</strong> section.</li>
+      <li>Find the donor's deposit by name, date and amount.</li>
+      <li>Select <strong>Move</strong> on that row.</li>
+      <li>In <strong>Move Banking Entry</strong>, choose the raffle type the donation is for under <strong>Move To</strong>.</li>
+      <li>Set <strong>Tickets Awarded</strong> to <strong>0</strong>. GuildSync pre-fills the number of tickets the amount would normally buy, so replace that figure.</li>
+      <li>Add a move note if the reason should stay on the record, then select <strong>MOVE</strong>.</li>
+    </ol>
+
+    <figure class="shot" id="SHOT-BANK-10" data-shot="SHOT-BANK-10">
+      <div class="shot-slot"><span class="shot-id">SHOT-BANK-10</span><span>Screenshot slot</span></div>
+      <figcaption><span class="shot-id">SHOT-BANK-10</span> The Move Banking Entry dialog with a raffle type selected under Move To and Tickets Awarded set to 0.</figcaption>
+    </figure>
+
+    <p>The original deposit stays on the record as a moved entry, and a replacement appears in the raffle section with no tickets. As with any move to a raffle type, the replacement is queued for the next receipt batch; see <a href="#moving-entries">Moving an entry</a>.</p>
+  </section>
 
 <section id="receipts" class="receipt-guide">
 <div class="hero"><div class="eyebrow">Banking &amp; raffle tickets</div><h2>Sending raffle receipt emails</h2><p class="lead">Help guild members receive an in-game confirmation of their raffle purchase. Check out the pending receipts in GuildSync, let it prepare the mail while ESO is closed, then log in to send them automatically.</p><p>You’ll need the <strong>GuildSync desktop app</strong>, an approved <strong>User or Admin</strong> account, and <strong>GuildSyncBanking enabled</strong> in ESO.</p><div class="tags"><span class="tag">GuildSync desktop</span><span class="tag">GuildSyncBanking add-on</span><span class="tag">For receipt volunteers</span></div></div>
