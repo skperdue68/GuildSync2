@@ -8,7 +8,7 @@ Select the `AddOns` folder itself. Selecting `live` or an individual add-on subf
 
 After success, **Clean Up** moves the second-stage installer to Trash and attempts to move only exact-version GuildSync `.pkg`/`.zip` files identifiable within the user's Downloads folder. The originating package path is passed by the package's postinstall script. The standard matching ZIP and PKG names directly in Downloads are also checked. Files elsewhere, unrelated downloads, symlinks, unknown extraction directories, and other-version installers are retained. **Keep Installers** skips cleanup. Cleanup failures are reported without treating a successful application installation as a failure. Temporary staging files are removed on normal exit or error; retained backups are not deleted if restoring them failed.
 
-The desktop shortcut is created only when it will not replace a real existing file or directory. Finder reveals the installed `GuildSync.app` after completion. The installer does not start GuildSync automatically.
+The desktop shortcut is created only when it will not replace a real existing file or directory. The final completion prompt offers **Start GuildSync**; declining it reveals the installed `GuildSync.app` in Finder instead.
 
 ## Verification
 
@@ -21,6 +21,6 @@ For a native GUI acceptance check, build a new installer ZIP from this revision 
 3. Select `AddOns`; then rerun and select an individual add-on folder to confirm rejection without nested files.
 4. Complete installation twice; verify the app, all six add-on manifests (`GuildSyncBanking`, `GuildSyncRoster`, `GuildSyncApplications`, `GuildSyncTrader`, `GuildSyncChat`, `GuildSyncDiscordReminder`), existing custom settings, and absence of stale add-on files/nested folders.
 5. Choose Clean Up and confirm the installer and identifiable downloads are in Trash, the installed app remains, and other downloads/add-ons remain. Repeat choosing Keep Installers.
-6. Cancel a folder prompt, simulate an unwritable AddOns folder, and confirm the log/error message. Launch twice and confirm the second process reports an installation already running.
+6. Cancel a folder prompt, simulate an unwritable AddOns folder, and confirm the log/error message. Launch twice and confirm the second process reports an installation already running. At completion, confirm **Start GuildSync** opens the installed app and **Not Now** only reveals it in Finder.
 
 Windows Git Bash can exercise file operations but may emulate symlinks; it cannot validate AppleScript dialogs, administrator authorization, package postinstall behavior, Finder cleanup, or actual macOS permissions. Native GUI checks are required before releasing this build to users.

@@ -1,0 +1,61 @@
+name: Compile Windows installer
+
+on:
+  pull_request:
+    paths:
+      - 'Installer/Windows/**'
+      - '.github/workflows/windows-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Compile GuildSyncInstaller.iss
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Create stub installer payload
+        shell: pwsh
+        run: |
+          $payload = Join-Path $env:RUNNER_TEMP 'guildsync-payload'
+          $output = Join-Path $env:RUNNER_TEMP 'guildsync-installer-output'
+          New-Item -ItemType Directory -Force -Path $payload, $output | Out-Null
+          Set-Content -Path (Join-Path $payload 'GuildSync.exe') -Value 'stub'
+          Set-Content -Path (Join-Path $payload 'GuildSyncSettings.txt') -Value 'stub'
+          Set-Content -Path (Join-Path $payload '.env.example') -Value 'stub'
+          foreach ($addon in 'GuildSyncBanking', 'GuildSyncRoster', 'GuildSyncApplications', 'GuildSyncTrader', 'GuildSyncChat', 'GuildSyncDiscordReminder') {
+            $addonDir = Join-Path $payload "ESO\$addon"
+            New-Item -ItemType Directory -Force -Path $addonDir | Out-Null
+            Set-Content -Path (Join-Path $addonDir "$addon.txt") -Value 'stub'
+          }
+          "GUILDSYNC_PAYLOAD=$payload" >> $env:GITHUB_ENV
+          "GUILDSYNC_OUTPUT=$output" >> $env:GITHUB_ENV
+      - name: Compile Windows installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'
+          }
+          if (!(Test-Path $iscc)) {
+            throw 'ISCC.exe was not found, so Inno Setup did not install as expected.'
+          }
+
+          & $iscc `
+            "Installer/Windows/GuildSyncInstaller.iss" `
+            "/DSourceRoot=$env:GUILDSYNC_PAYLOAD" `
+            "/DOutputRoot=$env:GUILDSYNC_OUTPUT"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE."
+          }
+
+          $installer = Get-ChildItem $env:GUILDSYNC_OUTPUT -Filter 'GuildSync-Setup-*-Windows.exe'
+          if (-not $installer) {
+            throw 'ISCC reported success but produced no installer EXE.'
+          }
+          Write-Host "Compiled $($installer.Name) ($($installer.Length) bytes)"

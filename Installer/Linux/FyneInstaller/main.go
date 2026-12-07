@@ -62,14 +62,15 @@ func main() {
 		}
 
 		status.SetText("Installing GuildSync...")
-		if err := installPayload(installDir, addonsDir); err != nil {
+		installedExe, err := installPayload(installDir, addonsDir)
+		if err != nil {
 			status.SetText("Installation failed.")
 			dialog.ShowError(err, w)
 			return
 		}
 
 		status.SetText("Installation complete.")
-		dialog.ShowInformation("GuildSync Installed", fmt.Sprintf("GuildSync version %s was installed to:\n%s\n\nESO add-ons were copied to:\n%s", installerVersion, installDir, addonsDir), w)
+		showCompletionDialog(a, w, installedExe, installDir, addonsDir)
 	})
 
 	form := container.NewVBox(
@@ -108,58 +109,94 @@ func openFolderDialog(w fyne.Window, entry *widget.Entry) {
 	d.Show()
 }
 
-func installPayload(installDir, addonsDir string) error {
+func installPayload(installDir, addonsDir string) (string, error) {
 	payload, err := payloadFS.Open("payload.tar.gz")
 	if err != nil {
-		return fmt.Errorf("payload is missing from installer: %w", err)
+		return "", fmt.Errorf("payload is missing from installer: %w", err)
 	}
 	defer payload.Close()
 
 	tmpDir, err := os.MkdirTemp("", "guildsync-installer-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(tmpDir)
 
 	if err := untarGzip(payload, tmpDir); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := os.MkdirAll(installDir, 0755); err != nil {
-		return err
+		return "", err
 	}
 	if err := copyDir(tmpDir, installDir, map[string]bool{"ESO": true}); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := os.MkdirAll(addonsDir, 0755); err != nil {
-		return err
+		return "", err
 	}
 	esoDir := filepath.Join(tmpDir, "ESO")
 	for _, addon := range []string{"GuildSyncBanking", "GuildSyncRoster", "GuildSyncApplications", "GuildSyncTrader", "GuildSyncChat", "GuildSyncDiscordReminder"} {
 		src := filepath.Join(esoDir, addon)
 		if stat, err := os.Stat(src); err == nil && stat.IsDir() {
 			if err := copyDir(src, filepath.Join(addonsDir, addon), nil); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
 
+	installedExe := ""
 	for _, exeName := range []string{"GuildSync", "guildsync"} {
 		exePath := filepath.Join(installDir, exeName)
 		if _, err := os.Stat(exePath); err == nil {
 			_ = os.Chmod(exePath, 0755)
 			if output, err := exec.Command(exePath, "--reset-window-preferences").CombinedOutput(); err != nil {
-				return fmt.Errorf("reset window/tray preferences: %w: %s", err, output)
+				return "", fmt.Errorf("reset window/tray preferences: %w: %s", err, output)
 			}
 			if err := createDesktopFiles(exePath, installDir); err != nil {
-				return err
+				return "", err
 			}
+			installedExe = exePath
 			break
 		}
 	}
 
-	return nil
+	return installedExe, nil
+}
+
+func showCompletionDialog(a fyne.App, w fyne.Window, exePath, installDir, addonsDir string) {
+	details := widget.NewLabel(fmt.Sprintf("GuildSync version %s was installed to:\n%s\n\nESO add-ons were copied to:\n%s", installerVersion, installDir, addonsDir))
+	details.Wrapping = fyne.TextWrapWord
+
+	startCheck := widget.NewCheck("Start GuildSync", nil)
+	startCheck.SetChecked(exePath != "")
+
+	dialog.ShowCustomConfirm(
+		"GuildSync Installed",
+		"Finish",
+		"Close",
+		container.NewVBox(details, startCheck),
+		func(finish bool) {
+			if finish && startCheck.Checked && exePath != "" {
+				if err := launchGuildSync(exePath); err != nil {
+					dialog.ShowError(fmt.Errorf("GuildSync was installed, but it could not be started: %w", err), w)
+					return
+				}
+			}
+			a.Quit()
+		},
+		w,
+	)
+}
+
+func launchGuildSync(exePath string) error {
+	cmd := exec.Command(exePath)
+	cmd.Dir = filepath.Dir(exePath)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 func untarGzip(r io.Reader, dest string) error {
