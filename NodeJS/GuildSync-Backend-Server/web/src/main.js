@@ -348,6 +348,12 @@ const GUILDSYNC_TABS = [
   { id: 'admin', label: 'Admin', shortLabel: 'Admin', icon: 'gear' }
 ];
 
+// Server-supplied rank gates. Visible is the default when an older server does
+// not send them; the session response sets them before the first render, and the
+// backend re-sends them whenever an administrator or roster change alters them.
+const GUILD_VISIBILITY_DEFAULTS = { guild_chat: true, banking_other: true };
+let guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
+
 const guildChatPanel = createGuildChatPanel({web: true});
 let activeGuildSyncTab = GUILDSYNC_TABS[0].id;
 let bankingHistoryGeneration = 0;
@@ -379,6 +385,7 @@ function showSplash() {
 async function loadExistingSession() {
   try {
     guildSyncSession = await GetGuildSyncSession();
+    if (guildSyncSession?.guild_visibility) applyGuildVisibility(guildSyncSession.guild_visibility);
   } catch (error) {
     guildSyncSession = {
       logged_in: false,
@@ -507,8 +514,35 @@ function showMainWindow() {
 }
 
 
+function getVisibleGuildSyncTabs() {
+  return GUILDSYNC_TABS.filter(tab => tab.id !== 'guild-chat' || guildVisibility.guild_chat !== false);
+}
+
+function isBankingOtherVisible() {
+  return guildVisibility.banking_other !== false;
+}
+
+function applyGuildVisibility(payload = {}) {
+  const next = {
+    guild_chat: payload.guild_chat !== false,
+    banking_other: payload.banking_other !== false
+  };
+  const changed = next.guild_chat !== guildVisibility.guild_chat || next.banking_other !== guildVisibility.banking_other;
+  guildVisibility = next;
+  if (!changed) return;
+  const visibleTabs = getVisibleGuildSyncTabs();
+  if (!visibleTabs.some(tab => tab.id === activeGuildSyncTab)) {
+    activeGuildSyncTab = visibleTabs[0]?.id || GUILDSYNC_TABS[0].id;
+  }
+  if (!isBankingOtherVisible()) {
+    if (bankingActiveSection === 'other') bankingActiveSection = 'biweekly';
+    if (bankingExportSection === 'other') bankingExportSection = 'biweekly';
+  }
+  renderGuildSyncTabLayout();
+}
+
 function renderGuildSyncTabs() {
-  return GUILDSYNC_TABS
+  return getVisibleGuildSyncTabs()
     .map((tab) => {
       const isActive = tab.id === activeGuildSyncTab;
 
@@ -721,7 +755,8 @@ function renderGuildSyncTabContent() {
   if (!isAuthenticatedSession()) {
     return renderAuthenticatedUsersOnlyGate();
   }
-  const activeTab = GUILDSYNC_TABS.find((tab) => tab.id === activeGuildSyncTab) || GUILDSYNC_TABS[0];
+  const visibleTabs = getVisibleGuildSyncTabs();
+  const activeTab = visibleTabs.find((tab) => tab.id === activeGuildSyncTab) || visibleTabs[0] || GUILDSYNC_TABS[0];
   let content = '';
 
   if (activeTab.id === 'discord-members') {
@@ -1020,7 +1055,7 @@ function refreshPendingTabData(tab) {
 }
 
 function navigateGuildSyncTab(nextTab) {
-  if (!GUILDSYNC_TABS.some(tab => tab.id === nextTab) || isBlockingModalOpen({ ignoreHistory: true })) return;
+  if (!getVisibleGuildSyncTabs().some(tab => tab.id === nextTab) || isBlockingModalOpen({ ignoreHistory: true })) return;
   const hadHistory = rosterHistoryDialogOpen || discordHistoryDialogOpen || bankingHistoryDialogOpen;
   memberHistoryFallback.cancel();
   if (hadHistory) closeHistoryDialogsForNavigation();
@@ -6984,6 +7019,7 @@ async function handleGuildSyncApplicationsSavedVarsModified(payload = {}) {
 }
 
 function renderBankDepositsPanel() {
+  if (!isBankingOtherVisible() && bankingActiveSection === 'other') bankingActiveSection = 'biweekly';
   const rows = getBankingRowsForSection(bankingActiveSection);
   const totals = getBankingTotals(rows, bankingActiveSection);
   const showTicketColumn = bankingActiveSection !== 'other';
@@ -7026,7 +7062,7 @@ function renderBankDepositsPanel() {
         <div class="bank-section-cards" role="tablist" aria-label="Bank deposit sections">
           ${renderBankSectionCard('biweekly', '▣', 'Bi-Weekly', 'Two-week raffle ticket deposits')}
           ${renderBankSectionCard('monthly', '🎟', '50/50', 'Four-week 50/50 ticket deposits')}
-          ${renderBankSectionCard('other', '?', 'Other', 'All other deposits')}
+          ${isBankingOtherVisible() ? renderBankSectionCard('other', '?', 'Other', 'All other deposits') : ''}
         </div>
 
         ${renderBankingRafflePeriodControls(bankingActiveSection)}
@@ -7881,7 +7917,9 @@ function wireBankDepositsPanel() {
 
   document.querySelectorAll('[data-bank-section]').forEach((button) => {
     button.addEventListener('click', () => {
-      bankingActiveSection = button.dataset.bankSection || 'biweekly';
+      const requestedSection = button.dataset.bankSection || 'biweekly';
+      if (requestedSection === 'other' && !isBankingOtherVisible()) return;
+      bankingActiveSection = requestedSection;
       renderGuildSyncTabLayout();
     });
   });
@@ -10265,6 +10303,7 @@ function applyUserSwitchProfile(user) {
   bankingDataLoading = false;
   bankingExportGridOpen = false;
   bankingExportSection = 'biweekly';
+  guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
   bankingMoveDialogOpen = false;
   bankingMoveSubmitting = false;
   bankingMoveError = '';
@@ -10617,6 +10656,7 @@ async function startDiscordLogin() {
 async function logoutGuildSync() {
   systemDiagnosticsPanel.reset();
   discordReminderControls.resetAccess();
+  guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
   try {
     guildSyncSession = await LogoutGuildSync();
 
@@ -10710,6 +10750,7 @@ function connectSocket() {
   onCurrentSocket('guildsync:system-health-subscription-revoked',payload=>systemDiagnosticsPanel.healthRevoked(payload));
   onCurrentSocket('guildsync:system-logs-subscription-revoked',payload=>systemDiagnosticsPanel.logsRevoked(payload));
   onCurrentSocket('guildsync:account-profile',user=>{if(socket===connectedSocket)handleCurrentAccountProfile(user);});
+  onCurrentSocket('guildsync:guild-visibility',payload=>{if(socket===connectedSocket)applyGuildVisibility(payload);});
   onCurrentSocket('guildsync:user-switch-changed',payload=>{if(socket===connectedSocket)applyUserSwitchProfile(payload?.user);});
   onCurrentSocket('guildsync:account-removed',()=>void logoutGuildSync());
 
@@ -11513,6 +11554,7 @@ function wireGuildSyncEvents() {
 
   EventsOn('guildsync-login-complete', async (session) => {
     guildSyncSession = session || { logged_in: false, allowed: false };
+    if (guildSyncSession?.guild_visibility) applyGuildVisibility(guildSyncSession.guild_visibility);
 
     renderDiscordArea();
     renderGuildSyncTabLayout();

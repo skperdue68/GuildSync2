@@ -93,6 +93,7 @@ export async function GetGuildSyncSession() {
     logged_in: true,
     allowed: true,
     token,
+    guild_visibility: result.guild_visibility || null,
     user: result.user,
     discord_user_id: result.user?.discord_user_id || '',
     username: result.user?.username || '',

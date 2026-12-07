@@ -21,6 +21,7 @@ See [GuildSync account roles](GuildSync-Roles.md) for the Viewer/User/Admin perm
 - [Raffle bonus tickets and receipts](#raffle-bonus-tickets-and-receipts)
 - [Discord links and onboarding](#discord-links-and-onboarding)
 - [Applications, roster, and administration](#applications-roster-and-administration)
+- [Guild Chat and Other deposit visibility](#guild-chat-and-other-deposit-visibility)
 - [Saved administrator overrides](#saved-administrator-overrides)
 - [Complete environment reference](#complete-environment-reference)
 - [Deployment and troubleshooting](#deployment-and-troubleshooting)
@@ -259,6 +260,19 @@ GuildSyncApplications hooks the local application decision API; it is not an aut
 Discord application posting requires a configured existing thread. Its `/gsa start/stop` switch is process-local, not a saved `.env` flag. Restrict those commands via Discord Integrations if appropriate.
 
 Desktop/web screens provide member/roster history, notes, account-link review, bank deposits, ticket allocations/manual entries, section reclassification, and reports according to application access. **Associates Promotion Eligible** checks the ESO Associate rank, at least two weeks membership, a raffle ticket, and a Discord link, and also identifies otherwise-qualified accounts needing link review. **Discord Rank Audit** compares linked ESO/Discord ranks; **Discord Last Seen** uses recorded activity. The bot can run a bounded startup historical activity scan to seed that data when no valid completion exists or the last completion is at least seven days old; it does not promise complete lifetime Discord history.
+
+### Guild Chat and Other deposit visibility
+
+Two independent **Administrator Configuration** settings accept a minimum ESO guild rank or **Everyone**. Both default to `everyone`, which keeps the previous behavior.
+
+| Setting | Hides |
+| --- | --- |
+| `GUILDSYNC_GUILD_CHAT_MIN_RANK` | The Guild Chat tab |
+| `GUILDSYNC_BANKING_OTHER_MIN_RANK` | The Other deposits card and section on Bank Deposits / Raffle Tickets |
+
+A member's rank is the highest of their linked, active ESO roster ranks and any matching Discord rank role (Gangster through Kingpin). An account with no recognized rank is below any configured minimum. The gate is resolved at sign-in and on session restore, so a restricted tab is not drawn at all. The backend re-evaluates access when the setting is saved or when the roster or member links change, and connected clients update without a reload.
+
+Guild Chat's tab embeds or links to the public mafia chat archive, so this is a visibility control rather than an access boundary: the archive site remains reachable directly. The banking gate is also applied in the client; the shared banking payload still contains Other rows for every account allowed to receive banking data.
 
 ## Complete environment reference
 

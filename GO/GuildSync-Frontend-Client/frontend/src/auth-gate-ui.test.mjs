@@ -31,6 +31,7 @@ for (const path of ['./main.js', '../../../../NodeJS/GuildSync-Backend-Server/we
     const ctx = vm.createContext({
       desktopSupport: {blocked: false},
       GUILDSYNC_TABS: TAB_IDS.map((id) => ({id, label: id})),
+      getVisibleGuildSyncTabs: () => TAB_IDS.map((id) => ({id, label: id})),
       activeGuildSyncTab: activeTab,
       isAuthenticatedSession: () => signedIn,
       escapeHtml: (value) => String(value ?? ''),

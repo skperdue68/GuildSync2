@@ -11,7 +11,8 @@ const groupDescriptions={
  'Spreadsheet automation':'Allows GuildSync to write to the workbooks and to roll the raffle over to a new sheet automatically.',
  'Community highlights':'Chooses what the community highlight cards show, how many entries they list and who sees trader gold.',
  'Guild fundraising':'Keeps auction and FFTG fundraising totals current by re-reading their workbooks on a schedule.',
- 'Receipt messages':'Wording of the raffle purchase receipt mail: subject, body and the early-purchase nudge.'
+ 'Receipt messages':'Wording of the raffle purchase receipt mail: subject, body and the early-purchase nudge.',
+ 'Access and visibility':'Chooses which guild ranks may open Guild Chat and the Other deposits section.'
 };
 function isDefaultValue(setting,value) {
  if(setting.type==='boolean')return String(value).toLowerCase()===String(setting.defaultValue).toLowerCase();
@@ -29,7 +30,9 @@ const scheduleList=value=>{
 };
 export function formatConfigurationValue(setting,value) {
  if(setting.type==='boolean')return value===true || String(value).toLowerCase()==='true'?'Enabled':'Disabled';
- if(setting.type==='select')return ({private_thread:'Private thread (public fallback)',channel:'Channel or thread'})[value] || String(value);
+ if(setting.type==='select')return ({private_thread:'Private thread (public fallback)',channel:'Channel or thread',
+  everyone:'Everyone (no restriction)',gangster:'Gangster',associate:'Associate',soldier:'Soldier',capo:'Capo',
+  caporegime:'Caporegime',consigliere:'Consigliere',kingpin:'Kingpin'})[value] || String(value);
  if(setting.type==='schedules'){
   const list=scheduleList(value);
   if(!list.length)return 'No schedules';

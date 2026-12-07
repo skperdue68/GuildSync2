@@ -87,15 +87,21 @@ type GuildSyncUserSwitch struct {
 	TargetName string `json:"target_name"`
 }
 
+type GuildSyncVisibility struct {
+	GuildChat    bool `json:"guild_chat"`
+	BankingOther bool `json:"banking_other"`
+}
+
 type GuildSyncSession struct {
-	LoggedIn      bool          `json:"logged_in"`
-	Allowed       bool          `json:"allowed"`
-	Token         string        `json:"token,omitempty"`
-	ExpiresAt     time.Time     `json:"expires_at,omitempty"`
-	User          GuildSyncUser `json:"user"`
-	SocketURL     string        `json:"socket_url"`
-	AuthServerURL string        `json:"auth_server_url"`
-	StatusMessage string        `json:"status_message"`
+	LoggedIn        bool                 `json:"logged_in"`
+	Allowed         bool                 `json:"allowed"`
+	Token           string               `json:"token,omitempty"`
+	ExpiresAt       time.Time            `json:"expires_at,omitempty"`
+	User            GuildSyncUser        `json:"user"`
+	SocketURL       string               `json:"socket_url"`
+	AuthServerURL   string               `json:"auth_server_url"`
+	GuildVisibility *GuildSyncVisibility `json:"guild_visibility,omitempty"`
+	StatusMessage   string               `json:"status_message"`
 }
 
 type desktopTokenRequest struct {
@@ -104,13 +110,14 @@ type desktopTokenRequest struct {
 }
 
 type desktopTokenResponse struct {
-	OK        bool          `json:"ok"`
-	Allowed   bool          `json:"allowed"`
-	Token     string        `json:"token"`
-	ExpiresAt time.Time     `json:"expires_at"`
-	User      GuildSyncUser `json:"user"`
-	Message   string        `json:"message"`
-	Error     string        `json:"error"`
+	OK              bool                 `json:"ok"`
+	Allowed         bool                 `json:"allowed"`
+	Token           string               `json:"token"`
+	ExpiresAt       time.Time            `json:"expires_at"`
+	User            GuildSyncUser        `json:"user"`
+	Message         string               `json:"message"`
+	GuildVisibility *GuildSyncVisibility `json:"guild_visibility,omitempty"`
+	Error           string               `json:"error"`
 }
 
 func (a *App) StartDiscordLogin() (GuildSyncSession, error) {
@@ -209,8 +216,9 @@ func verifyGuildSyncSession(session GuildSyncSession) GuildSyncSession {
 		return unverified
 	}
 	var verified struct {
-		OK   bool          `json:"ok"`
-		User GuildSyncUser `json:"user"`
+		OK              bool                 `json:"ok"`
+		User            GuildSyncUser        `json:"user"`
+		GuildVisibility *GuildSyncVisibility `json:"guild_visibility,omitempty"`
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
 	if err != nil || json.Unmarshal(body, &verified) != nil || !verified.OK ||
@@ -219,6 +227,7 @@ func verifyGuildSyncSession(session GuildSyncSession) GuildSyncSession {
 	}
 	// The server resolves the effective identity; the persisted token remains the actor's.
 	session.User = verified.User
+	session.GuildVisibility = verified.GuildVisibility
 	session.LoggedIn = true
 	session.Allowed = true
 	return session
@@ -472,14 +481,15 @@ func exchangeCodeWithGuildSyncServer(cfg GuildSyncClientConfig, code string) (Gu
 	}
 
 	session := GuildSyncSession{
-		LoggedIn:      tokenResp.Allowed && tokenResp.Token != "",
-		Allowed:       tokenResp.Allowed,
-		Token:         tokenResp.Token,
-		ExpiresAt:     tokenResp.ExpiresAt,
-		User:          tokenResp.User,
-		SocketURL:     cfg.SocketURL,
-		AuthServerURL: cfg.AuthServerURL,
-		StatusMessage: tokenResp.Message,
+		LoggedIn:        tokenResp.Allowed && tokenResp.Token != "",
+		Allowed:         tokenResp.Allowed,
+		Token:           tokenResp.Token,
+		ExpiresAt:       tokenResp.ExpiresAt,
+		User:            tokenResp.User,
+		GuildVisibility: tokenResp.GuildVisibility,
+		SocketURL:       cfg.SocketURL,
+		AuthServerURL:   cfg.AuthServerURL,
+		StatusMessage:   tokenResp.Message,
 	}
 
 	if session.StatusMessage == "" && session.Allowed {
