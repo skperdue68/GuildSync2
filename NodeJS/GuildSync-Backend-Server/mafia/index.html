@@ -4,9 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Alphabet Mafia — Guild Chat</title>
+  <!-- A message permalink (/m/<id>) replaces everything between these markers
+       with that message's tags. A normal visit keeps the generic site card. -->
+  <!-- mafia-meta-start -->
+  <meta property="og:site_name" content="Alphabet Mafia — Guild Chat">
+  <meta property="og:title" content="Alphabet Mafia — Guild Chat">
+  <meta property="og:description" content="Read the Alphabet Mafia ESO guild chat archive.">
+  <meta name="description" content="Read the Alphabet Mafia ESO guild chat archive.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#3b82f6">
+  <!-- mafia-meta-end -->
   <!-- Advance both cache keys when the embedded layout assets change. -->
-  <script src="embedded.js?v=recording-sessions-1"></script>
-  <link rel="stylesheet" href="styles.css?v=recording-sessions-1">
+  <script src="/embedded.js?v=recording-sessions-1"></script>
+  <link rel="stylesheet" href="/styles.css?v=recording-sessions-1">
 </head>
 <body>
   <div class="page">
@@ -90,6 +100,6 @@
   <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js?v=recording-sessions-1"></script>
+  <script src="/app.js?v=recording-sessions-1"></script>
 </body>
 </html>

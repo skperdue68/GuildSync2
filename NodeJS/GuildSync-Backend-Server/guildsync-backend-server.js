@@ -54,6 +54,7 @@ import http from 'node:http';
 import {createDesktopVersionPolicy} from './desktop-version-policy.js';
 import {ingestGuildChatMessages as ingestGuildChatMessagesOperation} from './guild-chat-ingest.js';
 import {createMafiaChatRouter, mapMafiaChatRow, MAFIA_CHAT_BULK_LIMIT, MAFIA_CHAT_UPDATED_EVENT} from './mafia-chat-api.js';
+import {createMafiaPermalinkHandler} from './mafia-permalink.js';
 import {releaseExpiredDepositMailCheckouts} from './deposit-mail-lease.js';
 import {startDepositMailSweep} from './deposit-mail-sweep.js';
 import fs from 'node:fs';
@@ -178,6 +179,16 @@ const MAFIA_DIST_DIR = process.env.MAFIA_WEB_DIST_DIR || path.join(__dirname, 'm
 // mafia.perdues.me runs on its own listener so the reverse proxy can send that
 // host straight to it without going through the GuildSync app.
 const MAFIA_PORT = Number(process.env.MAFIA_PORT || 3018);
+// Public origin the message permalinks advertise: the listener only sees the
+// proxy's internal request, so it cannot derive the address visitors use.
+const MAFIA_PUBLIC_URL = (process.env.MAFIA_PUBLIC_URL || 'https://mafia.perdues.me').replace(/\/+$/, '');
+// /m/<id> serves the same archive page with per-message Open Graph tags. The
+// template only changes when the site ships, so it is read once.
+let mafiaIndexTemplate = null;
+async function loadMafiaIndexTemplate() {
+  if (mafiaIndexTemplate == null) mafiaIndexTemplate = await fs.promises.readFile(path.join(MAFIA_DIST_DIR, 'index.html'), 'utf8');
+  return mafiaIndexTemplate;
+}
 
 const GUILDSYNC_BOT_SOCKET_KEY = requiredEnv('GUILDSYNC_BOT_SOCKET_KEY');
 const ESO_GUILD_CONFIGURATION = esoGuildConfiguration();
@@ -305,6 +316,14 @@ mafiaApp.use(systemHealthRuntime.httpMiddleware('mafia-api'));
 mafiaApp.use(cors());
 mafiaApp.use('/api/mafia/chat', createMafiaChatRouter({getDb: () => openAppDataDB(), log: Log}));
 mafiaApp.use(mafiaWebApp);
+// A message permalink is a page Discord can unfurl; #msg-<id> never reaches the
+// server. Registered before the catch-all so it wins over the bare index.html.
+mafiaApp.get('/m/:id', createMafiaPermalinkHandler({
+  getDb: () => openAppDataDB(),
+  loadTemplate: loadMafiaIndexTemplate,
+  origin: MAFIA_PUBLIC_URL,
+  log: Log
+}));
 mafiaApp.get('/{*splat}', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')) return next();
   return res.sendFile(path.join(MAFIA_DIST_DIR, 'index.html'));

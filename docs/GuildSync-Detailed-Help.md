@@ -271,6 +271,7 @@ Use each component's own `.env`/deployment environment. Restart the owning proce
 | `HOST` | Optional; `127.0.0.1` | HTTP/socket bind address. Example uses `0.0.0.0` for network/proxy access. |
 | `PORT` | Optional; `3001` | Backend HTTP/socket port. |
 | `MAFIA_PORT` | Optional; `3018` | Listener for the mafia guild chat site (`mafia.perdues.me`), which has its own page, API and socket notice. |
+| `MAFIA_PUBLIC_URL` | Optional; `https://mafia.perdues.me` | Public origin used in message permalink (`/m/<id>`) Open Graph tags and canonical links. |
 | `DISCORD_CLIENT_ID` | Required | Discord OAuth application ID. |
 | `DISCORD_CLIENT_SECRET` | Required; secret | Server-side OAuth client secret; never place in desktop settings. |
 | `DISCORD_REDIRECT_URI` | Optional; `http://127.0.0.1:53682/callback` | Desktop OAuth local callback; must match Discord application configuration. |

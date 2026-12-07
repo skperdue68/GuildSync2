@@ -252,7 +252,7 @@ class FakeElement {
   }
 }
 
-function createPage({messages, follow = false}) {
+function createPage({messages, follow = false, pathname = '/mafia/', hash = ''}) {
   const page = {archive: messages.slice(), elements: new Map(), socket: null};
 
   const add = (id, tagName = 'div') => {
@@ -456,7 +456,7 @@ function createPage({messages, follow = false}) {
 
   page.globals = {
     document: page.document,
-    location: {origin: 'http://127.0.0.1:8796', pathname: '/mafia/', hash: ''},
+    location: {origin: 'http://127.0.0.1:8796', pathname, hash},
     localStorage: {
       getItem: key => (storage.has(key) ? storage.get(key) : null),
       setItem: (key, value) => storage.set(key, String(value)),
@@ -542,14 +542,14 @@ async function settle(turns = 12) {
   for (let i = 0; i < turns; i += 1) await tick();
 }
 
-async function bootPage({follow = false} = {}) {
+async function bootPage({follow = false, pathname = '/mafia/', hash = '', focusedId = null} = {}) {
   const now = NOW_SECONDS;
-  const page = createPage({messages: archiveFor(now), follow});
+  const page = createPage({messages: archiveFor(now), follow, pathname, hash});
   const context = vm.createContext(page.globals);
 
   // The appended line runs in the page's own scope, so the test can look at the
   // state and helpers the script closed over.
-  vm.runInContext(`${client}\n;globalThis.__page = {state, elements, refreshCurrent, buildRow};`, context, {
+  vm.runInContext(`${client}\n;globalThis.__page = {state, elements, refreshCurrent, buildRow, copyMessageLink, pathFocusId};`, context, {
     filename: 'mafia/app.js'
   });
 
@@ -563,13 +563,18 @@ async function bootPage({follow = false} = {}) {
     );
   }
 
-  if (!page.api.state.atEnd) {
+  // A focused load sits in the middle of the archive, so it is not expected to
+  // reach the end the way the ordinary opening window does.
+  if (focusedId == null && !page.api.state.atEnd) {
     throw new Error(
       `the boot window does not reach the end: ${page.api.state.offset}+${page.api.state.loaded} of ${page.api.state.total}`
     );
   }
 
-  if (follow) {
+  if (focusedId != null) {
+    // A permalink also fetches the rows above the linked line; let those land.
+    await settle(8);
+  } else if (follow) {
     // Following opens on the newest line, so the reader is already at the end.
     await settle(6);
   } else {
@@ -580,6 +585,37 @@ async function bootPage({follow = false} = {}) {
 
   return page;
 }
+
+test('a /m/<id> permalink opens the archive on that message', async () => {
+  const target = '200';
+  let copied = '';
+  const page = await bootPage({pathname: `/m/${target}`, focusedId: target});
+  page.globals.navigator.clipboard.writeText = async value => { copied = value; };
+
+  const rows = rowsOf(page);
+  const row = rows.find(candidate => candidate.dataset.id === target);
+
+  assert.ok(page.calls.some(call => call.includes(`focus=${target}`)), 'the page asks for the linked message');
+  assert.ok(row, 'the linked message is on screen');
+  assert.ok(row.classList.contains('row-target'), 'the linked message stays marked');
+  assert.equal(page.api.pathFocusId(), 200);
+  assert.equal(page.api.state.offset, 0, 'the rows above the linked line are loaded too');
+  assert.ok(rows.length > 500, 'the reader has conversation on both sides');
+
+  // Copying from a permalink page stays a path link, not a doubled /m/m/ id.
+  await page.api.copyMessageLink({dataset: {id: target}});
+  assert.equal(copied, `http://127.0.0.1:8796/m/${target}`);
+});
+
+test('the older #msg-<id> link still opens the same message', async () => {
+  const target = '200';
+  const page = await bootPage({pathname: '/', hash: `#msg-${target}`, focusedId: target});
+  const row = rowsOf(page).find(candidate => candidate.dataset.id === target);
+
+  assert.ok(page.calls.some(call => call.includes(`focus=${target}`)), 'the hash is still read');
+  assert.ok(row, 'the linked message is on screen');
+  assert.ok(row.classList.contains('row-target'), 'the linked message is marked');
+});
 
 const rowsOf = page => page.api.elements.body.querySelectorAll('tr.chat-row');
 const rowIds = page => rowsOf(page).map(row => row.dataset.id);
