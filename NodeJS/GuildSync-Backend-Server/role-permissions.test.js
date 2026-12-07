@@ -23,8 +23,8 @@ test('write permissions check current database role rather than cached or suppli
  const client=socket('admin');let current={allowed:1,role:'viewer'};
  registerRolePermissions(client,{execute:async(sql,args)=>{assert.deepEqual(args,['1']);return [[current]]}});
  assert.equal((await packet(client,'guildsync:manual-link-member')).allowed,false);
- current={allowed:1,role:'user'};assert.equal((await packet(client,'guildsync:manual-link-member')).allowed,true);assert.equal((await packet(client,'guildsync:move-banking-entry')).allowed,true);
- current={allowed:1,role:'admin'};assert.equal((await packet(client,'guildsync:change-user')).allowed,true);
+ current={allowed:1,role:'user'};assert.equal((await packet(client,'guildsync:manual-link-member')).allowed,false);assert.equal((await packet(client,'guildsync:move-banking-entry')).allowed,true);
+ current={allowed:1,role:'admin'};assert.equal((await packet(client,'guildsync:change-user')).allowed,true);assert.equal((await packet(client,'guildsync:manual-link-member')).allowed,true);
  current={allowed:0,role:'admin'};assert.equal((await packet(client,'guildsync:manual-link-member')).allowed,false);
 });
 test('bot traffic keeps its existing independent authorization and failures deny writes',async()=>{
