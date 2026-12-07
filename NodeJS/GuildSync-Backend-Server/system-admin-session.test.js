@@ -24,11 +24,13 @@ test('/api/auth/session reports system_admin for a real allowlisted admin sessio
    ('700',1,'viewer','2020-01-01T00:00:00.000Z');`);
  const loginDB={async execute(sql,params=[]){return [db.prepare(sql).all(...params)];}};
  const roleViews=createRoleViews(loginDB),secret='test-session-secret';
+ const visibility={guild_chat:true,banking_other:true};
  const systemAdminAccess=createSystemAdminAccess({loginDB,env:{[SYSTEM_ADMIN_IDS_SETTING]:'500'},roleViews});
  const app=express();
  const context=vm.createContext({
   app,jwt,GUILDSYNC_JWT_SECRET:secret,loginDB,roleViews,roleViewSessionKey,
   userSwitches:createUserSwitches(loginDB),io:{sockets:{sockets:new Map()}},systemAdminAccess,
+  resolveGuildVisibility:async()=>visibility,
   SYSTEM_ADMIN_REQUIRED:'System administrator access is required to view system diagnostics.'
  });
  vm.runInContext([
@@ -48,6 +50,7 @@ test('/api/auth/session reports system_admin for a real allowlisted admin sessio
  };
  const allowed=await session('admin-session','500','admin');
  assert.equal(allowed.status,200);
+ assert.deepEqual(allowed.body.guild_visibility,visibility,'the session must carry the visibility gate');
  assert.equal(allowed.body.user.system_admin,true,'an allowlisted admin must report system_admin');
  assert.equal(allowed.body.user.role,'admin');
  const unlisted=await session('unlisted-session','600','admin');

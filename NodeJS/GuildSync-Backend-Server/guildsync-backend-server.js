@@ -52,6 +52,7 @@ import cors from 'cors';
 import {registerDesktopHelpRoute} from './desktop-help-config.js';
 import http from 'node:http';
 import {createDesktopVersionPolicy} from './desktop-version-policy.js';
+import {guildVisibilityFor} from './guild-rank-access.js';
 import {ingestGuildChatMessages as ingestGuildChatMessagesOperation} from './guild-chat-ingest.js';
 import {createMafiaChatRouter, mapMafiaChatRow, MAFIA_CHAT_BULK_LIMIT, MAFIA_CHAT_UPDATED_EVENT} from './mafia-chat-api.js';
 import {createMafiaPermalinkHandler} from './mafia-permalink.js';
@@ -451,6 +452,7 @@ app.post('/api/auth/discord/desktop-token', async (req, res) => {
       ok: true,
       allowed: true,
       token,
+      guild_visibility: await resolveGuildVisibility(guildSyncUser.discord_user_id),
       user: guildSyncUser,
       message: `Logged in and authorized as ${guildSyncUser.display_name}.`
     });
@@ -560,6 +562,7 @@ app.get('/api/auth/session', async (req, res) => {
 
     return res.json({
       ok: true,
+      guild_visibility: await resolveGuildVisibility(claims.sub),
       user: {
         discord_user_id: claims.sub,
         username: claims.username || '',
@@ -821,7 +824,26 @@ async function sendCurrentAccountProfile(socket) {
     socket.guildSyncUser={...socket.guildSyncUser,...profile};
     socket.emit('guildsync:account-profile',profile);
     return profile;
-  }catch(error){Log('Could not load current GuildSync account profile: '+error.message);}
+  } catch(error){Log('Could not load current GuildSync account profile: '+error.message);}
+}
+
+// One resolution path for the session response, desktop login and live socket pushes.
+async function resolveGuildVisibility(discordUserId) {
+  try {
+    return await guildVisibilityFor(applicationDB, discordUserId, process.env, {log: message => Log.warn(message)});
+  } catch(error){Log.warn('Could not resolve GuildSync guild visibility: '+error.message);return null;}
+}
+
+// The client hides Guild Chat and the Other deposits section from this payload.
+async function sendGuildVisibility(socket) {
+  if(!socket.guildSyncVersionAdmitted||!socket.guildSyncAuthenticated||socket.guildSyncAuthType==='discord-bot'||socket.guildSyncAuthType==='voice-mute'||!socket.guildSyncUser?.discord_user_id)return null;
+  const visibility=await resolveGuildVisibility(socket.guildSyncUser.discord_user_id);
+  if(visibility)socket.emit('guildsync:guild-visibility',visibility);
+  return visibility;
+}
+
+async function broadcastGuildVisibility() {
+  for(const client of io.sockets.sockets.values())await sendGuildVisibility(client);
 }
 
 async function currentUserSwitchProfile(socket) {
@@ -964,11 +986,12 @@ function registerGuildSyncConnection(socket) {
   });
   registerUserAdministrationSocket(socket,userAdministration);
   void sendCurrentAccountProfile(socket);
+  void sendGuildVisibility(socket);
   const authorizeAdminUser = async id => {const [rows]=await loginDB.execute('SELECT role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows[0]?.role==='admin';};
   registerConfigurationSocket(socket,configurationService,{
     authorizeViewer: async id => {const [rows]=await loginDB.execute('SELECT discord_user_id FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows.length>0;},
     authorizeAdmin: authorizeAdminUser,
-    broadcast: (configuration,payload) => {io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');},
+    broadcast: (configuration,payload) => {io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');void broadcastGuildVisibility();},
     receiptPreviews: payload => getDepositMailPreviewExamples(applicationDB, {limit: payload?.limit})
   });
   registerSheetsExportQueueSocket(socket, applicationDB, {authorizeAdmin: authorizeAdminUser});
@@ -3661,6 +3684,7 @@ async function broadcastMemberLinksUpdate(existingLinks = null) {
     });
 
     Log(`Broadcast member link update to GuildSync clients. Links: ${links.length}`);
+    await broadcastGuildVisibility();
   } catch (error) {
     Log.error('Failed to broadcast member link update:', error);
   }
@@ -3687,6 +3711,7 @@ async function broadcastRosterDataUpdate() {
       });
     }
 
+    await broadcastGuildVisibility();
     Log(`Broadcast roster data update to GuildSync clients. Members: ${members.length}`);
   } catch (error) {
     Log.error('Failed to broadcast roster data update:', error);

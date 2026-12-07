@@ -1,4 +1,5 @@
 import {DEFAULT_MEMBERSHIP_DM} from './membership-dm-config.js';
+import {GUILD_RANK_KEYS} from './guild-rank-access.js';
 import {COMMUNITY_HIGHLIGHT_IDS} from './community-statistics.js';
 // The cards the Discord bot can post, with the labels shown in the schedule editor.
 // Membership and tenure cards stay panel-only, so they are deliberately absent.
@@ -205,6 +206,14 @@ const configurationHelp={
   "section": "",
   "help": "Body used for ESO raffle deposit receipt mail. {bonus_note_block} is the built-in combined section: the bonus deadline, percentage, bonus tickets, total, the rest of the bonus schedule and any note, with one blank line above the transaction ID whether or not those lines are present. {bonus_block} adds the bonus details alone; a missing bonus block is appended automatically. {bonus_upsell} adds the early-purchase nudge when the raffle has bonuses and the purchase missed a higher bonus percentage; it names that percentage and its deadline, and it is appended at the bottom of the body when the template omits it."
  },
+ "GUILDSYNC_GUILD_CHAT_MIN_RANK": {
+  "section": "Who can see it",
+  "help": "Hides the Guild Chat tab from approved members below this ESO guild rank. Everyone shows it to every approved account. The rank is the highest of the member's linked active roster ranks and any matching Discord rank role. The chat archive is a separate public site, so this hides the tab rather than the site itself."
+ },
+ "GUILDSYNC_BANKING_OTHER_MIN_RANK": {
+  "section": "Who can see it",
+  "help": "Hides the Other deposits card and section on Bank Deposits / Raffle Tickets from approved members below this ESO guild rank. Everyone shows it to every approved account. The rank is the highest of the member's linked active roster ranks and any matching Discord rank role. Bi-Weekly and 50/50 deposits are unaffected."
+ },
  "GUILDSYNC_DESKTOP_HELP_SOURCE": {
   "section": "Help",
   "help": "Chooses how the desktop client shows the user manual. Bundled opens the copy installed with the client, so a help update ships with a new client release. Online opens this server's /manual/ pages, so help changes when the server is updated. The client falls back to its bundled copy when the server cannot be reached."
@@ -264,6 +273,8 @@ export const configurationCatalog=[
  define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_SCHEDULES','Highlight posting schedules','schedules','[]',{cardOptions:HIGHLIGHT_SCHEDULE_CARDS}),
  define('bot','Community highlights','GUILDSYNC_HIGHLIGHTS_MOVEMENT_ENABLED','Show ranking movement on posted cards','boolean',false),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED','Send the early-purchase nudge','boolean',true),
+ define('backend','Access and visibility','GUILDSYNC_GUILD_CHAT_MIN_RANK','Minimum guild rank to see Guild Chat','select','everyone',{options:['everyone',...GUILD_RANK_KEYS]}),
+ define('backend','Access and visibility','GUILDSYNC_BANKING_OTHER_MIN_RANK','Minimum guild rank to see Other deposits','select','everyone',{options:['everyone',...GUILD_RANK_KEYS]}),
  define('backend','Desktop client','GUILDSYNC_DESKTOP_HELP_SOURCE','Desktop help source','select','bundled',{options:['bundled','online']}),
 define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_SUBJECT_TEMPLATE','Receipt subject','template','Raffle ticket deposit received',{maxLength:200,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']}),
  define('backend','Receipt messages','GUILDSYNC_DEPOSIT_MAIL_BODY_TEMPLATE','Receipt body','template','Hi {recipient},\n\nThank you for supporting Alphabet Mafia!\n\nWe received your guild bank deposit of {amount} gold.\nTicket Credit Earned: {ticket_quantity}\n{bonus_note_block}\nTransaction ID: {event_id}\n\n-- Alphabet Mafia',{maxLength:10000,placeholders:['recipient','amount','ticket_quantity','event_id','related_transaction_id','ticket_type','ticket_type_raw','transaction_type','account_name','display_name','deposit_amount','raw_amount','raw_deposit_amount','tickets','purchased_tickets','gold_cost','raw_ticket_gold_cost','raw_gold_cost','purchase_date','data_source','event_datetime','event_timestamp','raffle_datetime_eastern','raffle_date_time_eastern','raffle_datetime','mail_request_id','mail_batch_id','ticket_gold_cost','bonus_percent','bonus_tickets','total_tickets','bonus_deadline','bonus_label','bonus_schedule','bonus_block','bonus_note_block','bonus_upsell','bonus_upsell_tickets','bonus_upsell_deadline','note','note_block']})
