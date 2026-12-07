@@ -29,8 +29,8 @@ test('preview enforces backend restrictions but permits ingestion and returning 
  await views.set('1','session','viewer');let middleware;const socket={guildSyncAuthenticated:true,guildSyncAuthType:'GuildSync user',guildSyncUser:{discord_user_id:'1',role:'admin'},guildSyncRoleViewId:'session',use:fn=>middleware=fn};registerRolePermissions(socket,db,views);
  const allowed=async event=>{let result=false;await middleware([event,{},()=>{}],()=>result=true);return result};
  assert.equal(await allowed('guildsync:change-user'),false);assert.equal(await allowed('guildsync:manual-link-member'),false);assert.equal(await allowed('guildsync:checkout-deposit-mail'),false);assert.equal(await allowed('guildsync:sending-roster-data'),true);assert.equal(await allowed('guildsync:set-role-view'),true);
- await views.set('1','session','user');assert.equal(await allowed('guildsync:move-banking-entry'),true);assert.equal(await allowed('guildsync:manual-link-member'),false);assert.equal(await allowed('guildsync:change-user'),false);
- await views.set('1','session','admin');assert.equal(await allowed('guildsync:change-user'),true);assert.equal(await allowed('guildsync:manual-link-member'),true);
+ await views.set('1','session','user');assert.equal(await allowed('guildsync:move-banking-entry'),true);assert.equal(await allowed('guildsync:manual-link-member'),true);assert.equal(await allowed('guildsync:change-user'),false);
+ await views.set('1','session','admin');assert.equal(await allowed('guildsync:change-user'),true);
 });
 
 test('actual logout handler clears preview and removes the login session',async()=>{

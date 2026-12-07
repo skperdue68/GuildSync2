@@ -1,9 +1,9 @@
 export const GUILDSYNC_ROLES = ['viewer', 'user', 'admin'];
 export const canEditGuildSyncRole = role => role === 'user' || role === 'admin';
 export const canIngestGuildSyncRole = role => GUILDSYNC_ROLES.includes(role);
-// ESO/Discord links stay visible to every approved role; approving, unlinking
-// and unblocking them is an administrator action.
-export const canManageGuildSyncLinksRole = role => role === 'admin';
+// ESO/Discord links are readable by every approved role; Viewers cannot change
+// them, while Users and Admins can approve, unlink and unblock.
+export const canManageGuildSyncLinksRole = canEditGuildSyncRole;
 
 const adminEvents = new Set([
   'guildsync:request-system-health','guildsync:request-system-health-history',
@@ -17,9 +17,7 @@ const adminEvents = new Set([
   'guildsync:subscribe-system-logs','guildsync:unsubscribe-system-logs',
   'guildsync:request-users','guildsync:request-pending-users','guildsync:change-user',
   'guildsync:save-admin-configuration','guildsync:save-raffle-bonus-settings',
-  'guildsync:request-sheets-export-queue','guildsync:sheets-export-queue-action',
-  'guildsync:manual-link-member','guildsync:manual-unlink-member',
-  'guildsync:accept-member-link-candidate','guildsync:unblock-member-auto-link'
+  'guildsync:request-sheets-export-queue','guildsync:sheets-export-queue-action'
 ]);
 // Every approved account owns its own preferences, so a viewer can keep a SavedVariables
 // folder ready for a later promotion without gaining any data-editing rights.
