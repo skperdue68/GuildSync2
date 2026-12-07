@@ -1,6 +1,6 @@
 # GuildSync2 
 
-This development repository targets **Wails 3**. See [build instructions and migration notes](docs/wails3-migration.md).
+GuildSync2 is a continued development of my GuildSync which upgraded to ***Wails 3*** and has added a number of new feaatures, This should be the one you run if you are going to use GuildSync See [build instructions and migration notes](docs/wails3-migration.md).
 
 GuildSync connects ESO guild deposits, roster/application activity, Discord members, and raffle spreadsheets through a desktop client, web interface, backend database, and Discord bot.
 
