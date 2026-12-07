@@ -624,6 +624,10 @@ function getGuildSyncTabIcon(icon) {
 
 function renderGuildSyncTabContent() {
   if (desktopSupport.blocked) return '';
+  // No guild data is rendered until the session is signed in and authorized.
+  if (!isAuthenticatedSession()) {
+    return renderAuthenticatedUsersOnlyGate();
+  }
   const activeTab = GUILDSYNC_TABS.find((tab) => tab.id === activeGuildSyncTab) || GUILDSYNC_TABS[0];
   let content = '';
 
@@ -653,6 +657,17 @@ function renderGuildSyncTabContent() {
   return activeTab.id === 'guild-chat'
     ? `${content}<div class="guild-chat-overlays">${overlays}</div>`
     : `${content}${overlays}`;
+}
+
+function renderAuthenticatedUsersOnlyGate() {
+  return `
+    <div class="guildsync-tab-panel guildsync-auth-gate" data-active-tab="${escapeAttribute(activeGuildSyncTab)}">
+      <div class="guildsync-auth-gate-body">
+        <p class="guildsync-auth-gate-note">Authenticated Users Only</p>
+        ${renderDiscordLoginButton('guildSyncAuthGateLoginButton')}
+      </div>
+    </div>
+  `;
 }
 
 function wireGuildChatPanel() {
@@ -1001,6 +1016,9 @@ function wireGuildSyncTabs() {
   document.querySelectorAll('.guildsync-tab').forEach(tabButton => {
     tabButton.addEventListener('click', () => navigateGuildSyncTab(tabButton.dataset.tabId));
   });
+  document
+    .querySelector('#guildSyncAuthGateLoginButton')
+    ?.addEventListener('click', startDiscordLogin);
 }
 
 function captureMemberLinksReportScrollPosition() {
@@ -9822,8 +9840,16 @@ function renderDiscordArea() {
     return;
   }
 
-  area.innerHTML = `
-    <button id="discordLoginButton" class="discord-login-button" type="button">
+  area.innerHTML = renderDiscordLoginButton();
+
+  document
+    .querySelector('#discordLoginButton')
+    .addEventListener('click', startDiscordLogin);
+}
+
+function renderDiscordLoginButton(buttonID = 'discordLoginButton') {
+  return `
+    <button id="${escapeAttribute(buttonID)}" class="discord-login-button" type="button">
       <span class="discord-icon-wrap" aria-hidden="true">
         <svg class="discord-icon" viewBox="0 0 127.14 96.36" xmlns="http://www.w3.org/2000/svg">
           <path fill="currentColor" d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,33.35-1.71,57.98.54,82.26A105.73,105.73,0,0,0,32.71,96.36a77.7,77.7,0,0,0,6.89-11.26,68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2A75.57,75.57,0,0,0,95.73,78c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.25A105.25,105.25,0,0,0,126.6,82.25C129.24,54.09,122.09,29.69,107.7,8.07ZM42.45,65.69C35.93,65.69,30.6,59.77,30.6,52.49s5.23-13.2,11.85-13.2S54.3,45.21,54.3,52.49,49.06,65.69,42.45,65.69Zm42.24,0c-6.52,0-11.85-5.92-11.85-13.2s5.24-13.2,11.85-13.2S96.54,45.21,96.54,52.49,91.3,65.69,84.69,65.69Z"/>
@@ -9832,10 +9858,6 @@ function renderDiscordArea() {
       <span>Login with Discord</span>
     </button>
   `;
-
-  document
-    .querySelector('#discordLoginButton')
-    .addEventListener('click', startDiscordLogin);
 }
 
 function toggleProfileMenu() {
@@ -12015,6 +12037,7 @@ function wireGuildSyncEvents() {
     guildSyncSession = session || { logged_in: false, allowed: false };
 
     renderDiscordArea();
+    renderGuildSyncTabLayout();
     connectSocket();
     await syncGuildSyncFileWatcherWithAuthState();
 
@@ -12035,6 +12058,7 @@ function wireGuildSyncEvents() {
     };
 
     renderDiscordArea();
+    renderGuildSyncTabLayout();
     await syncGuildSyncFileWatcherWithAuthState();
 
     addSystemMessage('auth', message || 'Access denied.', {
@@ -12052,6 +12076,7 @@ function wireGuildSyncEvents() {
     };
 
     renderDiscordArea();
+    renderGuildSyncTabLayout();
     await syncGuildSyncFileWatcherWithAuthState();
 
     addSystemMessage('auth', message || 'Login failed.', {
