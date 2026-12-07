@@ -641,6 +641,37 @@ body {
   pointer-events: none;
 }
 
+/* Signed-out tabs show only this gate, centred in the tab area. */
+
+.guildsync-auth-gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.guildsync-auth-gate-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.guildsync-auth-gate-note {
+  margin: 0;
+  color: rgba(226, 232, 240, 0.92);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.guildsync-auth-gate .discord-login-button {
+  height: 34px;
+  min-width: 168px;
+  font-size: 13px;
+}
+
 @media (max-width: 760px) {
   .guildsync-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5932,6 +5963,12 @@ body {
     min-height: 0;
     display: block;
     overflow: visible;
+  }
+
+  /* The gate still fills the space between the header and the fixed bottom tabs. */
+  .guildsync-auth-gate {
+    display: flex;
+    min-height: calc(100dvh - 170px);
   }
 
   .discord-data-header,
