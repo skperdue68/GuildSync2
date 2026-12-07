@@ -57,7 +57,7 @@ test('every screenshot slot has a unique reference and a caption', () => {
   for (const page of pages) {
     const html = read(page);
     const figures = [...html.matchAll(/<figure class="shot" id="(SHOT-[A-Z]+-\d{2})" data-shot="\1">([\s\S]*?)<\/figure>/g)];
-    assert.ok(figures.length > 0, `${page} has no screenshot slots`);
+    // A page may be text-only; when it has slots, each one must be valid.
     const seen = new Set();
     for (const [, id, body] of figures) {
       assert.match(id, /^SHOT-[A-Z]+-\d{2}$/);

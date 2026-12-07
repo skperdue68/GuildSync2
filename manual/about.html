@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About GuildSync · GuildSync manual</title>
+<meta name="description" content="What GuildSync is, why it was written, what it can do, and how the ESO add-ons, desktop and web clients, Discord bot and raffle spreadsheets fit together.">
+<link rel="stylesheet" href="assets/manual.css">
+</head>
+<body>
+<header class="manual-top">
+  <a class="manual-brand" href="index.html">GuildSync <span>Help</span></a>
+  <nav class="manual-nav" aria-label="Manual sections">
+    <a href="getting-started.html">Getting started</a>
+    <a href="desktop-client.html">Desktop client</a>
+    <a href="members.html">Members</a>
+    <a href="banking.html">Banking</a>
+    <a href="raffles.html">Raffles</a>
+    <a href="commands.html">Commands</a>
+    <a href="reports.html">Reports</a>
+    <a href="faq.html">FAQ</a>
+    <a href="troubleshooting.html">Troubleshooting</a>
+    <a href="about.html" aria-current="page">About</a>
+  </nav>
+</header>
+
+<main class="manual-page about-page">
+  <section class="about-hero">
+    <div>
+      <p class="about-eyebrow">About GuildSync</p>
+      <h1>What GuildSync is</h1>
+      <p class="about-tagline">The guild's records, in one place.</p>
+      <p class="about-lede">GuildSync connects an Elder Scrolls Online guild to Discord, a database and the raffle spreadsheets. Add-ons record what happens in game, the desktop client uploads it, and GuildSync turns those records into raffle tickets, roster history, trader invoices, receipt mail and the reports officers use.</p>
+      <p class="about-tags">
+        <span class="about-tag">ESO add-ons</span>
+        <span class="about-tag">Desktop client</span>
+        <span class="about-tag">Web client</span>
+        <span class="about-tag">Discord bot</span>
+        <span class="about-tag">MariaDB</span>
+        <span class="about-tag">Google Sheets</span>
+      </p>
+    </div>
+    <div class="about-hero-mark">
+      <img src="assets/guildsync-logo-h.png" alt="GuildSync" width="760" height="260">
+      <p>Desktop · Web · Discord</p>
+    </div>
+  </section>
+
+  <div class="about-stats">
+    <div class="about-stat"><strong>6</strong> <span>ESO add-ons</span></div>
+    <div class="about-stat"><strong>6</strong> <span>client tabs</span></div>
+    <div class="about-stat"><strong>2</strong> <span>raffles, side by side</span></div>
+    <div class="about-stat"><strong>3</strong> <span>access roles</span></div>
+  </div>
+
+  <section class="about-section" id="why">
+    <p class="about-kicker">Why it exists</p>
+    <h2>Written to stop reconciling the guild by hand</h2>
+    <p>GuildSync was written for a guild that runs raffles constantly. Alphabet Mafia keeps a Bi-Weekly raffle and a 50/50 running all year, and tickets are not sold in a shop: a member buys them by depositing gold into the guild bank with a marker in the amount. That makes the bank history the receipt book, and it turns every ticket question into a bookkeeping question — who deposited, when, how much, for which raffle, and at what early-purchase bonus.</p>
+    <p>The rest of the officer work has the same shape. Roster changes happen in ESO, conversation happens in Discord, and the two lists only line up if somebody matches an ESO account to a Discord member. Applications, welcome mail, trader invoices, rank checks and “who has gone quiet?” reports all depend on that match being right.</p>
+    <p>Doing it in a spreadsheet works until it does not. A name change breaks a lookup, a deposit uploads after the sheet was built, an archived raffle loses its formulas, a receipt is typed from memory. The officer ends up reconciling instead of running the guild — and the member waiting on a ticket answer cannot tell whether the number is late or wrong.</p>
+    <p>GuildSync was written to make one durable record and let every surface read from it. ESO add-ons collect, the desktop client uploads, MariaDB keeps the record, and the web and desktop clients, the Discord bot and Google Sheets present it. Nothing is typed twice, and every number can be traced back to the deposit or roster event behind it.</p>
+    <blockquote class="about-quote">
+      <p>Every raffle ticket, invoice and report is a question about a record. GuildSync's job is to make that record complete, and to keep every screen reading from the same one.</p>
+    </blockquote>
+  </section>
+
+  <section class="about-section" id="what">
+    <p class="about-kicker">The shape of it</p>
+    <h2>What GuildSync is — and what it is not</h2>
+    <div class="about-split">
+      <div class="about-panel is">
+        <h3>It is</h3>
+        <ul>
+          <li>A sync layer between ESO, Discord and Google Sheets.</li>
+          <li>A database of record for deposits, tickets, member links, roster history and raffle results.</li>
+          <li>An officer tool with three access roles: Viewer, User and Admin.</li>
+          <li>A desktop client that watches SavedVariables, and a web client that shows the same server data.</li>
+          <li>A Discord bot members can ask for their own tickets and the current raffle.</li>
+        </ul>
+      </div>
+      <div class="about-panel isnt">
+        <h3>It is not</h3>
+        <ul>
+          <li>A live view of the ESO guild bank. It knows only what an add-on has saved and a client has uploaded.</li>
+          <li>An auto-approval service. GuildSyncApplications records decisions made in ESO; it does not make them.</li>
+          <li>A replacement for the spreadsheet. The working sheet is a view; the database is the record.</li>
+          <li>One shared cloud account. Each guild gets its own backend, bot process, database and spreadsheet configuration.</li>
+          <li>A substitute for ESO or Discord permissions. Those still decide what a person can do in each service.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="about-section" id="flow">
+    <p class="about-kicker">Data flow</p>
+    <h2>How a deposit becomes a ticket</h2>
+    <div class="about-flow">
+      <div class="about-step">
+        <b>Step 1</b>
+        <h3>ESO records it</h3>
+        <p>The banking add-on reads guild bank history through LibHistoire and holds each deposit in memory.</p>
+      </div>
+      <div class="about-step">
+        <b>Step 2</b>
+        <h3>ESO saves it</h3>
+        <p><code>/reloadui</code>, logout or exit writes <code>GuildSyncBanking.lua</code> into SavedVariables.</p>
+      </div>
+      <div class="about-step">
+        <b>Step 3</b>
+        <h3>The client uploads</h3>
+        <p>The desktop watcher notices the change and uploads it over an authenticated session; offline uploads retry.</p>
+      </div>
+      <div class="about-step">
+        <b>Step 4</b>
+        <h3>The backend commits</h3>
+        <p>Records are validated, deduplicated by event ID, and stored in MariaDB before anything else happens.</p>
+      </div>
+      <div class="about-step">
+        <b>Step 5</b>
+        <h3>Everything reads it</h3>
+        <p>The clients show it, the bot answers from it, and the sheets and receipt queue are built from it.</p>
+      </div>
+    </div>
+    <p class="about-note">Local records are cleared only after the backend confirms the upload, and event IDs make a re-upload harmless. A deposit is committed before any spreadsheet export is attempted, so an export failure never loses the purchase — it waits in the export queue instead.</p>
+  </section>
+
+  <section class="about-section" id="capabilities">
+    <p class="about-kicker">Capabilities</p>
+    <h2>What you can do with it</h2>
+
+    <div class="about-grid">
+      <article class="about-feature">
+        <h3>Banking and raffle tickets</h3>
+        <p class="about-lead">The guild bank is the receipt book.</p>
+        <ul>
+          <li>Gold deposits read from guild history and matched by marker: <code>501</code> buys one Bi-Weekly ticket, <code>2503</code> one 50/50 ticket.</li>
+          <li>The add-on classifies base tickets; the backend calculates periods, draw dates and early-purchase bonuses.</li>
+          <li>Bonus tiers set per raffle type or per raffle, with a default ladder and deliberate per-raffle overrides.</li>
+          <li>Manual entries and reclassification between raffle types, each with the right replacement receipt.</li>
+          <li>Receipt mail queued to ESO with deposit, tickets, bonus, deadline and the remaining bonus schedule.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Raffles and spreadsheets</h3>
+        <p class="about-lead">The working sheet is a view, not the source.</p>
+        <ul>
+          <li><code>/gsr load</code>, <code>reset</code>, <code>archive</code> and <code>update</code> drive both working tabs from the database.</li>
+          <li>Historical <code>load</code> and <code>update</code> read a <code>YYMMDD Raffle</code> archive and leave the live workbook alone.</li>
+          <li>Optional automatic rollover waits out a configured delay after cutoff, then archives, resets and replays.</li>
+          <li>Managed cells are cleared while formulas and borders survive; capacity is checked before every write.</li>
+          <li>Purchases for another period stay in the database and export when their raffle is loaded.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Members, roster and links</h3>
+        <p class="about-lead">Two lists, joined by a link an officer can trust.</p>
+        <ul>
+          <li>Discord Member Data: roles, nickname, last seen and per-member history.</li>
+          <li>Guild Roster: rank, join date, notes, linked Discord account and ESO history.</li>
+          <li>Automatic matching with an 82% candidate floor, officer approval, deliberate blocks and unlink history.</li>
+          <li>ESO account-name changes keep old names searchable and every record attached.</li>
+          <li>Member discovery, optional membership DMs, and reports for rank mismatches and inactivity.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Discord bot</h3>
+        <p class="about-lead">Answers where members already are.</p>
+        <ul>
+          <li><code>/raffle</code>, <code>/tickets</code> and <code>/highlights</code> for members, private by default.</li>
+          <li><code>/gsr load|update|archive|reset</code> for the exact <strong>Consigliere</strong> role, with date confirmation and boundary questions.</li>
+          <li><code>/roles</code> syncs members and roles; <code>/gsa start|stop|post</code> manages application posting.</li>
+          <li>Scheduled summaries, prize milestones, bonus and cutoff reminders, and archive announcements.</li>
+          <li>Older public summaries are removed so the freshest one stays.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Applications and onboarding</h3>
+        <p class="about-lead">From an application decision to the right Discord access.</p>
+        <ul>
+          <li>Records accept, decline and reject decisions made in ESO's application interface.</li>
+          <li>Weighted welcome chat and mail templates; an accepted applicant gets the configured welcome mail.</li>
+          <li>For an online applicant, welcome text is prepared in officer chat — the officer presses Enter.</li>
+          <li>Optional promotion: a linked Gangsters member gains Associates and loses Gangsters; a higher rank is kept.</li>
+          <li>One reminder for members who stay unlinked, in a private thread where Discord allows it.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Reports, settings and administration</h3>
+        <p class="about-lead">The questions officers ask every week.</p>
+        <ul>
+          <li>Member Links, Discord Rank Audit, Associate Tickets, Last Seen, Community Highlights and Statistics.</li>
+          <li>Guild fundraising read from the auction and Fishing For The Guild workbooks.</li>
+          <li>Administrator Configuration with live overrides, defaults and per-setting help; no restart to apply.</li>
+          <li>Raffle bonus settings with previews, per-raffle overrides and saved policy history.</li>
+          <li>Account approval, roles, profiles and “Act as account” for checking what someone else sees.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Desktop client</h3>
+        <p class="about-lead">Set it up once and leave it in the tray.</p>
+        <ul>
+          <li>Discord sign-in; the session survives the tray and app restarts.</li>
+          <li>Per-file watchers, a configurable SavedVariables folder, start at login and start minimized.</li>
+          <li>Tray icon with the pending receipt count, and minimize to tray where the desktop supports it.</li>
+          <li>Hold <kbd>Ctrl</kbd>+<kbd>M</kbd> to mute lower ranks in your voice channel, with custom mute and unmute keys.</li>
+          <li>Update checks every six hours, an unsupported-version screen, and a diagnostic export.</li>
+        </ul>
+      </article>
+
+      <article class="about-feature">
+        <h3>Security and data integrity</h3>
+        <p class="about-lead">Officer data with officer-sized care.</p>
+        <ul>
+          <li>Discord OAuth plus an approved GuildSync account; sessions are recorded and can be revoked.</li>
+          <li>Every edit is checked on the server; a Discord rank never grants GuildSync administrator rights.</li>
+          <li>Per-guild database binding and origin checks reject mixed-guild batches instead of filing them wrong.</li>
+          <li>Event IDs deduplicate uploads, and local records clear only after the backend confirms them.</li>
+          <li>Tokens, database passwords and service-account JSON stay in server environment files, never in a client.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="about-section" id="raffles">
+    <p class="about-kicker">The raffles</p>
+    <h2>Two raffles, one record</h2>
+    <p>Both raffles are bought the same way — deposit gold with the right marker — and both are kept in the same database. They differ in price, schedule and how the prize pool is rounded.</p>
+
+    <div class="about-raffles">
+      <article class="about-raffle biweekly">
+        <header>
+          <h3>Bi-Weekly</h3>
+          <span>A draw every 14 days</span>
+        </header>
+        <div class="body">
+          <dl>
+            <dt>Ticket</dt><dd>500 gold, plus a 1 gold marker</dd>
+            <dt>Examples</dt><dd><code>501</code> = 1 ticket · <code>1001</code> = 2</dd>
+            <dt>Period</dt><dd>14-day schedule anchor</dd>
+            <dt>Draw</dt><dd>One hour after sales cutoff</dd>
+            <dt>Prize</dt><dd>Half of eligible deposits, rounded up to whole 200,000-gold draws</dd>
+            <dt>Bonus</dt><dd>20% for 120h · 10% for 120h · 5% for 72h · 0% for the last 24h</dd>
+          </dl>
+        </div>
+      </article>
+
+      <article class="about-raffle fifty">
+        <header>
+          <h3>50/50</h3>
+          <span>Closes with the month</span>
+        </header>
+        <div class="body">
+          <dl>
+            <dt>Ticket</dt><dd>2,500 gold, plus a 3 gold marker</dd>
+            <dt>Examples</dt><dd><code>2503</code> = 1 ticket · <code>5003</code> = 2</dd>
+            <dt>Period</dt><dd>Last Bi-Weekly cutoff of the Eastern month, so four to six weeks</dd>
+            <dt>Draw</dt><dd>One hour after sales cutoff</dd>
+            <dt>Prize</dt><dd>Half of eligible deposits, rounded down to whole gold</dd>
+            <dt>Bonus</dt><dd>40% for 168h · 20% for 168h · 10% for 168h · 5% for 144h · 0% for the last 24h</dd>
+          </dl>
+        </div>
+      </article>
+    </div>
+
+    <div class="callout">
+      Bonus tickets round down <strong>per purchase</strong> and never add prize gold. A hand-added ticket entry earns no early-purchase bonus. Each purchase keeps the policy that was in force when it was made, so changing the ladder mid-raffle only changes later purchases — and the receipt that was sent still matches the records.
+    </div>
+
+    <h3>The life of a raffle</h3>
+    <ol class="about-lifecycle">
+      <li><b>A member deposits gold.</b> The marker decides the raffle; the add-on records the base tickets and the backend applies the bonus in force.</li>
+      <li><b>The purchase reaches the working sheet</b> if it belongs to the raffle the sheet is showing. Otherwise it waits in the export queue, still counted in GuildSync.</li>
+      <li><b>Members check their tickets</b> with <code>/tickets</code>; officers verify someone else's with <code>/tickets verify:AccountName</code>.</li>
+      <li><b>Sales cutoff passes.</b> Sheet writes can pause for the rollover hold while deposits keep entering the database. The draw happens an hour later.</li>
+      <li><b><code>/gsr archive</code></b> copies the workbook to a dated <code>YYMMDD Raffle</code>, saves supported result fields, clears the working tabs and replays current purchases. Automatic rollover does the same after its delay.</li>
+      <li><b>Results are entered and saved.</b> <code>/gsr update date:MMDDYY</code> writes winners and attendance back to the database; <code>/gsr load date:MMDDYY</code> reopens a past raffle without touching the live sheet.</li>
+    </ol>
+  </section>
+
+  <section class="about-section" id="access">
+    <p class="about-kicker">Access</p>
+    <h2>Who can do what</h2>
+    <p>GuildSync accounts are approved by an administrator, and every new account starts as a Viewer. These roles are separate from Discord roles, and they are enforced by the backend as well as shown in the interface.</p>
+    <table>
+      <thead><tr><th scope="col">Role</th><th scope="col">What it allows</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Viewer</strong></td><td>Browse data, run reports, upload ESO history and use automatic linking. New accounts start here.</td></tr>
+        <tr><td><strong>User</strong></td><td>Everything a Viewer can do, plus notes, receipts, ESO account-name changes, manual ticket entries and raffle work.</td></tr>
+        <tr><td><strong>Admin</strong></td><td>Everything a User can do, plus administrator configuration, account approval and roles, and “Act as account” to test what another person sees.</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      Discord access is a second, separate system. Raffle administration needs the Discord role named exactly <strong>Consigliere</strong>; onboarding and voice mute each have their own administrator switches. None of them grants GuildSync administrator rights, and a GuildSync role does not grant Discord permissions.
+    </div>
+  </section>
+
+  <section class="about-section" id="under-the-hood">
+    <p class="about-kicker">Under the hood</p>
+    <h2>What it is made of</h2>
+    <table>
+      <thead><tr><th scope="col">Part</th><th scope="col">What it is</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Platforms</strong></td><td>Windows, macOS and Linux desktop clients built with Wails 3, plus a browser client served by the backend.</td></tr>
+        <tr><td><strong>Add-ons</strong></td><td>Six Lua add-ons collecting deposits, roster events, applications, trader sales and chat. Banking and Roster use LibHistoire; Applications uses LibAddonMenu-2.0.</td></tr>
+        <tr><td><strong>Desktop client</strong></td><td>Discord login, SavedVariables watchers, reliable uploads, local backups and receipt-queue writes.</td></tr>
+        <tr><td><strong>Web client</strong></td><td>The same six tabs and reports in a browser. It never reads a member's local ESO files.</td></tr>
+        <tr><td><strong>Backend and MariaDB</strong></td><td>Authentication, durable records, member links, bonus policy, receipts, spreadsheet coordination and onboarding state.</td></tr>
+        <tr><td><strong>Discord</strong></td><td>OAuth sign-in, slash commands, role and member synchronization, optional onboarding and raffle announcements.</td></tr>
+        <tr><td><strong>Sheets and archives</strong></td><td>Optional Google Sheets export. The owner-run Apps Script copies, verifies and preserves archived workbooks.</td></tr>
+        <tr><td><strong>Updates</strong></td><td>A new release is checked about every six hours; the server can require a minimum desktop version.</td></tr>
+        <tr><td><strong>This manual</strong></td><td>The pages you are reading, kept with the code and served at <code>/manual/</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="about-section" id="principles">
+    <p class="about-kicker">Design rules</p>
+    <h2>How it is built to behave</h2>
+    <ol class="about-principles">
+      <li><b>The database is the record.</b> Discord messages and spreadsheet cells are views built from it, not separate sources of truth.</li>
+      <li><b>Nothing is guessed.</b> Ambiguous dates fail and ask for confirmation; uploads are never relabelled; a missing archive is created deliberately, not silently.</li>
+      <li><b>Confirm before clearing.</b> Local uploads clear only after the backend acknowledges them, and a working sheet is reset only after its archive has been verified.</li>
+      <li><b>Finish the operation, not just start it.</b> Archive, reset and replay persist recovery state and retry under the same operation identity, so a dropped connection does not become a second archive.</li>
+      <li><b>Never lose the officer's place.</b> Background updates change rows and cells in place; scroll position, filters, open dialogs and unsaved edits survive.</li>
+      <li><b>One guild per deployment.</b> A separate database, bot process and spreadsheet configuration keep guilds from mixing records, and mixed-guild batches are rejected outright.</li>
+    </ol>
+  </section>
+
+  <section class="about-section" id="next">
+    <p class="about-kicker">Next</p>
+    <h2>Where to go from here</h2>
+    <div class="card-grid">
+      <div class="card"><h3><a href="getting-started.html">Getting started</a></h3><p>Signing in, what your role allows, and the first five checks.</p></div>
+      <div class="card"><h3><a href="banking.html">Banking</a></h3><p>Deposits, ticket markers, reclassification and the receipt-mail workflow.</p></div>
+      <div class="card"><h3><a href="raffles.html">Raffles</a></h3><p>Bonus maths, officer commands, archives and historical edits.</p></div>
+      <div class="card"><h3><a href="commands.html">Commands</a></h3><p>Every Discord command and every in-game ESO command, with access.</p></div>
+      <div class="card"><h3><a href="reports.html">Reports</a></h3><p>The reports officers run, plus bonus and administrator settings.</p></div>
+      <div class="card"><h3><a href="troubleshooting.html">Troubleshooting</a></h3><p>Missing tickets, unsupported versions, uploads that never arrive.</p></div>
+    </div>
+
+    <div class="about-cta">
+      <div>
+        <p class="about-cta-title">New to GuildSync?</p>
+        <p>Sign in, get your role, and check that data is flowing. Everything else builds on those three steps.</p>
+      </div>
+      <a href="getting-started.html">Start with Getting started →</a>
+    </div>
+  </section>
+</main>
+
+<footer class="manual-foot">GuildSync user manual · served by GuildSync at <code>/manual/</code></footer>
+</body>
+</html>
