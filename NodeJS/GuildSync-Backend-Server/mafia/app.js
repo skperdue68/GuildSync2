@@ -9,6 +9,8 @@ const SORT_DIRECTION = 'asc';
 const PREFETCH_PX = 480;
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const HASH_MESSAGE = /^#msg-(\d{1,15})$/;
+// The shareable form: Discord only unfurls a message when its id is in the path.
+const MESSAGE_PATH = /^\/m\/(\d{1,15})\/?$/;
 // How close to the end of the window still counts as being at the bottom.
 const BOTTOM_SLACK = 24;
 // How long the + stays on a row that arrived while the page was open, counted
@@ -1304,7 +1306,7 @@ function showTooltip(row, x, y) {
 }
 
 async function copyMessageLink(row) {
-  const link = `${location.origin}${location.pathname}#msg-${row.dataset.id}`;
+  const link = `${location.origin}/m/${row.dataset.id}`;
 
   try {
     await navigator.clipboard.writeText(link);
@@ -1332,6 +1334,17 @@ async function copyMessageLink(row) {
 function hashFocusId() {
   const match = HASH_MESSAGE.exec(String(location.hash || ''));
   return match ? Number(match[1]) : null;
+}
+
+function pathFocusId() {
+  const match = MESSAGE_PATH.exec(String(location.pathname || ''));
+  return match ? Number(match[1]) : null;
+}
+
+// A permalink can arrive as /m/<id> or as the older #msg-<id>; both land on the
+// same row.
+function focusIdFromLocation() {
+  return hashFocusId() ?? pathFocusId();
 }
 
 function connectLiveFeed() {
@@ -1552,7 +1565,7 @@ refreshLatestText();
 state.follow = readFollowPreference();
 updateFollowControls();
 
-const focusId = hashFocusId();
+const focusId = focusIdFromLocation();
 
 if (focusId != null) {
   // A permalink is about that message, not today's anchor or the last search.

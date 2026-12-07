@@ -303,6 +303,29 @@ test('rows are permalinks that open, mark and keep their context', () => {
   assert.match(html, /<th[^>]*>[\s\S]*?class="message-column-heading"[\s\S]*?class="row-hint"[\s\S]*?<\/th>/);
 });
 
+test('message permalinks put the id in the path so unfurlers can read it', () => {
+  // Copies produce /m/<id>; the older #msg-<id> form keeps working.
+  assert.ok(client.includes('const MESSAGE_PATH = /^\\/m\\/(\\d{1,15})\\/?$/;'));
+  assert.ok(client.includes('const link = `${location.origin}/m/${row.dataset.id}`;'));
+  assert.match(client, /function pathFocusId\(\) \{/);
+  assert.match(client, /return hashFocusId\(\) \?\? pathFocusId\(\);/);
+  assert.match(client, /const focusId = focusIdFromLocation\(\);/);
+
+  // The route has to be registered before the catch-all that sends index.html.
+  const routeAt = server.indexOf("mafiaApp.get('/m/:id', createMafiaPermalinkHandler({");
+  const catchAllAt = server.indexOf("mafiaApp.get('/{*splat}'");
+  assert.ok(routeAt > 0, 'the permalink route is missing');
+  assert.ok(catchAllAt > 0, 'the catch-all is missing');
+  assert.ok(routeAt < catchAllAt, 'the permalink route must come before the catch-all');
+  assert.match(server, /origin: MAFIA_PUBLIC_URL/);
+  assert.match(server, /const MAFIA_PUBLIC_URL = \(process\.env\.MAFIA_PUBLIC_URL \|\| 'https:\/\/mafia\.perdues\.me'\)/);
+
+  // The generic card stays for a plain visit; a permalink replaces its region.
+  assert.match(html, /<!-- mafia-meta-start -->/);
+  assert.match(html, /<!-- mafia-meta-end -->/);
+  assert.match(html, /property="og:title" content="Alphabet Mafia — Guild Chat"/);
+});
+
 test('the backend runs the site on its own listener at port 3018', () => {
   assert.match(server, /const MAFIA_PORT = Number\(process\.env\.MAFIA_PORT \|\| 3018\)/);
   assert.match(server, /const mafiaApp = express\(\)/);
