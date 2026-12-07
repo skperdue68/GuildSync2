@@ -130,7 +130,7 @@ cleanup_session() {
 }
 
 main() {
-  local bundle resources archive install_parent addons_dir addon source_pkg cleanup_choice file failures=0 command
+  local bundle resources archive install_parent addons_dir addon source_pkg cleanup_choice launch_choice file failures=0 command
   bundle="$(cd "$(dirname "$0")/.." && pwd -P)"
   resources="$bundle/Resources"
   archive="$resources/guildsync-payload.tar.gz"
@@ -219,9 +219,22 @@ OSA
     fi
     if [[ "$failures" -gt 0 ]]; then message 'GuildSync is installed, but some installer files could not be moved to Trash. You can remove them manually.' || true; fi
   fi
+  launch_choice="$(/usr/bin/osascript - "$install_parent" <<'OSA'
+on run args
+  with timeout of 600 seconds
+    tell me to activate
+    set promptText to "GuildSync is installed at " & item 1 of args & "/GuildSync.app." & return & return & "Start GuildSync now?"
+    set resultDialog to display dialog promptText buttons {"Not Now", "Start GuildSync"} default button "Start GuildSync" with title "GuildSync Installer"
+    return button returned of resultDialog
+  end timeout
+end run
+OSA
+)" || launch_choice='Not Now'
   echo "Installation complete: $install_parent/GuildSync.app; add-ons: $addons_dir"
-  # Reveal the installed application without automatically starting it.
-  /usr/bin/open -R "$install_parent/GuildSync.app" || true
+  if [[ "$launch_choice" != 'Start GuildSync' ]] || ! /usr/bin/open "$install_parent/GuildSync.app"; then
+    # Declining the prompt, or a failed launch, reveals the installed application.
+    /usr/bin/open -R "$install_parent/GuildSync.app" || true
+  fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

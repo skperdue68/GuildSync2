@@ -41,6 +41,6 @@ Cancelling a folder prompt can leave the second stage unfinished. The presence o
 
 Wait for GuildSync's own **installation is complete** message. If your installer offers cleanup, use it only after this second stage succeeds; otherwise, keep the download and installer until you have confirmed that GuildSync was installed.
 
-Open **Finder → Applications → GuildSync**, or open `GuildSync.app` in the destination you selected. Use **Open Anyway** again if macOS blocks the installed application on its first launch.
+At the end, the installer asks whether to start GuildSync. Choose **Start GuildSync** to open the app immediately, or **Not Now** to reveal the installed `GuildSync.app` in Finder and start it later. Use **Open Anyway** again if macOS blocks the installed application on its first launch.
 
 If you can find only **GuildSync Installer**, return to stage two above. If an error appears or the installer never finishes, note the message and ask your GuildSync administrator for help before retrying.
