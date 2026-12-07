@@ -1,8 +1,6 @@
 export const GUILDSYNC_ROLES = ['viewer', 'user', 'admin'];
 export const canEditGuildSyncRole = role => role === 'user' || role === 'admin';
 export const canIngestGuildSyncRole = role => GUILDSYNC_ROLES.includes(role);
-// ESO/Discord links are readable by every approved role; Viewers cannot change
-// them, while Users and Admins can approve, unlink and unblock.
 export const canManageGuildSyncLinksRole = canEditGuildSyncRole;
 
 const adminEvents = new Set([
