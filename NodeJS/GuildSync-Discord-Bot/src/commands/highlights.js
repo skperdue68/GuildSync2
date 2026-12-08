@@ -27,12 +27,21 @@ export async function execute(interaction, guildSyncSocket, log = Log) {
     // The bot has no member identity, so the report is read-only and never includes gold.
     const report = await requestCommunityHighlights(guildSyncSocket);
     const prepared = await prepareHighlightsPost(report, card, { channelId: interaction.channelId, public: isPublic });
-    const [first, ...rest] = prepared.messages;
-    if (!first) throw new Error(card ? 'That highlight card has no records yet.' : 'No community highlights are available yet.');
-    await interaction.editReply({ ...first, allowedMentions: { parse: [] } });
-    for (const payload of rest) await interaction.followUp({ ...payload, allowedMentions: { parse: [] } });
+    if (!prepared.messages.length) throw new Error(card ? 'That highlight card has no records yet.' : 'No community highlights are available yet.');
+    // Editing the deferred reply would PATCH the "Thinking" message, and Discord rejects
+    // an embed that points at attachment:// on that edit with "Invalid URL". A follow-up is
+    // a new message, so each painted card uploads and renders like a scheduled post.
+    for (const payload of prepared.messages) {
+      await interaction.followUp({
+        ...payload,
+        ...(isPublic ? {} : { flags: MessageFlags.Ephemeral }),
+        allowedMentions: { parse: [] }
+      });
+    }
     // Only a public post is a new "last shown" point; a private reply must not move it.
     await prepared.record();
+    // The deferred reply was only a placeholder; the cards are the response now.
+    await interaction.deleteReply().catch(() => {});
   } catch (error) {
     log(`Community highlights failed: ${error.message}`);
     await interaction.editReply({ content: error.message, allowedMentions: { parse: [] } });
