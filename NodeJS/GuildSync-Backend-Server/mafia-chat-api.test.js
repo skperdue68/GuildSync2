@@ -89,11 +89,11 @@ test('a search is matched literally instead of as a LIKE pattern', () => {
 
   assert.equal(where.params[0], 10);
   assert.equal(where.params[1], 20);
-  assert.deepEqual(where.params.slice(2), [expectedPattern]);
+  assert.deepEqual(where.params.slice(2), [expectedPattern, expectedPattern]);
   assert.match(where.clause, /ESCAPE '\\\\'/);
   assert.match(where.clause, /message_text LIKE \?/);
-  // Only the message body is searched; sender and uploader are not.
-  assert.doesNotMatch(where.clause, /sender LIKE \?/);
+  // The message body and the sender are searched; uploader is not.
+  assert.match(where.clause, /sender LIKE \?/);
   assert.doesNotMatch(where.clause, /uploaded_by LIKE \?/);
 });
 

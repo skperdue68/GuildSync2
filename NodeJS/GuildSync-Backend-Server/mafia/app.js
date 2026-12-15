@@ -477,7 +477,7 @@ function prependMessages(messages) {
 }
 
 // A live row is only shown when it would survive the filters the reader set.
-// Free text looks at the message body only.
+// Free text looks at the message body and the sender.
 function matchesFilters(message) {
   const timestamp = Number(message.message_timestamp) || 0;
   if (state.start != null && timestamp < state.start) return false;
@@ -485,7 +485,9 @@ function matchesFilters(message) {
 
   if (state.search) {
     const needle = state.search.toLowerCase();
-    if (!String(message.message_text ?? '').toLowerCase().includes(needle)) return false;
+    const sender = String(message.sender ?? '').toLowerCase();
+    const text = String(message.message_text ?? '').toLowerCase();
+    if (!sender.includes(needle) && !text.includes(needle)) return false;
   }
 
   return true;

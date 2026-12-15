@@ -340,7 +340,7 @@ function createPage({messages, follow = false, pathname = '/mafia/', hash = ''})
     return page.sorted().filter(message => {
       if (start != null && message.message_timestamp < start) return false;
       if (end != null && message.message_timestamp > end) return false;
-      if (search && !message.message_text.toLowerCase().includes(search)) return false;
+      if (search && !message.message_text.toLowerCase().includes(search) && !message.sender.toLowerCase().includes(search)) return false;
       return true;
     });
   };
