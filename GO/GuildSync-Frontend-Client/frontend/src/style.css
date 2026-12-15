@@ -7611,7 +7611,7 @@ body {
 }
 
 /* Guild Chat occupies the tab workspace without covering navigation or app status. */
-.guild-chat-panel { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.guild-chat-panel { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .guild-chat-toolbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(148,163,184,.18); }
 .guild-chat-toolbar h2 { margin: 0; color: #f8fafc; font-size: 18px; }
 .guild-chat-external-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
@@ -7631,6 +7631,40 @@ body {
   background: linear-gradient(180deg, #2864d8, #1946a6);
   border-color: rgba(96,165,250,.65); box-shadow: 0 6px 18px rgba(37,99,235,.2);
 }
+
+/* Guild Chat range selection: the tray and the send dialog live in the panel. */
+.guild-chat-toolbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.guild-chat-select-button { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 14px; border: 1px solid rgba(147,197,253,.55); border-radius: 8px; background: rgba(37,99,235,.18); color: #dbeafe; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.guild-chat-select-button[data-active="true"] { background: linear-gradient(180deg,#2563eb,#1d4ed8); color: #f8fafc; box-shadow: 0 0 0 3px rgba(59,130,246,.18); }
+.guild-chat-selection-hint { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid rgba(96,165,250,.35); background: rgba(37,99,235,.12); color: #dbeafe; font-size: 12px; }
+.guild-chat-selection-hint[hidden] { display: none; }
+.guild-chat-selection-hint strong { color: #f8fafc; }
+.guild-chat-selection-hint button { border: 0; background: none; color: #93c5fd; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; cursor: pointer; }
+.guild-chat-tray { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid rgba(96,165,250,.45); background: linear-gradient(180deg,rgba(30,58,138,.75),rgba(15,23,42,.9)); }
+.guild-chat-tray[hidden] { display: none; }
+.guild-chat-tray-summary { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.guild-chat-tray-summary strong { color: #f8fafc; font-size: 14px; }
+.guild-chat-tray-summary span { color: #bfdbfe; font-size: 12px; }
+.guild-chat-tray-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.guild-chat-tray-button { border: 1px solid rgba(147,197,253,.45); border-radius: 9px; padding: 8px 16px; background: rgba(7,12,24,.45); color: #dbeafe; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; cursor: pointer; }
+.guild-chat-tray-button:disabled { opacity: .55; cursor: default; }
+.guild-chat-tray-primary { border-color: rgba(147,197,253,.6); background: linear-gradient(180deg,#3b82f6,#2563eb); color: #f8fafc; }
+.guild-chat-tray-ghost { border-color: rgba(248,113,113,.45); color: #fecaca; }
+.guild-chat-dialog-backdrop { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(2,8,23,.72); }
+.guild-chat-dialog-backdrop[hidden] { display: none; }
+.guild-chat-dialog { width: min(620px,100%); max-height: 100%; overflow: auto; padding: 20px; border: 1px solid rgba(147,197,253,.35); border-radius: 14px; background: linear-gradient(180deg,#16264a 0%,#0b1428 100%); box-shadow: 0 30px 80px rgba(2,8,23,.7); }
+.guild-chat-dialog h3 { margin: 0 0 4px; color: #f8fafc; font-size: 18px; }
+.guild-chat-dialog p { margin: 0 0 16px; color: #94a3b8; font-size: 12px; line-height: 1.5; }
+.guild-chat-dialog-field { margin-bottom: 14px; }
+.guild-chat-dialog-field label { display: block; margin-bottom: 6px; color: #bfdbfe; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+.guild-chat-dialog-select, .guild-chat-dialog-intro { width: 100%; padding: 9px 12px; border: 1px solid rgba(148,163,184,.35); border-radius: 9px; background: rgba(7,12,24,.65); color: #e5e7eb; font: inherit; font-size: 13px; }
+.guild-chat-dialog-intro { resize: vertical; min-height: 56px; }
+.guild-chat-dialog-preview { max-height: 150px; overflow: auto; padding: 10px 12px; border: 1px solid rgba(148,163,184,.25); border-radius: 9px; background: rgba(7,12,24,.65); color: #cbd5e1; font-family: Consolas,"Courier New",monospace; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+.guild-chat-dialog-note { display: flex; gap: 8px; padding: 9px 11px; border: 1px solid rgba(250,204,21,.3); border-radius: 9px; background: rgba(250,204,21,.08); color: #fde68a; font-size: 11px; line-height: 1.45; }
+.guild-chat-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.guild-chat-dialog-button { border: 1px solid rgba(148,163,184,.35); border-radius: 9px; padding: 8px 16px; background: rgba(7,12,24,.45); color: #cbd5e1; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; cursor: pointer; }
+.guild-chat-dialog-button:disabled { opacity: .55; cursor: default; }
+.guild-chat-dialog-primary { border-color: rgba(147,197,253,.6); background: linear-gradient(180deg,#3b82f6,#2563eb); color: #f8fafc; }
 @media (max-width: 760px), (pointer: coarse) {
   .guildsync-tab-label-wide { display: none; }
   .guildsync-tab-label-compact { display: inline; }

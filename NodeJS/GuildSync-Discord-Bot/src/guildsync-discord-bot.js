@@ -50,6 +50,7 @@ import { startArchiveAnnouncements } from './archive-announcements.js';
 import { startRaffleAnnouncements } from './raffle-announcements.js';
 import { startTraderSaleNotifications } from './trader-sale-notifications.js';
 import { startCommunityHighlightsAnnouncements } from './community-highlights-announcements.js';
+import { registerGuildChatTranscriptSocket } from './guild-chat-transcript.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -290,6 +291,13 @@ guildSyncSocket.on('disconnect', reason => {
 
 guildSyncSocket.on('connect_error', error => {
   Log.error(`GuildSync websocket connection error: ${error.message}`, error);
+});
+
+// The desktop Guild Chat tab asks for a channel list and posts a selected range
+// through the backend, which relays each request here.
+registerGuildChatTranscriptSocket(guildSyncSocket, {
+  getGuild: () => getStartupGuild(client),
+  log: message => Log.warn(message)
 });
 
 guildSyncSocket.on('guildsync:request-discord-sync', async (payload = {}, callback) => {
