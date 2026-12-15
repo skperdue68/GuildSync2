@@ -236,6 +236,10 @@ export function createGuildChatPanel({
       transcript = formatTranscript(messages);
       transcriptCount = messages.length;
       truncated = Boolean(response.truncated);
+      const intro = find('[data-guild-chat-intro]');
+      if (intro) {
+        intro.value = transcriptHeader({count: transcriptCount, start: selection.start.time, end: selection.end.time});
+      }
     } catch (error) {
       transcript = '';
       transcriptCount = 0;
