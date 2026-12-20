@@ -164,3 +164,25 @@ test('collapsed settings groups carry a one-line description',async t=>{
  assert.match(html,/configuration-group-help">Lets chosen roles hold a desktop hotkey/);
  assert.equal((html.match(/class="configuration-group-help"/g)||[]).length,2,'one description per group');
 });
+
+
+test('receipt nudge preview shows wording or an explanation instead of a boolean',async t=>{
+ const original=globalThis.document;t.after(()=>globalThis.document=original);
+ const key='GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED';
+ const handlers={};const preview={textContent:''};
+ const input={dataset:{configValue:key},value:'false',addEventListener:(event,fn)=>handlers[event]=fn};
+ const loadButton={addEventListener:(event,fn)=>handlers.load=fn};
+ const select={addEventListener:(event,fn)=>handlers.select=fn};
+ globalThis.document={getElementById:()=>null,querySelector:selector=>selector==='[data-config-preview-load]'?loadButton:selector==='[data-config-preview-select]'?select:selector.startsWith('[data-config-preview=')?preview:null,querySelectorAll:selector=>selector==='[data-config-value]'?[input]:[]};
+ const panel=createConfigurationPanel({canEdit:()=>true});let ready;const loaded=new Promise(resolve=>ready=resolve);
+ const request=async event=>event==='guildsync:request-receipt-previews'?{ok:true,examples:[{label:'7 tickets',values:{bonus_upsell:'Buy early to earn more tickets!'}},{label:'No bonus',values:{bonus_upsell:''}}]}:{ok:true,configuration:{revision:1,botDefaultsReported:true,settings:[{key,group:'Receipt messages',type:'boolean',label:'Nudge',value:true,defaultValue:true}]}};
+ const wire=()=>panel.wire({request,rerender:()=>ready()});wire();await loaded;wire();
+ assert.doesNotMatch(panel.render(),/<pre[^>]*>true<\/pre>/);
+ assert.match(panel.render(),/Buy Early!!/);
+ handlers.input();assert.match(preview.textContent,/No early-purchase nudge will be included/);
+ let refreshed;const done=new Promise(resolve=>refreshed=resolve);ready=refreshed;handlers.load();await done;await new Promise(resolve=>setImmediate(resolve));
+ input.value='true';handlers.input();assert.equal(preview.textContent,'Buy early to earn more tickets!');
+ assert.match(panel.render(),/Early-purchase nudge preview/);
+ handlers.select({target:{value:'1'}});assert.match(panel.render(),/No early-purchase nudge is available for this purchase/);
+ assert.doesNotMatch(panel.render(),/Buy Early!!|<pre[^>]*>true<\/pre>/);
+});
