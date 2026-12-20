@@ -274,6 +274,43 @@ test('picking a different range resets the intro to the new range header', async
   assert.match(nodes['[data-guild-chat-intro]'].value, /^2 guild chat messages · /);
 });
 
+test('a typed intro is kept when a different range is picked', async () => {
+  const panel = createGuildChatPanel({
+    requestRange: async range => ({
+      ok: true,
+      total: range.end === 100 ? 1 : 2,
+      truncated: false,
+      messages: range.end === 100
+        ? [{id: '1', sender: 'A', message_text: 'hi', message_timestamp: 100}]
+        : [
+            {id: '1', sender: 'A', message_text: 'hi', message_timestamp: 100},
+            {id: '2', sender: 'B', message_text: 'yo', message_timestamp: 200}
+          ]
+    }),
+    requestChannels: async () => ({ok: true, channels: [{id: '5', name: 'guild-chat'}]})
+  });
+
+  const nodes = panelNodes();
+  const root = fakeRoot(nodes);
+  panel.wire(root);
+  nodes['[data-guild-chat-select]'].fire('click');
+
+  const pick = (start, end) => root.defaultView.fire('message', {
+    origin: GUILD_CHAT_ORIGIN,
+    data: {type: SELECTION_MESSAGE, start, end}
+  });
+
+  pick({id: '1', time: 100, sender: 'A', text: 'hi'}, {id: '1', time: 100, sender: 'A', text: 'hi'});
+  await flush();
+  nodes['[data-guild-chat-send]'].fire('click');
+  await flush();
+  nodes['[data-guild-chat-intro]'].value = 'From the officers meeting';
+
+  pick({id: '1', time: 100, sender: 'A', text: 'hi'}, {id: '2', time: 200, sender: 'B', text: 'yo'});
+  await flush();
+  assert.equal(nodes['[data-guild-chat-intro]'].value, 'From the officers meeting');
+});
+
 test('the transcript uses the archive timestamp format', () => {
   const text = formatTranscript([
     {sender: 'A', message_text: 'hi', message_timestamp: 100},

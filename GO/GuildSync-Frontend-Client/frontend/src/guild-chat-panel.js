@@ -70,6 +70,7 @@ export function createGuildChatPanel({
   let channels = [];
   let channelsLoading = false;
   let sending = false;
+  let autoIntro = '';
 
   const find = selector => root?.querySelector?.(selector) || null;
 
@@ -197,8 +198,11 @@ export function createGuildChatPanel({
     }
 
     const intro = find('[data-guild-chat-intro]');
-    if (intro && !intro.value && selection.start && selection.end) {
-      intro.value = transcriptHeader({count: transcriptCount, start: selection.start.time, end: selection.end.time});
+    if (intro && selection.start && selection.end) {
+      if (!intro.value) {
+        autoIntro = transcriptHeader({count: transcriptCount, start: selection.start.time, end: selection.end.time});
+        intro.value = autoIntro;
+      }
     }
 
     const preview = find('[data-guild-chat-preview]');
@@ -236,10 +240,10 @@ export function createGuildChatPanel({
       transcript = formatTranscript(messages);
       transcriptCount = messages.length;
       truncated = Boolean(response.truncated);
+      const header = transcriptHeader({count: transcriptCount, start: selection.start.time, end: selection.end.time});
       const intro = find('[data-guild-chat-intro]');
-      if (intro) {
-        intro.value = transcriptHeader({count: transcriptCount, start: selection.start.time, end: selection.end.time});
-      }
+      if (intro && (!intro.value || intro.value === autoIntro)) intro.value = header;
+      autoIntro = header;
     } catch (error) {
       transcript = '';
       transcriptCount = 0;
@@ -292,6 +296,7 @@ export function createGuildChatPanel({
       transcriptCount = 0;
       truncated = false;
       dialogOpen = false;
+      autoIntro = '';
     }
 
     updateHint();
