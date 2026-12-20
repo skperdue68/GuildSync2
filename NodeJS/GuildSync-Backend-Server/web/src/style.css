@@ -7412,7 +7412,7 @@ body {
 .configuration-group { margin:16px 0; border:2px solid #526b8d; border-radius:8px; background:#172130; min-width:0; }
 .configuration-setting { display:grid; gap:6px; margin:0 0 22px; min-width:0; }
 .configuration-setting small { overflow-wrap:anywhere; opacity:.8; white-space:pre-wrap; }
-.configuration-setting input:not([type="checkbox"]),.configuration-setting select,.configuration-setting textarea { width:100%; box-sizing:border-box; padding:8px; background:#18212e; color:#f3f5fa; border:1px solid #64748b; border-radius:5px; }
+.configuration-setting input:not([type="checkbox"]),.configuration-setting select,.configuration-setting textarea,.configuration-preview-controls select { width:100%; box-sizing:border-box; padding:8px; background:#18212e; color:#f3f5fa; border:1px solid #64748b; border-radius:5px; }
 .configuration-setting textarea { resize:vertical; }
 .configuration-setting :disabled { opacity:.65; }
 .configuration-override { display:flex; align-items:center; gap:8px; }
@@ -7421,13 +7421,19 @@ body {
 .configuration-actions { display:flex; flex-wrap:wrap; gap:12px; margin:16px 0; }
 .configuration-section-actions { justify-content:flex-end; margin:0; padding-top:14px; border-top:1px solid #3b4a5f; }
 .configuration-status { white-space:pre-wrap; }
+.configuration-preview-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; margin:0 0 16px; min-width:0; }
+.configuration-preview-controls label { display:grid; gap:6px; flex:1 1 280px; min-width:0; }
+.configuration-preview-controls select { min-height:38px; }
+.configuration-preview-controls button { min-height:38px; font:inherit; }
+.configuration-preview-controls p { flex-basis:100%; margin:0; }
+.configuration-preview-controls :focus-visible { outline:2px solid #93c5fd; outline-offset:3px; }
 @media (prefers-reduced-motion:reduce) { .report-section-content,.report-section-toggle span { transition:none; } }
 
-.configuration-default,.configuration-actions button,.configuration-schedule-add,#resetBonusDefaults,#cancelBonusDefaults,#reloadAdminConfiguration { background:#2563eb; color:white; border:1px solid #3b82f6; border-radius:6px; padding:7px 12px; cursor:pointer; }
-.configuration-default:hover,.configuration-actions button:hover,.configuration-schedule-add:hover { background:#1d4ed8; }
+.configuration-default,.configuration-actions button,.configuration-preview-controls button,.configuration-schedule-add,#resetBonusDefaults,#cancelBonusDefaults,#reloadAdminConfiguration { background:#2563eb; color:white; border:1px solid #3b82f6; border-radius:6px; padding:7px 12px; cursor:pointer; }
+.configuration-default:hover,.configuration-actions button:hover,.configuration-preview-controls button:hover,.configuration-schedule-add:hover { background:#1d4ed8; }
 .configuration-schedule-remove { background:#b91c1c; color:white; border:1px solid #ef4444; border-radius:6px; padding:7px 12px; cursor:pointer; font-weight:600; }
 .configuration-schedule-remove:hover { background:#991b1b; }
-.configuration-actions button:disabled { opacity:.6; cursor:wait; }
+.configuration-actions button:disabled,.configuration-preview-controls button:disabled { opacity:.6; cursor:wait; }
 
 .configuration-values { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:start; gap:12px; }
 .configuration-selected-value,.configuration-default-value { display:grid; gap:6px; min-width:0; }

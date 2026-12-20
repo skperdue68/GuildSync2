@@ -82,6 +82,15 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
  // current bonus policy, so the example shows actual tickets, dates and bonuses.
  let previews=[],previewIndex=0,previewError='',previewLoading=false;
  const previewValues=()=>previews[previewIndex]?.values || {};
+ const settingPreview=(setting,value)=>{
+  if(setting.key==='GUILDSYNC_DEPOSIT_MAIL_BONUS_NUDGE_ENABLED') {
+   if(String(value).toLowerCase()!=='true')return 'No early-purchase nudge will be included while this setting is disabled.';
+   if(previews.length)return String(previewValues().bonus_upsell || previewValues().bonus_upsell_block || '').trim()
+    || 'No early-purchase nudge is available for this purchase under the saved settings and bonus policy. Save changes and reload previews to refresh the example.';
+   return receiptPreview('{bonus_upsell}');
+  }
+  return receiptPreview(value,{body:setting.key.endsWith('BODY_TEMPLATE'),values:previewValues()});
+ };
  const previewControls=()=>`<div class="configuration-preview-controls">
   <button type="button" data-config-preview-load ${previewLoading?'disabled':''}>${previewLoading?'Loading purchases...':'Preview with recent purchases'}</button>
   ${previews.length?`<label>Preview purchase<select data-config-preview-select>${previews.map((preview,index)=>`<option value="${index}" ${index===previewIndex?'selected':''}>${escape(preview.label)}</option>`).join('')}</select></label>`:''}
@@ -166,7 +175,7 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
           ${editable&&hasTwoOptions(setting)?'':`<div class="configuration-default-value"><span>Default value</span><output>${escape(formatConfigurationValue(setting,setting.defaultValue))}</output>${editable?`<button type="button" class="configuration-default" data-config-default="${escape(setting.key)}" aria-label="Return ${escape(setting.label)} to default: ${escape(formatConfigurationValue(setting,setting.defaultValue))}">Return to default</button>`:''}</div>`}
          </div>
          ${setting.placeholders?`<small>Placeholders: ${setting.placeholders.map(k=>escape('{'+k+'}')).join(', ')}</small>`:''}
-         ${setting.group==='Receipt messages'?`<label>${previews.length?'Preview with a real purchase':'Example preview (20% bonus)'}<pre data-config-preview="${escape(setting.key)}">${escape(receiptPreview(draft.value,{body:setting.key.endsWith('BODY_TEMPLATE'),values:previewValues()}))}</pre></label>`:''}
+         ${setting.group==='Receipt messages'?`<label>${setting.type==='boolean'?'Early-purchase nudge preview':previews.length?'Preview with a real purchase':'Example preview (20% bonus)'}<pre data-config-preview="${escape(setting.key)}">${escape(settingPreview(setting,draft.value))}</pre></label>`:''}
         </div>`;
        }).join('')}
       </section>`).join('')}
@@ -218,7 +227,7 @@ export function createConfigurationPanel({canEdit=()=>false}={}){
    if(!canEdit())return;
    const key=element.dataset.configValue;const setting=configuration.settings.find(s=>s.key===key);changes[key]=isDefaultValue(setting,element.value)?null:element.value;
    const source=document.querySelector(`[data-config-source="${key}"]`);if(source)source.textContent=draftSetting(setting,changes).source;
-   const preview=document.querySelector(`[data-config-preview="${key}"]`);if(preview)preview.textContent=receiptPreview(element.value,{body:key.endsWith('BODY_TEMPLATE'),values:previewValues()});
+   const preview=document.querySelector(`[data-config-preview="${key}"]`);if(preview)preview.textContent=settingPreview(setting,element.value);
   });
   const scheduleSetting=key=>configuration?.settings.find(setting=>setting.key===key);
   const scheduleRows=setting=>scheduleList(draftSetting(setting,changes).value);
