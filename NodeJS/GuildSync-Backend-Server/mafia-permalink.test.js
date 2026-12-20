@@ -140,7 +140,12 @@ test('the permalink page carries one set of tags and the archive markup', () => 
   assert.match(page, /name="theme-color" content="#3b82f6"/);
   assert.match(page, /property="og:description" content="yeah the trial reset is at midnight, bring your own potions"/);
   assert.match(page, /id="chat-body"/);
-  assert.match(page, /<script src="\/app\.js\?v=recording-sessions-1"><\/script>/);
+  // Permalinks must retain the current archive asset and cache key, even when
+  // a feature release advances that key.
+  const appScript = template.match(/<script src="\/app\.js\?v=[^"?]+"><\/script>/)?.[0];
+  assert.ok(appScript, 'the archive template must load its versioned application script');
+  assert.ok(page.includes(appScript), 'the permalink must preserve the current application script');
+  assert.equal((page.match(/<script src="\/app\.js\?v=/g) || []).length, 1);
 });
 
 test('the permalink page loads its assets from the site root, not from /m/', async t => {

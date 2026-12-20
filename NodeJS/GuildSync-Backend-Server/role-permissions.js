@@ -55,6 +55,10 @@ const readEvents = new Set([
   'guildsync:request-associate-ticket-report',
   'guildsync:request-discord-rank-audit-report',
   'guildsync:request-member-links',
+  // Reading a selected guild chat range and the channels it can be posted to
+  // are reads; sending the transcript is an ordinary member operation.
+  'guildsync:request-guild-chat-range',
+  'guildsync:request-guild-chat-channels',
   'guildsync:membership-dm-preferences',
   'guildsync:request-member-link-options',
   'guildsync:request-admin-configuration',
