@@ -803,6 +803,7 @@ function wireGuildChatPanel() {
   const chatActive = activeGuildSyncTab === 'guild-chat';
   content?.classList?.toggle('guild-chat-active', chatActive);
   content?.closest?.('.main-surface')?.classList.toggle('guild-chat-active', chatActive);
+  guildChatPanel.setActive(chatActive);
   guildChatPanel.wire(document);
 }
 

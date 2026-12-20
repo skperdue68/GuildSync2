@@ -69,7 +69,9 @@ const elements = {
   edgeBottomText: document.getElementById('edge-bottom-text'),
   dateTab: document.getElementById('date-tab-row'),
   dateTabText: document.getElementById('date-tab'),
-  toasts: document.getElementById('toast-stack')
+  toasts: document.getElementById('toast-stack'),
+  selectionHint: document.getElementById('selection-hint'),
+  selectionCancel: document.getElementById('selection-cancel')
 };
 
 let searchTimer = null;
@@ -300,6 +302,10 @@ function buildRow(message) {
   row.dataset.time = String(Number(message.message_timestamp) || 0);
   row.dataset.receivedAt = message.received_at || '';
   row.dataset.uploadedBy = message.uploaded_by || '';
+  // A range selection is reported to the desktop panel from these, so the
+  // transcript never has to be rebuilt from the rendered cells.
+  row.dataset.sender = message.sender || '';
+  row.dataset.text = message.message_text || '';
 
   // Officer chat belongs to the same guild but is a private conversation, so
   // the row is marked instead of being mixed in silently.
@@ -352,6 +358,118 @@ function buildRow(message) {
   row.append(timeCell, senderCell, messageCell);
 
   return row;
+}
+
+// --- Range selection for the desktop Guild Chat tab ----------------------
+// The archive only offers selection while the desktop panel asks for it. The
+// panel reads the range and posts it; nothing is stored or sent from here.
+const SELECTION_MODE_MESSAGE = 'guildsync:guild-chat-selection-mode';
+const SELECTION_MESSAGE = 'guildsync:guild-chat-selection';
+const SELECTION_READY_MESSAGE = 'guildsync:guild-chat-ready';
+const SELECTION_CANCEL_MESSAGE = 'guildsync:guild-chat-cancel';
+const embeddedInDesktop = Boolean(window.parent) && window.parent !== window;
+let selectionMode = false;
+let selectionStart = null;
+let selectionEnd = null;
+
+function postToParent(message) {
+  if (!embeddedInDesktop) return;
+  window.parent.postMessage(message, '*');
+}
+
+function selectionPayload(row) {
+  if (!row) return null;
+  const time = Number(row.dataset.time) || 0;
+  if (time <= 0) return null;
+  return {
+    id: String(row.dataset.id || ''),
+    time,
+    sender: row.dataset.sender || '',
+    text: row.dataset.text || ''
+  };
+}
+
+function addRangeTag(row, label, className) {
+  const cell = row.querySelector('.cell-time');
+  if (!cell) return;
+  const tag = document.createElement('span');
+  tag.className = `range-tag ${className}`;
+  tag.textContent = label;
+  cell.prepend(tag);
+}
+
+// Repainted after every row change, so a live row arriving inside the range
+// joins the selection instead of leaving a gap in it.
+function paintSelection() {
+  const rows = visibleRows();
+
+  for (const row of rows) {
+    row.classList.remove('row-selected', 'row-start', 'row-end');
+    for (const tag of row.querySelectorAll('.range-tag')) tag.remove();
+  }
+
+  if (!selectionStart) return;
+
+  const startTime = selectionStart.time;
+  const endTime = selectionEnd ? selectionEnd.time : selectionStart.time;
+
+  for (const row of rows) {
+    const time = Number(row.dataset.time) || 0;
+    if (time >= startTime && time <= endTime) row.classList.add('row-selected');
+  }
+
+  const startRow = rows.find(row => row.dataset.id === selectionStart.id);
+  if (startRow) {
+    startRow.classList.add('row-start');
+    addRangeTag(startRow, 'START', 'range-tag-start');
+  }
+
+  const endRow = selectionEnd ? rows.find(row => row.dataset.id === selectionEnd.id) : null;
+  if (endRow) {
+    endRow.classList.add('row-end');
+    addRangeTag(endRow, 'END', 'range-tag-end');
+  }
+}
+
+function setSelectionMode(enabled) {
+  selectionMode = Boolean(enabled);
+  document.body.classList.toggle('selection-mode', selectionMode);
+  if (elements.selectionHint) elements.selectionHint.hidden = !selectionMode;
+
+  if (!selectionMode) {
+    selectionStart = null;
+    selectionEnd = null;
+  }
+
+  paintSelection();
+}
+
+function clearSelection() {
+  if (!selectionStart && !selectionEnd) return;
+  selectionStart = null;
+  selectionEnd = null;
+  paintSelection();
+  postToParent({type: SELECTION_MESSAGE, start: null, end: null});
+}
+
+function selectRow(row) {
+  if (!selectionMode) return;
+
+  const picked = selectionPayload(row);
+  if (!picked) return;
+
+  if (!selectionStart || selectionEnd) {
+    selectionStart = picked;
+    selectionEnd = null;
+  } else if (picked.time < selectionStart.time) {
+    selectionEnd = selectionStart;
+    selectionStart = picked;
+  } else {
+    selectionEnd = picked;
+  }
+
+  paintSelection();
+  postToParent({type: SELECTION_MESSAGE, start: selectionStart, end: selectionEnd});
 }
 
 function visibleRows() {
@@ -410,6 +528,7 @@ function syncBands() {
     previousDay = day;
   }
 
+  paintSelection();
   updateDateTab();
 }
 
@@ -1447,6 +1566,7 @@ async function restoreView(view) {
 elements.search.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(async () => {
+    clearSelection();
     const value = elements.search.value.trim();
     const wasActive = Boolean(state.search);
 
@@ -1468,6 +1588,7 @@ elements.search.addEventListener('input', () => {
 for (const input of [elements.rangeStart, elements.rangeEnd]) {
   input.addEventListener('change', () => {
     syncRangeBounds();
+    clearSelection();
 
     if (!readRange()) return;
     hidePill();
@@ -1476,6 +1597,7 @@ for (const input of [elements.rangeStart, elements.rangeEnd]) {
 }
 
 elements.rangeClear.addEventListener('click', () => {
+  clearSelection();
   elements.rangeStart.value = '';
   elements.rangeEnd.value = '';
   elements.rangeEnd.removeAttribute('min');
@@ -1495,6 +1617,30 @@ elements.edgeTop.addEventListener('click', () => {
   elements.tableScroll.scrollTop = 0;
 });
 elements.edgeBottom.addEventListener('click', scrollToNewest);
+
+// Selection mode: a click marks the first line, then the last. The panel owns
+// the mode, so the archive only reports what was picked.
+elements.body.addEventListener('click', event => {
+  if (!selectionMode) return;
+  const row = event.target.closest('tr.chat-row');
+  if (row) selectRow(row);
+});
+
+elements.selectionCancel?.addEventListener('click', () => {
+  setSelectionMode(false);
+  postToParent({type: SELECTION_CANCEL_MESSAGE});
+});
+
+if (embeddedInDesktop) {
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === SELECTION_MODE_MESSAGE) setSelectionMode(data.enabled);
+  });
+
+  // The panel may have loaded before this page finished; either side can ask.
+  postToParent({type: SELECTION_READY_MESSAGE});
+}
 
 // Hovering anywhere on a row shows when it was stored and who uploaded it.
 elements.body.addEventListener('mouseover', event => {

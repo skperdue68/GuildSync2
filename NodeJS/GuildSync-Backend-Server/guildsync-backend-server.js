@@ -56,6 +56,7 @@ import {guildVisibilityFor} from './guild-rank-access.js';
 import {ingestGuildChatMessages as ingestGuildChatMessagesOperation} from './guild-chat-ingest.js';
 import {createMafiaChatRouter, mapMafiaChatRow, MAFIA_CHAT_BULK_LIMIT, MAFIA_CHAT_UPDATED_EVENT} from './mafia-chat-api.js';
 import {createMafiaPermalinkHandler} from './mafia-permalink.js';
+import {registerGuildChatTranscriptSocket} from './guild-chat-transcript.js';
 import {releaseExpiredDepositMailCheckouts} from './deposit-mail-lease.js';
 import {startDepositMailSweep} from './deposit-mail-sweep.js';
 import fs from 'node:fs';
@@ -1006,6 +1007,18 @@ function registerGuildSyncConnection(socket) {
   registerVoiceForSocket(socket);
   registerRaffleSocket(socket, applicationDB, getActiveRaffleSummary, getRaffleUserTickets);
   registerArchiveSocket(socket, applicationDB);
+  // A selected guild chat range is read here and posted by the bot. The
+  // visibility gate is re-checked on every request, not just at login.
+  registerGuildChatTranscriptSocket(socket, {
+    getDb: () => openAppDataDB(),
+    getBot: () => discordBotSocketId ? io.sockets.sockets.get(discordBotSocketId) : null,
+    authorize: async current => {
+      if (!current.guildSyncAuthenticated || current.guildSyncAuthType === 'discord-bot' || !current.guildSyncUser?.discord_user_id) return null;
+      const visibility = await resolveGuildVisibility(current.guildSyncUser.discord_user_id);
+      return visibility?.guild_chat ? current.guildSyncUser : null;
+    },
+    log: message => Log.warn(message)
+  });
   registerRaffleManagementSocket(socket, applicationDB, { sheets: sheetsRuntime });
   registerRaffleRefreshSocket(socket, applicationDB, { getRaffleRefreshSelection, getBankingDataJSON,
     historical:createHistoricalRaffles(applicationDB,{currentSelection:()=>getRaffleRefreshSelection()}) });

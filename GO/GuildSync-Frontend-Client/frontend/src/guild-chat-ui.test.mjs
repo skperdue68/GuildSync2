@@ -16,7 +16,7 @@ for(const path of ['./main.js','../../../../NodeJS/GuildSync-Backend-Server/web/
  });
  test(`${path}: initial and restored chat views receive viewport sizing before further updates`,()=>{
   const toggles=[];let wires=0;const host={classList:{toggle:(name,on)=>toggles.push(['host',name,on])}};const content={classList:{toggle:(name,on)=>toggles.push(['content',name,on])},closest:()=>host};
-  const ctx=vm.createContext({activeGuildSyncTab:'guild-chat',document:{querySelector:()=>content},guildChatPanel:{wire(){wires++;}}});vm.runInContext(fn('wireGuildChatPanel'),ctx);ctx.wireGuildChatPanel();assert.deepEqual(toggles,[['content','guild-chat-active',true],['host','guild-chat-active',true]]);ctx.activeGuildSyncTab='eso-members';ctx.wireGuildChatPanel();assert.deepEqual(toggles.slice(-2),[['content','guild-chat-active',false],['host','guild-chat-active',false]]);assert.equal(wires,2);
+  const active=[];const ctx=vm.createContext({activeGuildSyncTab:'guild-chat',document:{querySelector:()=>content},guildChatPanel:{wire(){wires++;},setActive(value){active.push(value);}}});vm.runInContext(fn('wireGuildChatPanel'),ctx);ctx.wireGuildChatPanel();assert.deepEqual(toggles,[['content','guild-chat-active',true],['host','guild-chat-active',true]]);assert.deepEqual(active,[true]);ctx.activeGuildSyncTab='eso-members';ctx.wireGuildChatPanel();assert.deepEqual(toggles.slice(-2),[['content','guild-chat-active',false],['host','guild-chat-active',false]]);assert.deepEqual(active,[true,false]);assert.equal(wires,2);
  });
 
 }

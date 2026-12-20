@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guild Chat range selection — mockup</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: #e5e7eb;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 14px;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.16) 0%, rgba(59, 130, 246, 0) 48%),
+      linear-gradient(180deg, #0f172a 0%, #111c3d 100%);
+  }
+  .mockup-page { width: 100%; max-width: 1500px; margin: 0 auto; padding: 56px 24px 48px; display: flex; flex-direction: column; gap: 28px; }
+  .mockup-label { display: flex; align-items: baseline; gap: 12px; color: #bfdbfe; }
+  .mockup-label strong { font-size: 15px; letter-spacing: .3px; }
+  .mockup-label span { color: #94a3b8; font-size: 12px; }
+  .screen { display: flex; flex-direction: column; gap: 12px; }
+  .site-header, .toolbar, .table-card, .selection-tray, .modal-card {
+    border: 1px solid rgba(147, 197, 253, 0.18);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(18, 31, 62, 0.82) 0%, rgba(10, 18, 39, 0.82) 100%);
+    box-shadow: 0 18px 40px rgba(2, 8, 23, 0.35);
+  }
+  .site-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(180deg, #3b82f6, #2563eb); color: #f8fafc; font-weight: 700; font-size: 14px; letter-spacing: .5px; box-shadow: 0 8px 18px rgba(37, 99, 235, .35); }
+  .brand-text { display: flex; flex-direction: column; gap: 2px; }
+  .brand-title { font-size: 18px; font-weight: 600; color: #f8fafc; }
+  .brand-subtitle { font-size: 12px; color: #94a3b8; }
+  .header-actions { display: flex; align-items: center; gap: 10px; }
+  .connection-badge { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(74, 222, 128, .45); color: #bbf7d0; font-size: 12px; }
+  .connection-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .18); }
+  .follow-button, .refresh-button, .select-button, .tray-button, .modal-button {
+    border-radius: 9px; padding: 8px 16px; font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; cursor: pointer;
+  }
+  .follow-button { border: 1px solid rgba(74, 222, 128, .55); background: linear-gradient(180deg, rgba(22, 101, 52, .9), rgba(21, 128, 61, .9)); color: #dcfce7; }
+  .refresh-button { border: 1px solid rgba(147, 197, 253, .45); background: linear-gradient(180deg, #3b82f6, #2563eb); color: #f8fafc; }
+  .toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; }
+  .field-label { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: #94a3b8; }
+  .search-field { flex: 1 1 320px; min-width: 240px; }
+  .search-field input, .range-input input, .modal-select {
+    width: 100%; padding: 9px 12px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 9px; background: rgba(7, 12, 24, .65); color: #e5e7eb; font-family: inherit; font-size: 13px;
+  }
+  .search-field input::placeholder { color: #64748b; }
+  .range-field { display: flex; flex-direction: column; align-items: center; }
+  .range-inputs { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .range-input { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #94a3b8; }
+  .range-input input { width: 150px; color-scheme: dark; font-variant-numeric: tabular-nums; }
+  .clear-button { border: 1px solid rgba(248, 113, 113, .5); border-radius: 8px; padding: 7px 14px; background: linear-gradient(180deg, #dc2626, #b91c1c); color: #fef2f2; font-family: inherit; font-size: 12px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+  .select-button { border: 1px solid rgba(147, 197, 253, .55); background: rgba(37, 99, 235, .18); color: #dbeafe; }
+  .select-button[data-active="true"] { background: linear-gradient(180deg, #2563eb, #1d4ed8); color: #f8fafc; box-shadow: 0 0 0 3px rgba(59, 130, 246, .18); }
+  .selection-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border: 1px solid rgba(96, 165, 250, .35); border-radius: 12px; background: rgba(37, 99, 235, .12); color: #dbeafe; font-size: 12px; }
+  .selection-hint strong { color: #f8fafc; }
+  .selection-hint button { border: 0; background: none; color: #93c5fd; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; text-transform: uppercase; letter-spacing: .4px; }
+  .table-card { overflow: hidden; }
+  .table-scroll { max-height: 520px; overflow: auto; }
+  .chat-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  .chat-table thead th { position: sticky; top: 0; z-index: 2; padding: 11px 14px; background: #16264a; border-bottom: 1px solid rgba(147, 197, 253, .28); text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: #bfdbfe; }
+  .chat-table thead th:nth-child(1) { width: 196px; }
+  .chat-table thead th:nth-child(2) { width: 170px; }
+  .chat-table thead th.align-right { text-align: right; }
+  .chat-table tbody td { padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, .14); vertical-align: top; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .chat-table tbody tr:nth-child(even) td { background: rgba(59, 130, 246, .065); }
+  .chat-table tbody tr:hover td { background: rgba(96, 165, 250, .16); }
+  .cell-time { color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .cell-sender { text-align: right; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell-message { color: #e5e7eb; white-space: pre-wrap; }
+  .cell-sender, .cell-message { text-shadow: 0 1px 2px rgba(2, 8, 23, .55); }
+  .date-row td { padding: 9px 14px; text-align: center; background: linear-gradient(90deg, rgba(76, 29, 149, 0) 0%, rgba(91, 33, 182, .55) 16%, rgba(124, 58, 237, .6) 50%, rgba(91, 33, 182, .55) 84%, rgba(76, 29, 149, 0) 100%), linear-gradient(180deg, rgba(30, 27, 75, .85), rgba(23, 20, 58, .9)); border-top: 1px solid rgba(196, 181, 253, .45); border-bottom: 1px solid rgba(196, 181, 253, .45); color: #f5f3ff; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; text-transform: uppercase; }
+  .row-selected td { background: rgba(37, 99, 235, .18) !important; }
+  .row-selected td:first-child { box-shadow: inset 3px 0 0 #60a5fa; }
+  .row-start td { background: rgba(34, 197, 94, .16) !important; }
+  .row-start td:first-child { box-shadow: inset 4px 0 0 #22c55e; }
+  .row-end td { background: rgba(250, 204, 21, .14) !important; }
+  .row-end td:first-child { box-shadow: inset 4px 0 0 #facc15; }
+  .range-tag { display: inline-block; margin-right: 8px; padding: 1px 6px; border-radius: 5px; font-size: 9px; font-weight: 800; letter-spacing: .8px; vertical-align: middle; }
+  .range-tag-start { border: 1px solid rgba(74, 222, 128, .6); background: rgba(34, 197, 94, .18); color: #bbf7d0; }
+  .range-tag-end { border: 1px solid rgba(250, 204, 21, .6); background: rgba(250, 204, 21, .16); color: #fde68a; }
+  .selection-tray { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 16px; border-color: rgba(96, 165, 250, .45); background: linear-gradient(180deg, rgba(30, 58, 138, .75), rgba(15, 23, 42, .9)); }
+  .tray-summary { display: flex; flex-direction: column; gap: 2px; }
+  .tray-summary strong { color: #f8fafc; font-size: 14px; }
+  .tray-summary span { color: #bfdbfe; font-size: 12px; }
+  .tray-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tray-button { border: 1px solid rgba(147, 197, 253, .45); background: rgba(7, 12, 24, .45); color: #dbeafe; }
+  .tray-button.primary { border-color: rgba(147, 197, 253, .6); background: linear-gradient(180deg, #3b82f6, #2563eb); color: #f8fafc; }
+  .tray-button.ghost { border-color: rgba(248, 113, 113, .45); color: #fecaca; }
+  .table-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid rgba(148, 163, 184, .2); background: rgba(7, 12, 24, .45); font-size: 12px; color: #94a3b8; }
+  .latest-data { color: #e0f2fe; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+  .modal-screen { position: relative; }
+  .modal-backdrop { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(2, 8, 23, .72); border-radius: 14px; }
+  .modal-card { width: min(620px, 100%); padding: 20px; border-color: rgba(147, 197, 253, .35); background: linear-gradient(180deg, #16264a 0%, #0b1428 100%); box-shadow: 0 30px 80px rgba(2, 8, 23, .7); }
+  .modal-card h3 { margin: 0 0 4px; color: #f8fafc; font-size: 18px; }
+  .modal-card p { margin: 0 0 16px; color: #94a3b8; font-size: 12px; line-height: 1.5; }
+  .modal-field { margin-bottom: 14px; }
+  .modal-field label { display: block; margin-bottom: 6px; color: #bfdbfe; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+  .modal-select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #93c5fd 50%), linear-gradient(135deg, #93c5fd 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+  .preview-box { max-height: 150px; overflow: auto; padding: 10px 12px; border: 1px solid rgba(148, 163, 184, .25); border-radius: 9px; background: rgba(7, 12, 24, .65); color: #cbd5e1; font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+  .modal-note { display: flex; gap: 8px; padding: 9px 11px; border: 1px solid rgba(250, 204, 21, .3); border-radius: 9px; background: rgba(250, 204, 21, .08); color: #fde68a; font-size: 11px; line-height: 1.45; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .modal-button { border: 1px solid rgba(148, 163, 184, .35); background: rgba(7, 12, 24, .45); color: #cbd5e1; }
+  .modal-button.primary { border-color: rgba(147, 197, 253, .6); background: linear-gradient(180deg, #3b82f6, #2563eb); color: #f8fafc; }
+  .toast { position: absolute; left: 50%; bottom: 18px; z-index: 8; transform: translateX(-50%); padding: 9px 18px; border: 1px solid rgba(96, 165, 250, .45); border-radius: 999px; background: linear-gradient(180deg, rgba(37, 99, 235, .96), rgba(29, 78, 216, .96)); color: #f8fafc; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 14px 30px rgba(2, 8, 23, .5); }
+</style>
+</head>
+<body>
+<div class="mockup-page">
+
+  <div class="screen">
+    <div class="mockup-label"><strong>1. Mark a start and an end</strong><span>Selection mode in the Guild Chat archive</span></div>
+
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark">AM</span>
+        <span class="brand-text"><span class="brand-title">Alphabet Mafia</span><span class="brand-subtitle">ESO guild chat archive</span></span>
+      </div>
+      <div class="header-actions">
+        <span class="connection-badge">Live</span>
+        <button class="follow-button" type="button">Following</button>
+        <button class="refresh-button" type="button">REFRESH</button>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <label class="search-field">
+        <span class="field-label">Search</span>
+        <input type="search" placeholder="Sender or message…" value="">
+      </label>
+      <div class="range-field">
+        <span class="field-label">Date range</span>
+        <div class="range-inputs">
+          <label class="range-input"><span>From</span><input type="date" value="2026-12-14"></label>
+          <label class="range-input"><span>To</span><input type="date" value="2026-12-14"></label>
+          <button class="clear-button" type="button">CLEAR</button>
+        </div>
+      </div>
+      <button class="select-button" type="button" data-active="true">Select range</button>
+    </section>
+
+    <div class="selection-hint">
+      <span><strong>Selection mode.</strong> Click the first message, then the last message. The lines between them are included.</span>
+      <button type="button">Cancel</button>
+    </div>
+
+    <section class="table-card">
+      <div class="table-scroll">
+        <table class="chat-table">
+          <thead>
+            <tr><th class="align-right">Local time</th><th class="align-right">Sender</th><th>Message</th></tr>
+          </thead>
+          <tbody>
+            <tr class="date-row"><td colspan="3">Monday, December 14, 2026</td></tr>
+            <tr><td class="cell-time">11:58:12</td><td class="cell-sender" style="color:#93c5fd">@thelamb_sauce</td><td class="cell-message" style="color:#93c5fd">Morning, Mafia! Coffee first, then trials.</td></tr>
+            <tr class="row-start"><td class="cell-time"><span class="range-tag range-tag-start">START</span>12:01:05</td><td class="cell-sender" style="color:#f0abfc">@evainefaye</td><td class="cell-message" style="color:#f0abfc">Tuesday Tours at 8:00 PM ET! Signups welcome, not required. Meet at the guild hall.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:04:31</td><td class="cell-sender" style="color:#86efac">@lambchop</td><td class="cell-message" style="color:#86efac">I will be there. Bringing a new outfit and zero decorating skills.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:09:48</td><td class="cell-sender" style="color:#fcd34d">@sir_reginald</td><td class="cell-message" style="color:#fcd34d">Can someone post the housing tour list? I missed it in Discord.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:15:02</td><td class="cell-sender" style="color:#f0abfc">@evainefaye</td><td class="cell-message" style="color:#f0abfc">It is pinned in #housing. I will paste the first stop here before we start.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:22:19</td><td class="cell-sender" style="color:#93c5fd">@thelamb_sauce</td><td class="cell-message" style="color:#93c5fd">Raffle tickets are still on sale. Bi-weekly is 500g, 50/50 is 2,500g.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:31:44</td><td class="cell-sender" style="color:#86efac">@lambchop</td><td class="cell-message" style="color:#86efac">Bought two. If I win, I am buying a house just for the trophy room.</td></tr>
+            <tr class="row-end"><td class="cell-time"><span class="range-tag range-tag-end">END</span>13:45:22</td><td class="cell-sender" style="color:#fcd34d">@sir_reginald</td><td class="cell-message" style="color:#fcd34d">See everyone at the hall. I am bringing snacks.</td></tr>
+            <tr><td class="cell-time">13:51:08</td><td class="cell-sender" style="color:#f0abfc">@evainefaye</td><td class="cell-message" style="color:#f0abfc">Snacks are the real raffle prize.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span>1,284 messages</span>
+        <span class="latest-data">MOST RECENT DATA: 12/14/2026 13:51:08</span>
+        <span>LAST SCREEN REFRESH: 12/14/2026 13:52:01</span>
+      </div>
+    </section>
+
+    <section class="selection-tray">
+      <div class="tray-summary">
+        <strong>84 messages selected</strong>
+        <span>12/14/2026 12:01:05 → 12/14/2026 13:45:22 · @evainefaye to @sir_reginald</span>
+      </div>
+      <div class="tray-actions">
+        <button class="tray-button" type="button">Save as text</button>
+        <button class="tray-button primary" type="button">Send to Discord</button>
+        <button class="tray-button ghost" type="button">Clear</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="screen modal-screen">
+    <div class="mockup-label"><strong>2. Send the selected lines to Discord</strong><span>Confirmation before anything is posted</span></div>
+
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark">AM</span>
+        <span class="brand-text"><span class="brand-title">Alphabet Mafia</span><span class="brand-subtitle">ESO guild chat archive</span></span>
+      </div>
+      <div class="header-actions">
+        <span class="connection-badge">Live</span>
+        <button class="follow-button" type="button">Following</button>
+        <button class="refresh-button" type="button">REFRESH</button>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <label class="search-field">
+        <span class="field-label">Search</span>
+        <input type="search" placeholder="Sender or message…" value="">
+      </label>
+      <div class="range-field">
+        <span class="field-label">Date range</span>
+        <div class="range-inputs">
+          <label class="range-input"><span>From</span><input type="date" value="2026-12-14"></label>
+          <label class="range-input"><span>To</span><input type="date" value="2026-12-14"></label>
+          <button class="clear-button" type="button">CLEAR</button>
+        </div>
+      </div>
+      <button class="select-button" type="button" data-active="true">Select range</button>
+    </section>
+
+    <section class="table-card">
+      <div class="table-scroll">
+        <table class="chat-table">
+          <thead>
+            <tr><th class="align-right">Local time</th><th class="align-right">Sender</th><th>Message</th></tr>
+          </thead>
+          <tbody>
+            <tr class="date-row"><td colspan="3">Monday, December 14, 2026</td></tr>
+            <tr class="row-start"><td class="cell-time"><span class="range-tag range-tag-start">START</span>12:01:05</td><td class="cell-sender" style="color:#f0abfc">@evainefaye</td><td class="cell-message" style="color:#f0abfc">Tuesday Tours at 8:00 PM ET! Signups welcome, not required. Meet at the guild hall.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:04:31</td><td class="cell-sender" style="color:#86efac">@lambchop</td><td class="cell-message" style="color:#86efac">I will be there. Bringing a new outfit and zero decorating skills.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:09:48</td><td class="cell-sender" style="color:#fcd34d">@sir_reginald</td><td class="cell-message" style="color:#fcd34d">Can someone post the housing tour list? I missed it in Discord.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:15:02</td><td class="cell-sender" style="color:#f0abfc">@evainefaye</td><td class="cell-message" style="color:#f0abfc">It is pinned in #housing. I will paste the first stop here before we start.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:22:19</td><td class="cell-sender" style="color:#93c5fd">@thelamb_sauce</td><td class="cell-message" style="color:#93c5fd">Raffle tickets are still on sale. Bi-weekly is 500g, 50/50 is 2,500g.</td></tr>
+            <tr class="row-selected"><td class="cell-time">12:31:44</td><td class="cell-sender" style="color:#86efac">@lambchop</td><td class="cell-message" style="color:#86efac">Bought two. If I win, I am buying a house just for the trophy room.</td></tr>
+            <tr class="row-end"><td class="cell-time"><span class="range-tag range-tag-end">END</span>13:45:22</td><td class="cell-sender" style="color:#fcd34d">@sir_reginald</td><td class="cell-message" style="color:#fcd34d">See everyone at the hall. I am bringing snacks.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span>1,284 messages</span>
+        <span class="latest-data">MOST RECENT DATA: 12/14/2026 13:51:08</span>
+        <span>LAST SCREEN REFRESH: 12/14/2026 13:52:01</span>
+      </div>
+    </section>
+
+    <div class="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="send-title">
+        <h3 id="send-title">Send 84 messages to Discord</h3>
+        <p>They will be posted as plain text. The archive keeps its own copy; this does not delete anything.</p>
+        <div class="modal-field">
+          <label for="channel">Channel</label>
+          <select id="channel" class="modal-select">
+            <option>#guild-chat-archive</option>
+            <option>#officer-chat</option>
+          </select>
+        </div>
+        <div class="modal-field">
+          <label>Preview</label>
+          <div class="preview-box">[12/14/2026 12:01:05] @evainefaye: Tuesday Tours at 8:00 PM ET! Signups welcome, not required. Meet at the guild hall.
+[12/14/2026 12:04:31] @lambchop: I will be there. Bringing a new outfit and zero decorating skills.
+[12/14/2026 12:09:48] @sir_reginald: Can someone post the housing tour list? I missed it in Discord.
+… 81 more lines</div>
+        </div>
+        <div class="modal-note"><span>ⓘ</span><span>Long selections are split into messages under Discord's 2,000-character limit. A short header names the date range and the number of lines.</span></div>
+        <div class="modal-actions">
+          <button class="modal-button" type="button">Cancel</button>
+          <button class="modal-button primary" type="button">Send to Discord</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

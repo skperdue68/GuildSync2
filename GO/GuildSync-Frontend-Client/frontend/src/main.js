@@ -390,7 +390,10 @@ const GUILDSYNC_TABS = [
 const GUILD_VISIBILITY_DEFAULTS = { guild_chat: true, banking_other: true };
 let guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
 
-const guildChatPanel = createGuildChatPanel({openExternal: BrowserOpenURL, onError: error => addSystemMessage('guild-chat-browser-error', `Could not open Guild Chat in your browser: ${formatError(error)}`)});
+const guildChatPanel = createGuildChatPanel({openExternal: BrowserOpenURL, onError: error => addSystemMessage('guild-chat-browser-error', `Guild Chat: ${formatError(error)}`), onNotice: message => addSystemMessage('guild-chat-notice', message),
+  requestRange: range => emitSocketWithAck('guildsync:request-guild-chat-range', range, 30000),
+  requestChannels: () => emitSocketWithAck('guildsync:request-guild-chat-channels', {}, 30000),
+  sendTranscript: payload => emitSocketWithAck('guildsync:send-guild-chat-transcript', payload, 90000)});
 let activeGuildSyncTab = GUILDSYNC_TABS[0].id;
 let bankingHistoryGeneration = 0;
 let stopMemberLinkSummaryObserver = null;
@@ -710,6 +713,7 @@ function wireGuildChatPanel() {
   const chatActive = activeGuildSyncTab === 'guild-chat';
   content?.classList?.toggle('guild-chat-active', chatActive);
   content?.closest?.('.main-surface')?.classList.toggle('guild-chat-active', chatActive);
+  guildChatPanel.setActive(chatActive);
   guildChatPanel.wire(document);
 }
 

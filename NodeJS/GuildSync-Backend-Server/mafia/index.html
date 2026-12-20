@@ -15,8 +15,8 @@
   <meta name="theme-color" content="#3b82f6">
   <!-- mafia-meta-end -->
   <!-- Advance both cache keys when the embedded layout assets change. -->
-  <script src="/embedded.js?v=recording-sessions-1"></script>
-  <link rel="stylesheet" href="/styles.css?v=recording-sessions-1">
+  <script src="/embedded.js?v=selection-range-1"></script>
+  <link rel="stylesheet" href="/styles.css?v=selection-range-1">
 </head>
 <body>
   <div class="page">
@@ -56,6 +56,11 @@
       </div>
       <div id="embedded-actions" class="embedded-actions" aria-label="Chat controls"></div>
     </section>
+
+    <div id="selection-hint" class="selection-hint" hidden>
+      <span><strong>Selection mode.</strong> Click the first message, then the last message. The lines between them are included.</span>
+      <button id="selection-cancel" type="button">Cancel</button>
+    </div>
 
     <section class="table-card">
       <button id="new-messages-pill" class="new-pill" type="button" hidden></button>
@@ -100,6 +105,6 @@
   <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js?v=recording-sessions-1"></script>
+  <script src="/app.js?v=selection-range-1"></script>
 </body>
 </html>
