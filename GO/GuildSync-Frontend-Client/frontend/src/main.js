@@ -6909,65 +6909,53 @@ function renderBankSectionCard(section, icon, title, subtitle) {
 
 
 function renderDepositMailCheckoutButton() {
-  if (!canEditGuildSyncData()) {
-    return '';
-  }
-
+  if (!canEditGuildSyncData()) return '';
   const availableCount = getUnsentDepositMailCount();
   const pendingCount = getPendingDepositMailWriteCount();
   const writtenCount = getWrittenDepositMailWaitingCount();
-  const hasAvailableMail = availableCount > 0;
-  const hasPendingWrite = pendingCount > 0;
-  const hasWrittenWaiting = writtenCount > 0;
+  if (!availableCount && !pendingCount && !writtenCount) return '';
 
-  if (!hasAvailableMail && !hasPendingWrite && !hasWrittenWaiting) {
-    return '';
-  }
-
-  let label = '';
-  let action = '';
-  let statusOnly = false;
-
-  if (hasAvailableMail) {
-    label = `Check Out ${availableCount} Deposit Mail`;
-    action = 'checkout';
-  } else if (hasPendingWrite) {
-    statusOnly = true;
-    if (depositMailPendingWriteRunning) {
-      label = `Writing ${pendingCount} Pending Mail`;
-    } else if (esoRunningStatus.running) {
-      label = `${pendingCount} Mail Waiting for ESO Closure`;
-    } else {
+  const running = getReceiptEsoRunningState();
+  const receipts = count => `${count} Receipt${count === 1 ? '' : 's'}`;
+  const labels = [];
+  if (availableCount) labels.push(`Check Out ${availableCount} Deposit Mail`);
+  if (pendingCount) {
+    if (depositMailPendingWriteRunning) labels.push(`${receipts(pendingCount)} Being Prepared`);
+    else if (running === true) labels.push(`${receipts(pendingCount)} Checked Out — Close ESO to Prepare Receipts`);
+    else if (running === null) labels.push(`${receipts(pendingCount)} Checked Out — ESO Status Unknown`);
+    else {
       schedulePendingDepositMailAutoWrite('render-pending-mail-button');
-      label = `${pendingCount} Mail Writing to Disk`;
+      labels.push(`${receipts(pendingCount)} Being Prepared`);
     }
-  } else {
-    statusOnly = true;
-    label = `${writtenCount} Mail Ready to Send`;
   }
-
-  const statusText = hasAvailableMail
-    ? 'Check out new deposit mail. GuildSync will immediately try to write it, or hold it until ESO closes.'
-    : hasPendingWrite
-      ? 'Deposit mail is already checked out and will be written automatically after ESO closes.'
-      : 'Deposit mail has been written to ESO SavedVariables and is ready for ESO to send it and write acknowledgements.';
-
-  const busy = depositMailCheckoutRunning || depositMailPendingWriteRunning;
-  const esoStatusLabel = esoRunningStatus.error ? 'ESO Status Unknown' : esoRunningStatus.running ? 'ESO Running' : 'ESO Not Running';
-  const esoStatusClass = esoRunningStatus.running ? 'eso-running' : 'eso-not-running';
-  const buttonClass = `bank-export-button deposit-mail-button${statusOnly ? ' deposit-mail-status-only' : ''}`;
-
+  if (writtenCount) {
+    labels.push(running === true
+      ? `${receipts(writtenCount)} Awaiting Confirmation — Exit ESO to Save Send Results`
+      : running === false
+        ? `${receipts(writtenCount)} Ready to Send — Log Into ESO`
+        : `${receipts(writtenCount)} Awaiting ESO Status — Open GuildSync Desktop`);
+  }
+  const label = labels.join(' · ');
+  const statusText = 'Receipts are confirmed only after ESO saves the send results and GuildSync reads them.';
+  const action = availableCount ? 'checkout' : '';
+  const disabled = !availableCount || depositMailCheckoutRunning || depositMailPendingWriteRunning;
   return `
-    <button id="checkoutDepositMailButton" class="${buttonClass}" type="button" data-deposit-mail-action="${escapeAttribute(action)}" ${statusOnly || busy ? 'aria-disabled="true"' : ''} title="${escapeAttribute(esoRunningStatus.message || statusText)}" aria-label="${escapeAttribute(`${label}. ${statusText}`)}">
+    <button id="checkoutDepositMailButton" class="bank-export-button deposit-mail-button${disabled ? ' deposit-mail-status-only' : ''}" type="button" data-deposit-mail-action="${action}" ${disabled ? 'aria-disabled="true"' : ''} title="${escapeAttribute(statusText)}" aria-label="${escapeAttribute(`${label}. ${statusText}`)}">
       <span aria-hidden="true">📬</span>
       <span>${escapeHtml(label)}</span>
-      <span aria-hidden="true">(</span><span class="deposit-mail-eso-status ${esoStatusClass}" aria-hidden="true">${escapeHtml(esoStatusLabel)}</span><span aria-hidden="true">)</span>
     </button>
   `;
 }
 
+function getReceiptEsoRunningState() {
+  return esoRunningStatus.error ? null : Boolean(esoRunningStatus.running);
+}
+
 function getPendingDepositMailWriteCount() {
-  return loadPendingDepositMailBatches().reduce((total, batch) => total + normalizeBankingEntries(batch.records).length, 0);
+  const local = loadPendingDepositMailBatches().flatMap(batch => normalizeBankingEntries(batch.records));
+  const server = bankingEntries.filter(entry => ['biweekly', 'monthly'].includes(String(entry.type).toLowerCase())
+    && String(entry.mailStatus).toLowerCase() === 'checked_out' && isDepositMailOwnedByCurrentUser(entry));
+  return new Set([...local, ...server].map(entry => String(entry.eventId))).size;
 }
 
 function getCurrentDepositMailOwnerKeys() {
@@ -6997,11 +6985,16 @@ function getWrittenDepositMailWaitingCount() {
     return 0;
   }
 
+  // The backend reserves the handoff before the local file write completes.
+  // Keep those receipts in preparation until the local write queue is cleared.
+  const preparing = new Set(loadPendingDepositMailBatches().flatMap(batch =>
+    normalizeBankingEntries(batch.records).map(entry => String(entry.eventId))));
   return bankingEntries.filter((entry) => {
     const type = String(entry?.type || '').toLowerCase();
     const mailStatus = String(entry?.mailStatus || '').toLowerCase();
     return (type === 'biweekly' || type === 'monthly')
       && mailStatus === 'written_to_eso'
+      && !preparing.has(String(entry.eventId))
       && isDepositMailOwnedByCurrentUser(entry);
   }).length;
 }
@@ -11783,18 +11776,11 @@ function refreshGuildSyncPresence() {
 
 function reportESOStatusToBackend(running) {
   const next = Boolean(running);
-
-  if (reportedEsoPresence === next) {
-    return;
-  }
-
-  reportedEsoPresence = next;
-
-  if (!socket?.connected) {
-    return;
-  }
-
-  socket.emit('guildsync:report-eso-status', { running: next });
+  const status = esoRunningStatus.error ? 'unknown' : next;
+  if (reportedEsoPresence === status || !socket?.connected) return;
+  reportedEsoPresence = status;
+  if (status === 'unknown') socket.emit('guildsync:report-eso-status', { running: false, known: false });
+  else socket.emit('guildsync:report-eso-status', { running: next });
 }
 
 function updateStatusDot() {

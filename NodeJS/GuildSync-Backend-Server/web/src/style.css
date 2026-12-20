@@ -5723,7 +5723,9 @@ body {
 }
 
 .deposit-mail-button {
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
 }
 
 .deposit-mail-eso-status.eso-not-running {

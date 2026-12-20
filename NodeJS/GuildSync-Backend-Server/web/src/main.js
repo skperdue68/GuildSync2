@@ -7312,33 +7312,50 @@ function renderBankSectionCard(section, icon, title, subtitle) {
 
 
 function renderDepositMailCheckoutButton() {
-  if (!canEditGuildSyncData()) {
-    return '';
-  }
-
+  if (!canEditGuildSyncData()) return '';
   const availableCount = getUnsentDepositMailCount();
   const pendingCount = getPendingDepositMailWriteCount();
   const writtenCount = getWrittenDepositMailWaitingCount();
-  const totalCount = availableCount + pendingCount + writtenCount;
+  if (!availableCount && !pendingCount && !writtenCount) return '';
 
-  if (totalCount <= 0) {
-    return '';
+  const running = getReceiptEsoRunningState();
+  const receipts = count => `${count} Receipt${count === 1 ? '' : 's'}`;
+  const labels = [];
+  if (availableCount) labels.push(`Check Out ${availableCount} Deposit Mail — Use GuildSync Desktop`);
+  if (pendingCount) {
+    if (running === true) labels.push(`${receipts(pendingCount)} Checked Out — Close ESO to Prepare Receipts`);
+    else if (running === null) labels.push(`${receipts(pendingCount)} Checked Out — Awaiting ESO Status — Open GuildSync Desktop`);
+    else labels.push(`${receipts(pendingCount)} Being Prepared — Open GuildSync Desktop`);
   }
-
-  const label = `Desktop Client Required${totalCount > 0 ? ` (${totalCount})` : ''}`;
-  const statusText = 'Deposit mail checkout and ESO SavedVariables writing are disabled in the web client. Use the GuildSync desktop client for this mail workflow.';
-
+  if (writtenCount) {
+    labels.push(running === true
+      ? `${receipts(writtenCount)} Awaiting Confirmation — Exit ESO to Save Send Results`
+      : running === false
+        ? `${receipts(writtenCount)} Ready to Send — Log Into ESO`
+        : `${receipts(writtenCount)} Awaiting ESO Status — Open GuildSync Desktop`);
+  }
+  const label = labels.join(' · ');
+  const statusText = 'Receipts are confirmed only after ESO saves the send results and GuildSync reads them. Checkout and SavedVariables writing require GuildSync Desktop.';
+  const action = 'disabled';
+  const disabled = true;
   return `
-    <button id="checkoutDepositMailButton" class="bank-export-button deposit-mail-button deposit-mail-status-only" type="button" data-deposit-mail-action="disabled" aria-disabled="true" title="${escapeAttribute(statusText)}" aria-label="${escapeAttribute(`${label}. ${statusText}`)}">
+    <button id="checkoutDepositMailButton" class="bank-export-button deposit-mail-button${disabled ? ' deposit-mail-status-only' : ''}" type="button" data-deposit-mail-action="${action}" ${disabled ? 'aria-disabled="true"' : ''} title="${escapeAttribute(statusText)}" aria-label="${escapeAttribute(`${label}. ${statusText}`)}">
       <span aria-hidden="true">📬</span>
       <span>${escapeHtml(label)}</span>
-      <span class="deposit-mail-web-disabled" aria-hidden="true">Web Disabled</span>
     </button>
   `;
 }
 
+function getReceiptEsoRunningState() {
+  const id = String(guildSyncSession?.user?.discord_user_id || '');
+  const desktop = guildSyncPresence.users.find(user => String(user.user_id) === id
+    && (user.client_types || user.clients?.map(client => client.type) || []).includes('desktop'));
+  return desktop && desktop.eso_status_known !== false ? Boolean(desktop.eso_running) : null;
+}
+
 function getPendingDepositMailWriteCount() {
-  return loadPendingDepositMailBatches().reduce((total, batch) => total + normalizeBankingEntries(batch.records).length, 0);
+  return bankingEntries.filter(entry => ['biweekly', 'monthly'].includes(String(entry.type).toLowerCase())
+    && String(entry.mailStatus).toLowerCase() === 'checked_out' && isDepositMailOwnedByCurrentUser(entry)).length;
 }
 
 function getCurrentDepositMailOwnerKeys() {
@@ -11337,6 +11354,9 @@ function setGuildSyncPresence(payload) {
   };
 
   refreshGuildSyncPresence();
+  // Browser progress follows the signed-in user's connected desktop, not this browser.
+  const receiptStatus = document.querySelector('#checkoutDepositMailButton');
+  if (receiptStatus) receiptStatus.outerHTML = renderDepositMailCheckoutButton();
 }
 
 function guildSyncPresenceClients(user) {

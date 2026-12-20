@@ -60,14 +60,15 @@ export function createGuildSyncPresence() {
     return connections.delete(String(socketId));
   }
 
-  function setEsoRunning(socketId, running) {
+  function setEsoRunning(socketId, running, known = true) {
     const record = connections.get(String(socketId));
     if (!record) return false;
 
     const next = Boolean(running);
-    if (record.eso_running === next) return false;
+    if (record.eso_running === next && (record.eso_status_known !== false) === Boolean(known)) return false;
 
     record.eso_running = next;
+    record.eso_status_known = Boolean(known);
     return true;
   }
 
@@ -113,6 +114,11 @@ export function createGuildSyncPresence() {
     }
 
     for (const person of people.values()) {
+      // A browser cannot turn a desktop detector failure into confirmed closure.
+      if ([...connections.values()].some(record => record.user_id === person.user_id
+          && record.client_type === 'desktop' && record.eso_status_known === false)) {
+        person.eso_status_known = false;
+      }
       // Desktop first, so the pill order does not depend on which socket arrived first.
       person.clients.sort((left, right) => (
         Number(right.type === 'desktop') - Number(left.type === 'desktop') || left.type.localeCompare(right.type)
@@ -144,7 +150,7 @@ export function createGuildSyncPresence() {
 export function registerGuildSyncPresenceSocket(socket, presence, { broadcast } = {}) {
   socket.on('guildsync:report-eso-status', payload => {
     if (!isTrackedPresenceSocket(socket)) return;
-    if (presence.setEsoRunning(socket.id, Boolean(payload?.running))) broadcast?.();
+    if (presence.setEsoRunning(socket.id, Boolean(payload?.running), payload?.known !== false)) broadcast?.();
   });
 
   socket.on('guildsync:presence-request', () => {
