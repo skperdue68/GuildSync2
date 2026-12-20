@@ -95,9 +95,9 @@ export function parseMafiaChatQuery(query = {}) {
 }
 
 // A literal search: '%' and '_' typed by the reader must match themselves, so
-// they are escaped and the query names the escape character explicitly. Only
-// the message body is searched, so a sender or uploader name does not bury the
-// lines the reader is looking for.
+// they are escaped and the query names the escape character explicitly. The
+// message body and the sender are searched, so a reader can find a person's
+// lines by name. Uploader names are not searched.
 export function buildMafiaChatWhere(options = {}) {
   const clauses = [];
   const params = [];
@@ -114,8 +114,8 @@ export function buildMafiaChatWhere(options = {}) {
 
   if (options.search) {
     const pattern = `%${String(options.search).replace(LIKE_ESCAPE_PATTERN, '\\$1')}%`;
-    clauses.push("(message_text LIKE ? ESCAPE '\\\\')");
-    params.push(pattern);
+    clauses.push("(message_text LIKE ? OR sender LIKE ? ESCAPE '\\\\')");
+    params.push(pattern, pattern);
   }
 
   return {clause: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params};

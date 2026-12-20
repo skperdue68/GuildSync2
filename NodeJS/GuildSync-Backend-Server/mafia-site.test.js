@@ -97,7 +97,7 @@ test('rows are striped so a message is easy to follow across', () => {
 test('the range covers whole days and has no clock controls', () => {
   assert.equal((html.match(/type="date"/g) || []).length, 2);
   assert.doesNotMatch(html, /datetime-local|type="time"|time-select|hh:mm/);
-  assert.match(html, /placeholder="Message text…"/);
+  assert.match(html, /placeholder="Sender or message…"/);
   assert.match(html, /id="range-start"/);
   assert.match(html, /id="range-end"/);
   assert.doesNotMatch(html, /field-hint|24-hour/);
@@ -460,6 +460,7 @@ test('clearing the search returns to the window the reader came from', () => {
   // Search runs in the database across the whole archive, bounded by the dates.
   assert.match(client, /if \(state\.search\) params\.set\('q', state\.search\);/);
   assert.match(chatApi, /message_text LIKE \?/);
+  assert.match(chatApi, /sender LIKE \?/);
   assert.match(chatApi, /message_timestamp >= \?/);
   assert.match(chatApi, /message_timestamp <= \?/);
 });
