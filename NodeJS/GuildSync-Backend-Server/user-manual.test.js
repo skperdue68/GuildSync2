@@ -91,7 +91,7 @@ test('the manifest only names pages that exist', () => {
 test('raffle receipt instructions live in Banking with links from other help pages', () => {
   const banking = read('banking.html');
   assert.match(banking, /id="receipts"/);
-  for (const label of ['Check Out &lt;x&gt; Deposit Mail', 'Mail Waiting for ESO Closure', 'Mail Ready to Send', 'Sending deposit mail']) {
+  for (const label of ['Check Out &lt;x&gt; Deposit Mail', 'Receipts Checked Out — Close ESO to Prepare Receipts', 'Receipts Ready to Send — Log Into ESO', 'Sending deposit mail']) {
     assert.ok(banking.includes(label), `Banking is missing receipt state: ${label}`);
   }
   for (const page of ['faq.html', 'troubleshooting.html', 'desktop-client.html', 'commands.html']) {

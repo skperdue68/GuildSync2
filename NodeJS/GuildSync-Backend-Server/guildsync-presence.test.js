@@ -187,3 +187,14 @@ test('the server tracks presence on connect and drops it on disconnect', () => {
   const gate = readFileSync(new URL('./desktop-version-policy.js', import.meta.url), 'utf8');
   assert.match(gate, /socket\.guildSyncClientIdentity=identity;accept\(\);/);
 });
+
+
+test('desktop detection failure stays unknown beside a web connection and recovers', () => {
+  const presence=createGuildSyncPresence();
+  presence.join(socket('desktop',{guildSyncUser:{discord_user_id:'self'}}));
+  presence.join(socket('web',{guildSyncClientType:'web',guildSyncUser:{discord_user_id:'self'}}));
+  assert.equal(presence.setEsoRunning('desktop',false,false),true);
+  assert.equal(presence.snapshot().users[0].eso_status_known,false);
+  assert.equal(presence.setEsoRunning('desktop',false,true),true);
+  assert.notEqual(presence.snapshot().users[0].eso_status_known,false);
+});
