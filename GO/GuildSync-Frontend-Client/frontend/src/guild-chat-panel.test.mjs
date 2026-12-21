@@ -49,7 +49,8 @@ function panelNodes() {
     '[data-guild-chat-dialog-close]', '[data-guild-chat-dialog-send]', '[data-guild-chat-frame]',
     '[data-guild-chat-hint]', '[data-guild-chat-tray]', '[data-guild-chat-tray-count]',
     '[data-guild-chat-tray-range]', '[data-guild-chat-dialog]', '[data-guild-chat-dialog-title]',
-    '[data-guild-chat-channel]', '[data-guild-chat-intro]', '[data-guild-chat-preview]',
+    '[data-guild-chat-channel]', '[data-guild-chat-thread-field]', '[data-guild-chat-thread]',
+    '[data-guild-chat-intro]', '[data-guild-chat-preview]',
     '[data-guild-chat-dialog-note]'
   ]) nodes[selector] = fakeNode();
   return nodes;
@@ -67,6 +68,7 @@ test('desktop embeds the explicit layout but opens the original site in the brow
   assert.match(html, /data-guild-chat-select/);
   assert.match(html, /data-guild-chat-tray/);
   assert.match(html, /data-guild-chat-dialog/);
+  assert.match(html, /guild-chat-dialog-danger[^>]*data-guild-chat-dialog-close/);
 
   const nodes = panelNodes();
   const root = fakeRoot(nodes);
@@ -309,6 +311,103 @@ test('a typed intro is kept when a different range is picked', async () => {
   pick({id: '1', time: 100, sender: 'A', text: 'hi'}, {id: '2', time: 200, sender: 'B', text: 'yo'});
   await flush();
   assert.equal(nodes['[data-guild-chat-intro]'].value, 'From the officers meeting');
+});
+
+test('a channel with threads offers a thread picker and sends to the chosen thread', async () => {
+  const sent = [];
+  const panel = createGuildChatPanel({
+    requestRange: async () => ({
+      ok: true,
+      total: 1,
+      truncated: false,
+      messages: [{id: '1', sender: 'A', message_text: 'hi', message_timestamp: 100}]
+    }),
+    requestChannels: async () => ({
+      ok: true,
+      channels: [
+        {id: '5', name: 'guild-chat', threads: [{id: '55', name: 'tour-plan'}, {id: '56', name: 'crafting'}]},
+        {id: '6', name: 'general', threads: []}
+      ]
+    }),
+    sendTranscript: async payload => {
+      sent.push(payload);
+      return {ok: true, message: 'Posted.'};
+    }
+  });
+
+  const nodes = panelNodes();
+  const root = fakeRoot(nodes);
+  panel.wire(root);
+  nodes['[data-guild-chat-select]'].fire('click');
+
+  root.defaultView.fire('message', {
+    origin: GUILD_CHAT_ORIGIN,
+    data: {
+      type: SELECTION_MESSAGE,
+      start: {id: '1', time: 100, sender: 'A', text: 'hi'},
+      end: {id: '1', time: 100, sender: 'A', text: 'hi'}
+    }
+  });
+  await flush();
+  nodes['[data-guild-chat-send]'].fire('click');
+  await flush();
+
+  assert.equal(nodes['[data-guild-chat-thread-field]'].hidden, false);
+  assert.match(nodes['[data-guild-chat-thread]'].innerHTML, /tour-plan/);
+  assert.match(nodes['[data-guild-chat-thread]'].innerHTML, /no thread/);
+
+  nodes['[data-guild-chat-channel]'].value = '6';
+  nodes['[data-guild-chat-channel]'].fire('change');
+  assert.equal(nodes['[data-guild-chat-thread-field]'].hidden, true);
+  assert.equal(nodes['[data-guild-chat-thread]'].innerHTML, '');
+
+  nodes['[data-guild-chat-channel]'].value = '5';
+  nodes['[data-guild-chat-channel]'].fire('change');
+  assert.equal(nodes['[data-guild-chat-thread-field]'].hidden, false);
+  nodes['[data-guild-chat-thread]'].value = '55';
+  nodes['[data-guild-chat-thread]'].fire('change');
+  await nodes['[data-guild-chat-dialog-send]'].fire('click');
+  await flush();
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].channelId, '55');
+});
+
+test('the channel dropdown escapes channel names and keeps the selected channel', async () => {
+  const panel = createGuildChatPanel({
+    requestRange: async () => ({
+      ok: true,
+      total: 1,
+      truncated: false,
+      messages: [{id: '1', sender: 'A', message_text: 'hi', message_timestamp: 100}]
+    }),
+    requestChannels: async () => ({
+      ok: true,
+      channels: [
+        {id: '5', name: 'guild-chat', threads: []},
+        {id: '6', name: 'news<&>', threads: []}
+      ]
+    })
+  });
+
+  const nodes = panelNodes();
+  const root = fakeRoot(nodes);
+  panel.wire(root);
+  nodes['[data-guild-chat-select]'].fire('click');
+  root.defaultView.fire('message', {
+    origin: GUILD_CHAT_ORIGIN,
+    data: {
+      type: SELECTION_MESSAGE,
+      start: {id: '1', time: 100, sender: 'A', text: 'hi'},
+      end: {id: '1', time: 100, sender: 'A', text: 'hi'}
+    }
+  });
+  await flush();
+  nodes['[data-guild-chat-send]'].fire('click');
+  await flush();
+
+  assert.match(nodes['[data-guild-chat-channel]'].innerHTML, /news&lt;&amp;&gt;/);
+  assert.equal(nodes['[data-guild-chat-channel]'].value, '5');
 });
 
 test('the transcript uses the archive timestamp format', () => {

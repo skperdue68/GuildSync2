@@ -17,6 +17,12 @@ function pad(value) {
   return String(value).padStart(2, '0');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[ch]);
+}
+
 // mm/dd/yyyy hh:ii:ss in the reader's own time zone, the same shape the archive
 // uses, so a pasted transcript reads like the page it came from.
 export function formatTranscriptTime(seconds) {
@@ -68,6 +74,8 @@ export function createGuildChatPanel({
   let truncated = false;
   let dialogOpen = false;
   let channels = [];
+  let selectedChannelId = '';
+  let selectedThreadId = '';
   let channelsLoading = false;
   let sending = false;
   let autoIntro = '';
@@ -115,6 +123,10 @@ export function createGuildChatPanel({
             <label for="guild-chat-channel">Channel</label>
             <select id="guild-chat-channel" class="guild-chat-dialog-select" data-guild-chat-channel></select>
           </div>
+          <div class="guild-chat-dialog-field" data-guild-chat-thread-field hidden>
+            <label for="guild-chat-thread">Thread</label>
+            <select id="guild-chat-thread" class="guild-chat-dialog-select" data-guild-chat-thread></select>
+          </div>
           <div class="guild-chat-dialog-field">
             <label for="guild-chat-intro">Your message</label>
             <textarea id="guild-chat-intro" class="guild-chat-dialog-intro" data-guild-chat-intro rows="2" maxlength="1500" placeholder="This posts above the transcript."></textarea>
@@ -125,7 +137,7 @@ export function createGuildChatPanel({
           </div>
           <div class="guild-chat-dialog-note" data-guild-chat-dialog-note></div>
           <div class="guild-chat-dialog-actions">
-            <button class="guild-chat-dialog-button" type="button" data-guild-chat-dialog-close>Cancel</button>
+            <button class="guild-chat-dialog-button guild-chat-dialog-danger" type="button" data-guild-chat-dialog-close>Cancel</button>
             <button class="guild-chat-dialog-button guild-chat-dialog-primary" type="button" data-guild-chat-dialog-send>Send to Discord</button>
           </div>
         </div>
@@ -188,13 +200,35 @@ export function createGuildChatPanel({
     if (title) title.textContent = `Send ${transcriptCount.toLocaleString()} message${transcriptCount === 1 ? '' : 's'} to Discord`;
 
     const select = find('[data-guild-chat-channel]');
+    const channelIds = channels.map(channel => String(channel.id));
+    if (channelsLoading || channelIds.length === 0) selectedChannelId = '';
+    else if (!channelIds.includes(selectedChannelId)) selectedChannelId = channelIds[0];
+
     if (select) {
       const options = channelsLoading
         ? '<option value="">Loading channels…</option>'
         : channels.length === 0
           ? '<option value="">No channel available</option>'
-          : channels.map(channel => `<option value="${channel.id}">#${channel.name}</option>`).join('');
+          : channels.map(channel => `<option value="${escapeHtml(channel.id)}">#${escapeHtml(channel.name)}</option>`).join('');
       if (select.innerHTML !== options) select.innerHTML = options;
+      select.value = selectedChannelId;
+    }
+
+    const current = channels.find(channel => String(channel.id) === selectedChannelId) || null;
+    const threads = Array.isArray(current?.threads) ? current.threads : [];
+    if (!threads.some(thread => String(thread.id) === selectedThreadId)) selectedThreadId = '';
+
+    const threadField = find('[data-guild-chat-thread-field]');
+    if (threadField) threadField.hidden = channelsLoading || !current || threads.length === 0;
+
+    const threadSelect = find('[data-guild-chat-thread]');
+    if (threadSelect) {
+      const threadOptions = current && threads.length > 0
+        ? `<option value="">#${escapeHtml(current.name)} (no thread)</option>` +
+          threads.map(thread => `<option value="${escapeHtml(thread.id)}">${escapeHtml(thread.name)}</option>`).join('')
+        : '';
+      if (threadSelect.innerHTML !== threadOptions) threadSelect.innerHTML = threadOptions;
+      threadSelect.value = selectedThreadId;
     }
 
     const intro = find('[data-guild-chat-intro]');
@@ -216,13 +250,13 @@ export function createGuildChatPanel({
     const note = find('[data-guild-chat-dialog-note]');
     if (note) {
       note.textContent = truncated
-        ? 'This range was cut to the newest lines. Long selections are split into messages under Discord\'s 2,000-character limit.'
-        : 'Long selections are split into messages under Discord\'s 2,000-character limit.';
+        ? 'This range was cut to the newest lines. Long selections are split into Discord messages at the end of a chat message, under Discord\'s 2,000-character limit.'
+        : 'Long selections are split into Discord messages at the end of a chat message, under Discord\'s 2,000-character limit.';
     }
 
     const send = find('[data-guild-chat-dialog-send]');
     if (send) {
-      send.disabled = sending || channelsLoading || channels.length === 0 || transcriptCount === 0;
+      send.disabled = sending || channelsLoading || !current || transcriptCount === 0;
       send.textContent = sending ? 'Sending…' : 'Send to Discord';
     }
   }
@@ -296,6 +330,8 @@ export function createGuildChatPanel({
       transcriptCount = 0;
       truncated = false;
       dialogOpen = false;
+      selectedChannelId = '';
+      selectedThreadId = '';
       autoIntro = '';
     }
 
@@ -327,12 +363,16 @@ export function createGuildChatPanel({
   function openDialog() {
     if (!selection.start || !selection.end || transcriptCount === 0) return;
     dialogOpen = true;
+    selectedChannelId = '';
+    selectedThreadId = '';
     updateDialog();
     void loadChannels();
   }
 
   function closeDialog() {
     dialogOpen = false;
+    selectedChannelId = '';
+    selectedThreadId = '';
     updateDialog();
   }
 
@@ -361,10 +401,12 @@ export function createGuildChatPanel({
     if (typeof sendTranscript !== 'function' || sending) return;
 
     const channelId = String(find('[data-guild-chat-channel]')?.value || '').trim();
+    const threadId = String(find('[data-guild-chat-thread]')?.value || '').trim();
+    const targetId = threadId || channelId;
     const intro = String(find('[data-guild-chat-intro]')?.value || '').trim();
 
-    if (!channelId) {
-      onError(new Error('Choose a Discord channel.'));
+    if (!targetId) {
+      onError(new Error('Choose a Discord channel or thread.'));
       return;
     }
 
@@ -372,7 +414,7 @@ export function createGuildChatPanel({
     updateDialog();
 
     try {
-      const response = await sendTranscript({channelId, intro, transcript});
+      const response = await sendTranscript({channelId: targetId, intro, transcript});
       if (!response?.ok) throw new Error(response?.message || 'Could not send the transcript to Discord.');
       onNotice(response.message || 'Transcript sent to Discord.');
       closeDialog();
@@ -425,6 +467,15 @@ export function createGuildChatPanel({
     bind('[data-guild-chat-send]', 'click', openDialog);
     bind('[data-guild-chat-dialog-close]', 'click', closeDialog);
     bind('[data-guild-chat-dialog-send]', 'click', send);
+    bind('[data-guild-chat-channel]', 'change', () => {
+      selectedChannelId = String(find('[data-guild-chat-channel]')?.value || '').trim();
+      selectedThreadId = '';
+      updateDialog();
+    });
+    bind('[data-guild-chat-thread]', 'change', () => {
+      selectedThreadId = String(find('[data-guild-chat-thread]')?.value || '').trim();
+      updateDialog();
+    });
 
     const frame = find('[data-guild-chat-frame]');
     if (frame) {
