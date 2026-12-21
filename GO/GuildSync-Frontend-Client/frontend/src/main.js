@@ -1,3 +1,4 @@
+import {smartChatMsgPublicationReply} from './smartchatmsg-publication.js';
 import {createSmartChatMsgAccess} from './smartchatmsg-access.js';
 import {pendingReceiptCount, createReceiptTrayPublisher} from './receipt-tray.js';
 import {manualBrowserURL} from './manual-browser.js';
@@ -10500,7 +10501,7 @@ async function syncUserSettingsFromBackend() {
   }
 }
 
-const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),preview:account=>AppBridge.PreviewSmartChatMsg(account),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
+const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),publication:{prepare:payload=>emitSocketWithAck('guildsync:prepare-smartchatmsg-publication',payload).then(smartChatMsgPublicationReply),publish:reviewId=>emitSocketWithAck('guildsync:publish-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply),cancel:reviewId=>emitSocketWithAck('guildsync:cancel-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply)},preview:account=>AppBridge.PreviewSmartChatMsg(account),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
 
 function openUserSettingsDialog() {
   userSettingsDialogOpen = true;

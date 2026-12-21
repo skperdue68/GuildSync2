@@ -1,3 +1,4 @@
+import {createSmartChatMsgPublication,registerSmartChatMsgPublicationSocket} from './smartchatmsg-publication.js';
 import {createSmartChatMsgCapability,registerSmartChatMsgCapabilityRoutes,registerSmartChatMsgCapabilitySocket} from './smartchatmsg-capability.js';
 import {createBackendSystemHealth} from './system-health-runtime.js';
 import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
@@ -208,6 +209,7 @@ let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
 const smartChatMsgCapability=createSmartChatMsgCapability({db:{execute:(...args)=>applicationDB.execute(...args)}});
+const smartChatMsgPublication=createSmartChatMsgPublication({capability:smartChatMsgCapability,audit:entry=>Log('SmartChatMsg publication confirmed.',entry)});
 let systemDiagnosticsAdmin;
 let desktopDiagnosticsIngest;
 let voiceIdentityService;
@@ -994,10 +996,11 @@ function registerGuildSyncConnection(socket) {
   void sendGuildVisibility(socket);
   const authorizeAdminUser = async id => {const [rows]=await loginDB.execute('SELECT role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows[0]?.role==='admin';};
   registerSmartChatMsgCapabilitySocket(socket,smartChatMsgCapability,{verify:verifyGuildSyncSession});
+  registerSmartChatMsgPublicationSocket(socket,smartChatMsgPublication,{verify:verifyGuildSyncSession});
   registerConfigurationSocket(socket,configurationService,{
     authorizeViewer: async id => {const [rows]=await loginDB.execute('SELECT discord_user_id FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows.length>0;},
     authorizeAdmin: authorizeAdminUser,
-    broadcast: (configuration,payload) => {if(Object.hasOwn(payload?.changes||{},'GUILDSYNC_SMARTCHATMSG_ENABLED'))io.to('GuildSyncClientAuthenticated').emit('guildsync:smartchatmsg-capability-changed');io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');void broadcastGuildVisibility();},
+    broadcast: (configuration,payload) => {if(['GUILDSYNC_SMARTCHATMSG_ENABLED','GUILDSYNC_SMARTCHATMSG_PUBLISHER_IDS'].some(key=>Object.hasOwn(payload?.changes||{},key)))io.to('GuildSyncClientAuthenticated').emit('guildsync:smartchatmsg-capability-changed');io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');void broadcastGuildVisibility();},
     receiptPreviews: payload => getDepositMailPreviewExamples(applicationDB, {limit: payload?.limit})
   });
   registerSheetsExportQueueSocket(socket, applicationDB, {authorizeAdmin: authorizeAdminUser});
