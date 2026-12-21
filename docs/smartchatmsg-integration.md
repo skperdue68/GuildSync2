@@ -1,6 +1,6 @@
 # SmartChatMsg integration: capability, desktop opt-in and local preview
 
-The published, versioned database catalog is the authority for shared guild messages. Designated officers/admins will publish updates; local user edits do not automatically become publications. Each user's enabled/disabled choices will remain local, including when published content changes. Publication controls and per-message merging are later stages, not implemented here.
+The published, versioned database catalog is the authority for shared guild messages. Explicitly designated officers/admins publish updates through the step 5 review/confirmation flow; local user edits do not automatically become publications. Each user's enabled/disabled choices will remain local, including when published content changes. Per-message distribution and local-choice merging remain a later stage.
 
 ## Step 3 behavior
 
@@ -27,3 +27,23 @@ Shared definitions retain command/message IDs and message order. `localChoices` 
 Completed previews are memory-only and may remain visible when the short access lease expires, but expiry cancels access and unfinished reads. Closing Settings, changing accounts, disconnecting, or a configuration change clears preview data. Every preview checks capability again; viewing previously read data grants no ongoing file access.
 
 **Nothing is uploaded, automatically published, watched, synchronized or written to SavedVariables in step 4.** ESO can be running for this read-only preview. Existing server-library workflows and other file watchers are unchanged. Future stages will add explicit officer/admin publication and revision-aware distribution. Distribution must preserve existing users' local choices, enable genuinely new commands/messages by default, and defer every SavedVariables write until ESO is closed.
+
+
+## Step 5: explicit designated-officer/admin publishing
+
+Publishing starts disabled for everyone. In **Admin > Administrator Configuration > SmartChatMsg integration**, enter the designated officers/admins' Discord account IDs in **Designated officer/admin Discord IDs** (`GUILDSYNC_SMARTCHATMSG_PUBLISHER_IDS`). The default is empty, including for administrators. Each designated account must currently have approved User or Admin access and be using its own account; Viewer access and switched/preview accounts cannot publish. Designation is an administrator decision, not inferred from Discord names. Removing designation or disabling integration invalidates pending authorization.
+
+The companion SmartChatMsg-Web publication-protocol change must also be deployed after PRs75–77. Authorized guild command responses must advertise `X-SmartChatMsg-Publication-Version: 1`; GuildSync refuses to prepare or publish against older endpoints. This also protects the first publication into an empty catalog. Service credentials stay backend-only.
+
+A designated publisher uses desktop **User Settings > SmartChatMsg integration**:
+
+1. Check availability, opt in, and **PREVIEW LOCAL DATA**. Select the correct ESO account if prompted.
+2. Expand the commands you intend to update, select **Include this command definition in publication**, then select **REVIEW FOR PUBLICATION**. No commands are selected automatically. Only the scoped shared definitions are sent to GuildSync; enabled/disabled/paused choices, usage and cooldowns are stripped before transmission. No whole SavedVariables file or other guild/account definitions are uploaded.
+3. Review the current database definition and proposed replacement, including added/changed/removed messages for every command. Commands absent from the proposal stay unchanged; each supplied command's published message list is replaced. Complete command deletion is not part of this API. Review expires after ten minutes. The short file-access lease can expire while reading the preview; publication review remains usable because every review/confirmation separately reauthorizes the publisher on the backend.
+4. Select **PUBLISH REVIEWED UPDATE** only when the proposal is correct, or **CANCEL**. There is no automatic publication. The server uses its frozen proposal, bound guild, current database revision and publication ID; the client cannot substitute another body at confirmation.
+
+A concurrent database revision change requires cancelling and reviewing the latest catalog again. If a response is lost, **RETRY SAME UPDATE** reuses the same publication ID and body so the database's idempotent receipt prevents duplicate changes. Do not create a replacement publication while the outcome is uncertain. Closing Settings or disconnecting clears the local review; a request already sent to SmartChatMsg may still finish. Cancel does not undo an already committed publication. After reconnecting or restarting a service, read the latest database catalog through a new review before deciding what to publish. Review bodies are bounded, memory-only and not retained through backend restarts; the authoritative catalog and publication receipts remain in the SmartChatMsg database.
+
+Successful publication reports the committed revision and records publisher ID, guild ID, publication ID and revision in centralized backend logging, without message text or credentials. Local enabled/disabled/paused choices and SavedVariables are unchanged. Existing commands/messages are identified by stable IDs, not renamed to bypass conflicts. The preview is a proposal and never overrides the database without this explicit, authorized confirmation.
+
+This MVP limits each proposal to 1 MiB, 100 commands and 2,000 messages, and bounds pending review storage (20 reviews, 8 MiB total, four simultaneous preparations). The web client remains status-only. Automatic retrieval/distribution, default-enabling genuinely new local items and merging existing local choices are later stages. Every future SavedVariables write must wait until ESO is closed.

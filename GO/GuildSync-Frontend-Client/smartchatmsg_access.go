@@ -20,6 +20,7 @@ type SmartChatMsgAccess struct {
 	Enabled      bool      `json:"enabled"`
 	Available    bool      `json:"available"`
 	LocalEnabled bool      `json:"localEnabled"`
+	CanPublish   bool      `json:"canPublish"`
 	UserID       string    `json:"userId"`
 	GuildID      string    `json:"guildId"`
 	ValidUntil   time.Time `json:"validUntil"`

@@ -1,3 +1,4 @@
+import {canPublishSmartChatMsg} from './smartchatmsg-publish-access.js';
 const roles = new Set(['viewer','user','admin']);
 const numericID = value => /^[1-9][0-9]{0,31}$/.test(String(value || ''));
 const enabled = env => String(env.GUILDSYNC_SMARTCHATMSG_ENABLED || '').toLowerCase() === 'true';
@@ -15,11 +16,7 @@ export function createSmartChatMsgCapability({db,env=process.env,fetchImpl=fetch
   const requestGeneration=generation;
   let origin,token,guildId;
   try {
-   const url=new URL(env.GUILDSYNC_SMARTCHATMSG_API_URL||'https://scm.perdues.me');
-   if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||
-      !(url.protocol==='https:' || url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error('configuration');
-   origin=url.origin;token=env.GUILDSYNC_SMARTCHATMSG_SERVICE_TOKEN||'';
-   if(!/^[A-Za-z0-9._~+/-]{32,512}={0,2}$/.test(token))throw Error('configuration');
+   ({origin,token}=smartChatMsgConnection(env));
    const [rows]=await db.execute('SELECT value FROM guildsync_settings WHERE setting_key = ?',['eso_guild_id']);
    guildId=String(rows[0]?.value||'');if(!numericID(guildId))throw Error('binding');
   } catch {return base(claims,'SmartChatMsg server connection or ESO guild binding is unavailable.');}
@@ -52,7 +49,7 @@ export function createSmartChatMsgCapability({db,env=process.env,fetchImpl=fetch
    if(pending===current)pending=null;
   }
   return {...base(claims,result?'SmartChatMsg file access can be enabled on this desktop.':'The protected SmartChatMsg API is unavailable or does not authorize this ESO guild.'),
-    guildId,available:result,validUntil:result?new Date(now()+15000).toISOString():null};
+    guildId,available:result,canPublish:result&&canPublishSmartChatMsg(claims,env),validUntil:result?new Date(now()+15000).toISOString():null};
  }
  return {get,invalidate,epoch:()=>generation};
 }
@@ -82,4 +79,10 @@ export function registerSmartChatMsgCapabilitySocket(socket,service,{verify}) {
    callback({ok:true,capability:await verifiedCapability(service,verify,socket.guildSyncToken)});
   } catch {callback({ok:false,message:'SmartChatMsg capability could not be verified.'});}
  });
+}
+
+export function smartChatMsgConnection(env){
+ const url=new URL(env.GUILDSYNC_SMARTCHATMSG_API_URL||'https://scm.perdues.me');
+ if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!(url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error('Invalid server connection.');
+ const token=env.GUILDSYNC_SMARTCHATMSG_SERVICE_TOKEN||'';if(!/^[A-Za-z0-9._~+/-]{32,512}={0,2}$/.test(token))throw Error('Invalid server credential.');return {origin:url.origin,token};
 }
