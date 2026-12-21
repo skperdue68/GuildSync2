@@ -62,6 +62,7 @@ const readEvents = new Set([
   'guildsync:membership-dm-preferences',
   'guildsync:request-member-link-options',
   'guildsync:request-admin-configuration',
+  'guildsync:request-smartchatmsg-capability',
   'guildsync:request-active-raffles',
   'guildsync:request-raffle-archives',
   // Presence is a read-only snapshot of who is connected, plus a client's own

@@ -1,3 +1,4 @@
+import {createSmartChatMsgAccess} from './smartchatmsg-access.js';
 import {wireGuildToolsLauncher, decorateProfileMenu, resetGuildToolsLauncher} from './guild-tools.js';
 const profileOpenSections = new Set();
 import {createGuildChatPanel} from './guild-chat-panel.js';
@@ -10194,6 +10195,7 @@ async function changeGuildSyncUser(discord_user_id) {
  if(userSwitchBusy)return;
  userSwitchBusy=true;
  userSwitchTransition=true;
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
  try {
   const response=await emitSocketWithAck('guildsync:set-user-switch',{discord_user_id});
   if(!response?.ok)throw new Error(response?.message||'Could not switch account.');
@@ -10451,6 +10453,8 @@ async function syncUserSettingsFromBackend() {
   }
 }
 
+const smartChatMsgAccess=createSmartChatMsgAccess({desktop:false,load:()=>emitSocketWithAck('guildsync:request-smartchatmsg-capability',{}).then(result=>{if(!result?.ok)throw Error('Unavailable');return result.capability;}),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
+
 function openUserSettingsDialog() {
   userSettingsDialogOpen = true;
   userSettingsSaving = false;
@@ -10459,6 +10463,7 @@ function openUserSettingsDialog() {
   userSettingsForm = { savedVarsDir: savedVarsDirAccountValue };
   renderGuildSyncTabLayout();
   void loadUserSettingsDialogValues();
+  if(typeof smartChatMsgAccess !== 'undefined')void smartChatMsgAccess.refresh();
 }
 
 function closeUserSettingsDialog() {
@@ -10549,6 +10554,7 @@ function renderUserSettingsDialog() {
           <div class="roster-history-muted user-settings-in-use">In use now: ${escapeHtml(appliedValue || defaultLabel)}</div>
           <div class="roster-history-muted">The web client cannot read local folders; the desktop client uses this setting when you sign in.</div>
 
+          ${typeof smartChatMsgAccess !== 'undefined' ? smartChatMsgAccess.render() : ''}
           <div class="manual-ticket-actions banking-move-actions">
             <button id="useDefaultUserSettingsButton" class="discord-secondary-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>USE DEFAULT</button>
             <button id="saveUserSettingsButton" class="refresh-discord-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>${userSettingsSaving ? 'SAVING...' : 'SAVE'}</button>
@@ -10564,6 +10570,7 @@ function wireUserSettingsDialog() {
     return;
   }
 
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.wire(document);
   document.querySelector('#closeUserSettingsDialogButton')?.addEventListener('click', closeUserSettingsDialog);
   document.querySelector('#useDefaultUserSettingsButton')?.addEventListener('click', () => {
     userSettingsForm = { savedVarsDir: '' };
@@ -10672,6 +10679,7 @@ async function startDiscordLogin() {
 }
 
 async function logoutGuildSync() {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   systemDiagnosticsPanel.reset();
   discordReminderControls.resetAccess();
   guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
@@ -10727,6 +10735,7 @@ function connectSocket() {
     if(socket===connectedSocket)return handler(...args);
   });
 
+  onCurrentSocket('guildsync:smartchatmsg-capability-changed',()=>{if(typeof smartChatMsgAccess !== 'undefined'){smartChatMsgAccess.reset();if(userSettingsDialogOpen)void smartChatMsgAccess.refresh();}});
   onCurrentSocket('connect', () => {
     if(activeGuildSyncTab === 'admin')renderGuildSyncTabLayout();
     void refreshDiscordReminderAccess();
@@ -10779,6 +10788,7 @@ function connectSocket() {
   });
 
   onCurrentSocket('disconnect', () => {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
     userAdministrationPanel.stop();
     systemDiagnosticsPanel.onSocketDisconnected();
     updateStatusDot();
@@ -10834,6 +10844,7 @@ function connectSocket() {
 }
 
 function disconnectSocket(updateDot = true) {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   memberHistoryFallback.cancel();
   closeHistoryDialogsForNavigation();
   rosterHistoryLoadGeneration++;

@@ -3,6 +3,7 @@ export function createAccordionState(){return {open:'',toggle(id){this.open=this
 // One line under each collapsed group header, so a closed section says what it
 // changes without the reader opening it.
 const groupDescriptions={
+ 'SmartChatMsg integration':'Allows access to the guild’s published message catalog while preserving each person’s local on/off choices.',
  'Discord membership DMs':'Lets officers send membership DMs from the roster, limits how often, and routes member replies.',
  'Voice channel mute':'Lets chosen roles hold a desktop hotkey to temporarily mute lower-ranked members in their voice channel.',
  'Member onboarding':'Links Discord members to ESO accounts, promotes Gangsters to Associates and reminds unlinked members.',
