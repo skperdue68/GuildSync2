@@ -17,6 +17,7 @@ import (
 // boolean cannot grant access. No SmartChatMsg.lua reads/watches exist in step 3.
 type SmartChatMsgAccess struct {
 	generation   uint64
+	sessionToken string
 	Enabled      bool      `json:"enabled"`
 	Available    bool      `json:"available"`
 	LocalEnabled bool      `json:"localEnabled"`
@@ -33,6 +34,13 @@ type smartChatMsgRuntime struct {
 	access          SmartChatMsgAccess
 	loadSession     func() (GuildSyncSession, error)
 	preferencesPath func() (string, error)
+	syncMu          sync.Mutex
+	syncWorker      *smartChatMsgSyncWorker
+	syncStatus      SmartChatMsgSyncStatus
+	syncOwner       string
+	syncScope       SmartChatMsgAccess
+	syncGeneration  uint64
+	esoStatus       func() ESORunningStatus
 }
 
 var smartChatMsgID = regexp.MustCompile(`^[1-9][0-9]{0,31}$`)
@@ -101,8 +109,12 @@ func (a *App) GetSmartChatMsgAccess() SmartChatMsgAccess {
 	}
 	access := result.Capability
 	access.generation = generation
+	access.sessionToken = session.Token
 	access.LocalEnabled = false
 	if access.Available {
+		if !session.ExpiresAt.IsZero() && access.ValidUntil.After(session.ExpiresAt) {
+			access.ValidUntil = session.ExpiresAt
+		}
 		if !access.Enabled || !smartChatMsgID.MatchString(access.UserID) || !smartChatMsgID.MatchString(access.GuildID) ||
 			!access.ValidUntil.After(time.Now()) || access.ValidUntil.After(time.Now().Add(time.Minute)) {
 			return unavailable
@@ -161,6 +173,9 @@ func writeSmartChatMsgPreferences(path string, preferences map[string]bool) erro
 	return os.Rename(temp, path)
 }
 func (a *App) SetSmartChatMsgFileAccessEnabled(enabled bool) SmartChatMsgAccess {
+	if !enabled {
+		a.StopSmartChatMsgSync()
+	}
 	access := a.GetSmartChatMsgAccess()
 	if !access.Enabled || !access.Available {
 		return access
