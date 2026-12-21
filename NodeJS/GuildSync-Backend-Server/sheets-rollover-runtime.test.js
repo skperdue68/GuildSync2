@@ -209,6 +209,7 @@ test('production clear empties both tabs and draw dates without archiving or cha
   const dates = f.batches[0].filter(r => r.updateCells?.range?.startRowIndex === 6 && r.updateCells.range.endRowIndex === 7);
   assert.deepEqual(dates.map(r => [r.updateCells.range.sheetId, r.updateCells.range.startColumnIndex]), [[7, 17], [8, 15]]);
   assert.ok(dates.every(r => r.updateCells.fields === 'userEnteredValue' && !r.updateCells.rows));
+  assert.ok(!f.batches[0].some(r => r.updateCells?.fields === 'note'));
   assert.ok(f.batches[0].every(r => !r.createDeveloperMetadata && !r.deleteDeveloperMetadata));
 });
 
@@ -297,6 +298,23 @@ test('runtime verifies archive before clearing both tabs in original spreadsheet
   const runtime = f.start();
   await runtime.run(async state => { assert.equal(state.lastClosedSalesEnd.biweekly, 1000); f.mutations.push('export'); });
   assert.deepEqual(f.mutations, ['archive', 'verify', 'clear', 'export']);
+  const clears = f.batches[0].map(r => r.updateCells).filter(cell => cell?.range && !cell.rows);
+  assert.deepEqual(clears.filter(cell => cell.fields === 'note').map(cell => cell.range),
+    [{ sheetId: 7 }, { sheetId: 8 }], 'clear only notes across both working tabs');
+  function assertCleared(sheetId, address) {
+    const row = Number(address.slice(1)) - 1;
+    const column = address.charCodeAt(0) - 65;
+    assert.ok(clears.some(({ fields, range }) => range.sheetId === sheetId &&
+      fields.split(',').includes('userEnteredValue') &&
+      range.startRowIndex <= row && row < range.endRowIndex &&
+      range.startColumnIndex <= column && column < range.endColumnIndex),
+    'expected value reset on sheet ' + sheetId + ' at ' + address);
+  }
+  assertCleared(8, 'P25');
+  for (let offset = 0; offset < 9; offset++) {
+    for (const column of 'QR') assertCleared(7, column + (62 + offset));
+    for (const column of 'OP') assertCleared(8, column + (36 + offset));
+  }
   assert.equal(f.state().pending, null);
   assert.equal(f.released(), 1);
   assert.ok(f.calls.filter(url => url.includes('sheets.googleapis.com')).every(url => url.includes('/original-source') || url.endsWith('/archive-copy?fields=sheets(properties,conditionalFormats)')));

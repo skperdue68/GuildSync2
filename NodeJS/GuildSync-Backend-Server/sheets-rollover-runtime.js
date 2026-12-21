@@ -79,6 +79,8 @@ export function startSheetsRollover(db, getWindows, { now, schedule = true, load
         const metadata = (tab.developerMetadata || []).filter(item => item.metadataKey === MARKER && item.location?.sheetId === sheet.sheetId);
         if (metadata.some(item => item.metadataValue === key)) continue;
         requests.push(...resetRequests(sheet.sheetId, raffle.type, key, metadata));
+        // Only a verified archive resets all notes. Ordinary loads share resetRequests.
+        requests.push({ updateCells: { range: { sheetId: sheet.sheetId }, fields: 'note' } });
         requests.push(...searchLogResetRequests(sheet.sheetId, raffle.type));
         const next = nextWindows?.find(item => item.type === raffle.type);
         if (next) requests.push(drawDateRequest(sheet.sheetId, raffle.type, next.drawTime));
