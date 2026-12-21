@@ -10500,7 +10500,7 @@ async function syncUserSettingsFromBackend() {
   }
 }
 
-const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
+const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),preview:account=>AppBridge.PreviewSmartChatMsg(account),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
 
 function openUserSettingsDialog() {
   userSettingsDialogOpen = true;
@@ -10519,6 +10519,7 @@ function openUserSettingsDialog() {
 }
 
 function closeUserSettingsDialog() {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   userSettingsDialogOpen = false;
   userSettingsSaving = false;
   userSettingsError = '';
