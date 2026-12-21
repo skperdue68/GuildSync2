@@ -21,6 +21,7 @@ type SmartChatMsgMergeChange struct {
 	RemovedMessages int    `json:"removedMessages"`
 }
 type SmartChatMsgMergePlan struct {
+	State     string                    `json:"state"`
 	OK        bool                      `json:"ok"`
 	PlanID    string                    `json:"planId"`
 	Message   string                    `json:"message"`
@@ -40,6 +41,7 @@ type SmartChatMsgApplyResult struct {
 }
 type scmManualPlan struct {
 	id, account, userID, guildID, token, accountContext, path string
+	owner                                                     string
 	catalog                                                   SmartChatMsgCatalog
 	expires                                                   time.Time
 }
@@ -63,9 +65,15 @@ func (a *App) smartChatMsgESOStatus() ESORunningStatus {
 	defer cancel()
 	return esoProcessStatus(runtime.GOOS, func(name string, args ...string) ([]byte, error) { return scmProcessCommand(ctx, name, args...) })
 }
-func (a *App) CancelSmartChatMsgManualApply() bool {
+func (a *App) CancelSmartChatMsgManualApply() bool { return a.cancelSmartChatMsgOperation("manual") }
+func (a *App) cancelSmartChatMsgOperation(owner string) bool {
 	r := a.smartChatMsgRuntime()
 	r.manualMu.Lock()
+	if r.manualOwner != "" && r.manualOwner != owner {
+		r.manualMu.Unlock()
+		return false
+	}
+	r.manualOwner = ""
 	r.manualGeneration++
 	if r.manualCancel != nil {
 		r.manualCancel()
@@ -77,21 +85,22 @@ func (a *App) CancelSmartChatMsgManualApply() bool {
 	a.CancelSmartChatMsgAccess()
 	return true
 }
-func (a *App) beginSmartChatMsgManual(prepare bool) (context.Context, uint64, func(), error) {
+func (a *App) beginSmartChatMsgManual(parent context.Context, prepare bool, owner string) (context.Context, uint64, func(), error) {
 	r := a.smartChatMsgRuntime()
 	r.manualMu.Lock()
-	if r.manualBusy {
+	if r.manualBusy || r.manualPlan != nil && r.manualPlan.owner != owner {
 		r.manualMu.Unlock()
-		return nil, 0, nil, fmt.Errorf("A manual SmartChatMsg operation is already processing.")
+		return nil, 0, nil, scmManualFail("busy", "A SmartChatMsg operation or user review is already in progress.")
 	}
 	if prepare {
 		r.manualGeneration++
 		r.manualPlan = nil
 	}
 	generation := r.manualGeneration
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	r.manualCancel = cancel
 	r.manualBusy = true
+	r.manualOwner = owner
 	r.manualMu.Unlock()
 	finish := func() {
 		cancel()
@@ -99,6 +108,9 @@ func (a *App) beginSmartChatMsgManual(prepare bool) (context.Context, uint64, fu
 		if generation == r.manualGeneration {
 			r.manualBusy = false
 			r.manualCancel = nil
+			if r.manualPlan == nil {
+				r.manualOwner = ""
+			}
 		}
 		r.manualMu.Unlock()
 	}
@@ -108,8 +120,13 @@ func scmAccessMatchesPlan(access SmartChatMsgAccess, p *scmManualPlan) bool {
 	return access.Enabled && access.Available && access.LocalEnabled && access.UserID == p.userID && access.GuildID == p.guildID && access.sessionToken == p.token && access.AccountContext == p.accountContext
 }
 func (a *App) PrepareSmartChatMsgUpdate(account string) SmartChatMsgMergePlan {
-	fail := func(err error) SmartChatMsgMergePlan { return SmartChatMsgMergePlan{Message: err.Error()} }
-	ctx, generation, finish, e := a.beginSmartChatMsgManual(true)
+	return a.prepareSmartChatMsgUpdate(context.Background(), account, "manual")
+}
+func (a *App) prepareSmartChatMsgUpdate(parent context.Context, account, owner string) SmartChatMsgMergePlan {
+	fail := func(err error) SmartChatMsgMergePlan {
+		return SmartChatMsgMergePlan{State: scmManualResult(err).State, Message: err.Error()}
+	}
+	ctx, generation, finish, e := a.beginSmartChatMsgManual(parent, true, owner)
 	if e != nil {
 		return fail(e)
 	}
@@ -128,13 +145,13 @@ func (a *App) PrepareSmartChatMsgUpdate(account string) SmartChatMsgMergePlan {
 	}
 	// Fetching the catalog may outlive the earlier short lease. Reauthorize before reading.
 	fresh := a.GetSmartChatMsgAccess()
-	p := &scmManualPlan{account: account, userID: access.UserID, guildID: access.GuildID, token: access.sessionToken, accountContext: access.AccountContext, catalog: catalog, expires: time.Now().Add(10 * time.Minute)}
+	p := &scmManualPlan{owner: owner, account: account, userID: access.UserID, guildID: access.GuildID, token: access.sessionToken, accountContext: access.AccountContext, catalog: catalog, expires: time.Now().Add(10 * time.Minute)}
 	if ctx.Err() != nil || !scmAccessMatchesPlan(fresh, p) {
 		return fail(fmt.Errorf("Account or integration changed while checking the publication."))
 	}
 	file, _, path, e := a.openSmartChatMsgPreviewFile(fresh)
 	if e != nil {
-		return fail(e)
+		return fail(scmManualFail("conflict", "The selected SavedVariables file cannot be read. Review its path and permissions."))
 	}
 	data, e := scmReadSnapshot(file)
 	file.Close()
@@ -143,20 +160,20 @@ func (a *App) PrepareSmartChatMsgUpdate(account string) SmartChatMsgMergePlan {
 	}
 	preview, e := parseSmartChatMsgPreview(string(data), account, catalog.GuildID)
 	if e != nil {
-		return fail(e)
+		return fail(scmManualFail("conflict", e.Error()))
 	}
 	if !preview.OK {
-		return fail(fmt.Errorf("Preview local data and explicitly select the ESO account first."))
+		return fail(scmManualFail("conflict", "Preview local data and explicitly select the ESO account first."))
 	}
 	p.account = preview.Account
 	p.path = path
 	output, changed, e := mergeSmartChatMsgCatalog(string(data), p.account, catalog)
 	if e != nil {
-		return fail(e)
+		return fail(scmManualFail("conflict", e.Error()))
 	}
 	after, e := parseSmartChatMsgPreview(output, p.account, catalog.GuildID)
 	if e != nil {
-		return fail(e)
+		return fail(scmManualFail("conflict", e.Error()))
 	}
 	var id [16]byte
 	if _, e = rand.Read(id[:]); e != nil {
@@ -172,7 +189,10 @@ func (a *App) PrepareSmartChatMsgUpdate(account string) SmartChatMsgMergePlan {
 	return SmartChatMsgMergePlan{OK: true, PlanID: p.id, Message: "Review this published update. Nothing has been written. Apply will reread and merge the actual local file.", Account: p.account, GuildID: p.guildID, Revision: catalog.Revision, ExpiresAt: p.expires, Changed: changed, Changes: scmMergeChanges(preview.Commands, after.Commands)}
 }
 func (a *App) ApplySmartChatMsgUpdate(planID string) SmartChatMsgApplyResult {
-	ctx, generation, finish, e := a.beginSmartChatMsgManual(false)
+	return a.applySmartChatMsgUpdate(context.Background(), planID, "manual")
+}
+func (a *App) applySmartChatMsgUpdate(parent context.Context, planID, owner string) SmartChatMsgApplyResult {
+	ctx, generation, finish, e := a.beginSmartChatMsgManual(parent, false, owner)
 	if e != nil {
 		return scmManualResult(e)
 	}
@@ -181,7 +201,7 @@ func (a *App) ApplySmartChatMsgUpdate(planID string) SmartChatMsgApplyResult {
 	r.manualMu.Lock()
 	p := r.manualPlan
 	r.manualMu.Unlock()
-	if p == nil || p.id != planID || !p.expires.After(time.Now()) {
+	if p == nil || p.owner != owner || p.id != planID || !p.expires.After(time.Now()) {
 		return scmManualResult(scmManualFail("conflict", "Merge plan is missing or expired. Check the published update again."))
 	}
 	if esoStatusBlocksSavedVarsWrites(a.smartChatMsgESOStatus()) {

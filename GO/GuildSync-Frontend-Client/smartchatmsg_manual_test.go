@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -312,5 +313,66 @@ func TestSmartChatMsgManualBackupRetentionAndReadbackVerification(t *testing.T) 
 	}
 	if bytes, _ := os.ReadFile(other); string(bytes) != "keep" {
 		t.Fatal("unrelated backup file removed")
+	}
+}
+
+func TestSmartChatMsgAutomaticCancellationAndSettingsOwnership(t *testing.T) {
+	a, path, r, _ := scmManualTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	checks := 0
+	r.esoStatus = func() ESORunningStatus {
+		checks++
+		if checks == 1 {
+			a.CancelSmartChatMsgManualApply()
+			a.CancelSmartChatMsgSettingsAccess()
+			if !a.GetSmartChatMsgSettingsAccess().Available {
+				t.Fatal("settings lost automatic lease")
+			}
+		}
+		if checks == 5 {
+			cancel()
+		}
+		return ESORunningStatus{}
+	}
+	result := a.installSmartChatMsgAutomatically(ctx, "@one")
+	if result.OK || result.InstalledRevision != "" {
+		t.Fatal("cancelled automatic commit succeeded", result)
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != scmFixture {
+		t.Fatal("cancelled update changed the file")
+	}
+}
+func TestSmartChatMsgAutomaticFreezeMetadataRevisionBeforeWrite(t *testing.T) {
+	a, path, _, _ := scmManualTestApp(t)
+	result := a.installSmartChatMsgAutomaticallyFor(context.Background(), "@one", a.GetSmartChatMsgAccess(), path, "2")
+	if result.OK || result.State != "conflict" {
+		t.Fatal(result)
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != scmFixture {
+		t.Fatal("changed publication installed without review")
+	}
+}
+
+func TestSmartChatMsgAutomaticMalformedFileRequiresReviewWithoutRetry(t *testing.T) {
+	a, path, _, _ := scmManualTestApp(t)
+	os.WriteFile(path, []byte("not serialized Lua"), 0600)
+	result := a.installSmartChatMsgAutomatically(context.Background(), "@one")
+	if result.OK || result.State != "conflict" {
+		t.Fatal("malformed local file was classified as retryable", result)
+	}
+}
+func TestSmartChatMsgManualRereadMalformedConflict(t *testing.T) {
+	a, path, _, _ := scmManualTestApp(t)
+	plan := a.PrepareSmartChatMsgUpdate("@one")
+	if !plan.OK {
+		t.Fatal(plan.Message)
+	}
+	os.WriteFile(path, []byte("not serialized Lua"), 0600)
+	result := a.ApplySmartChatMsgUpdate(plan.PlanID)
+	if result.OK || result.State != "conflict" {
+		t.Fatal("reread conflict not classified", result)
 	}
 }

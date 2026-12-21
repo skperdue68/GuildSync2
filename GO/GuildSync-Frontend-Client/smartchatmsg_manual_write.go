@@ -161,7 +161,7 @@ func (a *App) commitSmartChatMsgManual(ctx context.Context, access SmartChatMsgA
 	}
 	output, changed, e := mergeSmartChatMsgCatalog(string(original), p.account, p.catalog)
 	if e != nil {
-		return false, e
+		return fail("conflict", e.Error())
 	}
 	expected := []byte(output)
 	if e = scmVerifyInstalledBytes(expected, expected, p.account, p.guildID, p.catalog.Revision); e != nil {
@@ -246,8 +246,11 @@ func (a *App) commitSmartChatMsgManual(ctx context.Context, access SmartChatMsgA
 	if e = scmBackup(path, original, before.Mode()); e != nil {
 		return fail("error", "The original could not be backed up. Nothing was replaced.")
 	}
-	if esoStatusBlocksSavedVarsWrites(a.smartChatMsgESOStatus()) || !scmCurrentMatches(path, before, original) {
-		return fail("conflict", "ESO or the actual file changed immediately before commit. The original was retained.")
+	if esoStatusBlocksSavedVarsWrites(a.smartChatMsgESOStatus()) {
+		return fail("blocked", "ESO started or detection became unknown immediately before commit. The update remains unapplied.")
+	}
+	if !scmCurrentMatches(path, before, original) {
+		return fail("conflict", "The actual file changed immediately before commit. The original was retained.")
 	}
 	if e = scmReadVerifiedFile(temp, stagedInfo, expected, p.account, p.guildID, p.catalog.Revision); e != nil {
 		return false, e

@@ -1,6 +1,6 @@
-# SmartChatMsg integration: publication and manual local application
+# SmartChatMsg integration: publication and safe distribution
 
-The published, versioned database catalog is the authority for shared guild messages. Explicitly designated officers/admins publish updates through the step 5 review/confirmation flow; local user edits do not automatically become publications. Each user's enabled/disabled choices will remain local, including when published content changes. Step 7 provides explicit manual distribution and local-choice preservation. Automatic application remains the separate, unmerged proposal in PR #270.
+The published, versioned database catalog is the authority for shared guild messages. Explicitly designated officers/admins publish updates through the step 5 review/confirmation flow; local user edits do not automatically become publications. Each user's enabled/disabled choices will remain local, including when published content changes. Manual Apply and optional automatic distribution use the same verified local merge/write path. Automatic distribution never uploads subscriber changes.
 
 ## Step 3 behavior
 
@@ -26,7 +26,7 @@ Shared definitions retain command/message IDs and message order. `localChoices` 
 
 Completed previews are memory-only and may remain visible when the short access lease expires, but expiry cancels access and unfinished reads. Closing Settings, changing accounts, disconnecting, or a configuration change clears preview data. Every preview checks capability again; viewing previously read data grants no ongoing file access.
 
-**Nothing is uploaded, automatically published, watched, synchronized or written to SavedVariables in step 4.** ESO can be running for this read-only preview. Existing server-library workflows and other file watchers are unchanged. Future stages will add explicit officer/admin publication and revision-aware distribution. Distribution must preserve existing users' local choices, enable genuinely new commands/messages by default, and defer every SavedVariables write until ESO is closed.
+**Nothing is uploaded, automatically published, watched, synchronized or written to SavedVariables in step 4.** ESO can be running for this read-only preview. Existing server-library workflows and other file watchers are unchanged. The publication and distribution workflows below are separate explicit opt-ins. Distribution must preserve existing users' local choices, enable genuinely new commands/messages by default, and defer every SavedVariables write until ESO is closed.
 
 
 ## Step 5: explicit designated-officer/admin publishing
@@ -46,12 +46,12 @@ A concurrent database revision change requires cancelling and reviewing the late
 
 Successful publication reports the committed revision and records publisher ID, guild ID, publication ID and revision in centralized backend logging, without message text or credentials. Local enabled/disabled/paused choices and SavedVariables are unchanged. Existing commands/messages are identified by stable IDs, not renamed to bypass conflicts. The preview is a proposal and never overrides the database without this explicit, authorized confirmation.
 
-This MVP limits each proposal to 1 MiB, 100 commands and 2,000 messages, and bounds pending review storage (20 reviews, 8 MiB total, four simultaneous preparations). The web client remains status-only. Step 7 below adds manual catalog retrieval, validated merge plans and explicit Apply. Automatic/background application is deferred; every SavedVariables write requires confirmed ESO closure.
+This MVP limits each proposal to 1 MiB, 100 commands and 2,000 messages, and bounds pending review storage (20 reviews, 8 MiB total, four simultaneous preparations). The web client remains status-only. The workflows below retrieve versioned catalogs and preserve local choices. Every SavedVariables write requires confirmed ESO closure.
 
 
 ## Step 7: manual Apply with ESO closed
 
-This manual-only branch builds on GuildSync PR #269, independently of the automatic proposal #270. For this rollout, merge #267, #268, #269 and this step7 PR into master; **leave #270 unmerged** until automatic behavior is explicitly reconciled. SmartChatMsg-Web #75–78 remain prerequisites. The desktop and backend both need the new code. The browser cannot apply local files. No automatic-update preference, watcher, catalog poller or application worker is added.
+GuildSync PRs #267–270 and SmartChatMsg-Web #75–78 have been merged. The current distribution successor reconciles the reviewed manual Apply implementation with that foundation and replaces the earlier independent automatic writer. Both modes now share preparation, fresh file reads, merge, backup, final checks and installed-file verification. The desktop and backend both need the current code. The browser cannot apply local files. Automatic revision checks additionally require the companion revision-HEAD API update in SmartChatMsg-Web.
 
 ### Use the manual workflow
 
@@ -61,7 +61,7 @@ This manual-only branch builds on GuildSync PR #269, independently of the automa
 4. Select **APPLY UPDATE**. GuildSync refetches the catalog and freshly checks integration, authentication, own-account context, guild, file access and selected folder. A changed publication requires a new review. Apply rereads the actual SavedVariables file and recomputes the merge, so recent local choices/private edits survive; it does not replay the stale review snapshot.
 5. A successful operation reports the **verified installed revision**. If ESO was running or another guard blocked the operation, nothing is queued. Quit ESO or resolve the reported conflict, then explicitly try again. **CANCEL**, closing Settings, account/config changes, disconnection, logout and shutdown discard/cancel the plan; cancellation cannot undo a replacement that already committed.
 
-CHECK can validate a plan while ESO is running, but only explicit Apply can write, and only after closure is confirmed. No background work applies it when ESO later closes. An expired short file-access lease does not grant continuing access: Apply independently reauthorizes the plan with the backend.
+CHECK can validate a manual plan while ESO is running. Manual Apply writes only after closure is confirmed; the manual action itself does not queue a write. The optional subscription below manages its own durable pending updates. An expired short file-access lease does not grant continuing access: Apply independently reauthorizes the plan with the backend.
 
 ### Preservation and scope
 
@@ -80,3 +80,26 @@ After replacement, GuildSync rereads and verifies the installed bytes and revisi
 Preimage backups use `SavedVariables/GuildSyncBackups/SmartChatMsg/SmartChatMsg.lua.sync-backup-*`, retaining at most five managed backups. Other backup files are not pruned. `.GuildSync-SmartChatMsg.lock` coordinates writers for this folder; a foreign lock is never removed. If a crash leaves a stale lock, close all GuildSync instances and ESO before inspecting/removing only that stale lock.
 
 Limits are 8 MiB for SavedVariables/output and 2 MiB for a catalog, plus bounded definition/parser complexity. Malformed, missing, symlink and read-only files fail safely. Final process commands have timeouts and reuse GuildSync's Windows/macOS/Linux detection logic without changing Banking. ESO launching, external file edits and a filesystem rename cannot form one cross-process transaction; avoid launching ESO or editing the file during the brief commit itself.
+
+
+## Automatic distribution
+
+Automatic distribution requires three independent opt-ins: enabled backend integration, this desktop’s file-access permission, and an enabled subscription for the selected ESO account and bound numeric ESO guild. It does not grant publishing permissions. The existing server-library workflow remains separate.
+
+1. Open desktop **User Settings > SmartChatMsg integration**, check availability, allow local file access and preview the intended ESO account.
+2. Set the check interval, then enable **Automatically apply published updates on this desktop**. The default is 60 seconds; values are bounded to 30–3,600 seconds. To change the interval, disable the subscription, change it and enable again. Existing subscriptions from the earlier implementation require re-enabling once to confirm the account and SavedVariables folder.
+3. GuildSync checks the published revision on an admitted connection/reconnection and at the configured interval. The backend uses authenticated, bound-guild HEAD metadata; it does not download all messages for each check. A full catalog is downloaded only when a newer revision than the last known installed revision needs applying. Missing or older metadata APIs fail closed; there is no fallback to repeated full downloads.
+4. **Waiting for ESO to close** means a newer update is durably pending. Unknown process detection also keeps it pending without consuming retries. GuildSync checks local process state about every five seconds while pending and rechecks the remote revision after closure before preparing an update.
+5. **Applying** uses the exact manual preparation and Apply implementation. It rereads the actual file, preserves recent local enabled/disabled choices and private data, verifies current authorization/account/guild/folder, backs up and atomically replaces the file, then confirms the installed bytes and revision. A changed publication during preparation is a conflict requiring review.
+
+The status panel shows **Up to date**, **Update available**, **Waiting for ESO to close**, **Applying**, or **Needs review**. A manual review is never overwritten by the worker: finish or cancel it first. Opening/closing Settings and its short UI capability lease do not stop an automatic write; lifecycle and permission changes do.
+
+One native worker owns the queue. `GuildSync/smartchatmsg-sync.json` in the operating system’s user configuration folder stores bounded account/guild subscriptions, the pinned local file path, pending/installed revisions, retry counters/times and review state. It contains no service/session tokens, catalog bodies or prepared file snapshots. Pending updates survive restart but are freshly authorized and prepared after reconnecting. Confirmed installed revision advances only after successful verified Apply; a failed state save stops further automatic work. Existing local choices remain local, and new commands/messages start enabled subject to existing broader disabled controls.
+
+Transient network/storage-operation failures use bounded exponential backoff (15, 30, 60 and 120 seconds), with at most five failed attempts before **Needs review**. CHECK FOR UPDATES does not bypass the backoff or clear a conflict. Conflicts, backward revisions, unsafe files and uncertain read-back results stop automatic application. Review the issue, use the manual workflow if needed, then select **RESUME AFTER REVIEW**. Persisted review state is not silently cleared on reconnect.
+
+Disabling the subscription, integration or file access, logging out, switching GuildSync accounts, losing authorization, disconnecting, or shutting down cancels the worker/in-flight request. A changed SavedVariables folder stops the worker and requires confirmation of the new target. Saved consent and pending metadata remain scoped to their owner and guild; they never authorize another account. Cancellation cannot undo an already committed replacement. No SmartChatMsg file watcher is installed, and no self-written event calls publication, so distribution cannot create upload/publication loops.
+
+### Deployment order
+
+Deploy the SmartChatMsg-Web revision-HEAD companion first, then the GuildSync backend and desktop distribution update. The companion retains existing GET/PUT semantics and service/guild authorization; authorized HEAD responses add `X-SmartChatMsg-Guild-Id` and `X-SmartChatMsg-Revision`, with status 200 for an existing catalog and 404/revision 0 when absent. Server integration and new local subscriptions remain off by default. No automatic subscriber publication is implemented.

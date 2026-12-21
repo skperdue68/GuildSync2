@@ -44,3 +44,40 @@ func (a *App) fetchSmartChatMsgCatalog(ctx context.Context, access SmartChatMsgA
 	}
 	return reply.Catalog, nil
 }
+
+func (a *App) fetchSmartChatMsgRevision(ctx context.Context, access SmartChatMsgAccess) (scmRevisionInfo, error) {
+	var empty scmRevisionInfo
+	session, e := a.smartChatMsgRuntime().loadSession()
+	if e != nil || session.Token != access.sessionToken {
+		return empty, scmSyncAuthorizationError{}
+	}
+	request, e := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(session.AuthServerURL, "/")+"/api/guildsync/smartchatmsg/revision", nil)
+	if e != nil {
+		return empty, e
+	}
+	request.Header.Set("Authorization", "Bearer "+session.Token)
+	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, e := client.Do(request)
+	if e != nil {
+		return empty, fmt.Errorf("revision check unavailable")
+	}
+	defer response.Body.Close()
+	if response.StatusCode == 401 || response.StatusCode == 403 {
+		return empty, scmSyncAuthorizationError{}
+	}
+	data, e := io.ReadAll(io.LimitReader(response.Body, 65537))
+	if e != nil || len(data) > 65536 || response.StatusCode != 200 {
+		return empty, fmt.Errorf("revision check unavailable")
+	}
+	var reply struct {
+		OK       bool            `json:"ok"`
+		Revision scmRevisionInfo `json:"revision"`
+	}
+	if json.Unmarshal(data, &reply) != nil || !reply.OK || reply.Revision.GuildID != access.GuildID || !scmRevision(reply.Revision.Revision) || !reply.Revision.Exists && reply.Revision.Revision != "0" {
+		return empty, fmt.Errorf("invalid revision response")
+	}
+	if reply.Revision.AccountContext == "" || reply.Revision.AccountContext != access.AccountContext {
+		return empty, scmSyncAuthorizationError{}
+	}
+	return reply.Revision, nil
+}

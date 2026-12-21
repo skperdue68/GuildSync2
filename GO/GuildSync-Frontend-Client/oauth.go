@@ -234,6 +234,7 @@ func verifyGuildSyncSession(session GuildSyncSession) GuildSyncSession {
 }
 
 func (a *App) LogoutGuildSync() (GuildSyncSession, error) {
+	a.StopSmartChatMsgSync()
 	a.CancelSmartChatMsgManualApply()
 	_ = a.SetVoiceHotkeyActive(false)
 	session, _ := loadGuildSyncSession()
