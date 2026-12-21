@@ -1,3 +1,4 @@
+import {createSmartChatMsgCapability,registerSmartChatMsgCapabilityRoutes,registerSmartChatMsgCapabilitySocket} from './smartchatmsg-capability.js';
 import {createBackendSystemHealth} from './system-health-runtime.js';
 import {withHealth,reportHealth,healthFailure} from './system-health-hooks.js';
 import {Log,captureSystemConsole,getSystemLogger} from './system-log.js';
@@ -206,6 +207,7 @@ let depositMailSweep;
 let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
+const smartChatMsgCapability=createSmartChatMsgCapability({db:{execute:(...args)=>applicationDB.execute(...args)}});
 let systemDiagnosticsAdmin;
 let desktopDiagnosticsIngest;
 let voiceIdentityService;
@@ -227,7 +229,7 @@ voiceIdentityService=createVoiceIdentityService(loginDB,{secret:GUILDSYNC_JWT_SE
   await initializeMembershipDMs(applicationDB);
   await initializeFundraisingSchema(applicationDB);
   Log(ESO_GUILD_CONFIGURATION.strict ? `ESO imports restricted to guild ${ESO_GUILD_CONFIGURATION.guildId}.` : 'ESO guild isolation: legacy mode; set GUILDSYNC_ESO_GUILD_ID after updating add-ons to enforce guild identity.');
-  configurationService = createConfigurationService(applicationDB,{onApply:()=>{void systemDiagnosticsAdmin?.applySettings();},applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
+  configurationService = createConfigurationService(applicationDB,{onApply:()=>{void systemDiagnosticsAdmin?.applySettings();smartChatMsgCapability.invalidate();},applyAtBoundary:fn=>sheetsRuntime?sheetsRuntime.applyConfiguration(fn):fn()});
   await configurationService.initialize();
   sheetsRuntime = startSheetsRollover(applicationDB, getSheetsRaffleWindows, {
     reconcileMoves:()=>reconcileSheetsMovesBeforeArchive(applicationDB,{loadEntries:()=>getBankingDataJSON(applicationDB)}),
@@ -525,6 +527,8 @@ app.get('/api/auth/discord/web-callback', async (req, res) => {
     }));
   }
 });
+
+registerSmartChatMsgCapabilityRoutes(app,smartChatMsgCapability,{verify:verifyGuildSyncSession,getToken:getBearerToken});
 
 app.get('/api/client-download', (req, res) => {
   const platform = normalizeClientPlatform(req.query.platform || req.query.os || req.query.operating_system);
@@ -989,10 +993,11 @@ function registerGuildSyncConnection(socket) {
   void sendCurrentAccountProfile(socket);
   void sendGuildVisibility(socket);
   const authorizeAdminUser = async id => {const [rows]=await loginDB.execute('SELECT role FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows[0]?.role==='admin';};
+  registerSmartChatMsgCapabilitySocket(socket,smartChatMsgCapability,{verify:verifyGuildSyncSession});
   registerConfigurationSocket(socket,configurationService,{
     authorizeViewer: async id => {const [rows]=await loginDB.execute('SELECT discord_user_id FROM guildsync_users WHERE discord_user_id = ? AND allowed = 1 LIMIT 1',[id]);return rows.length>0;},
     authorizeAdmin: authorizeAdminUser,
-    broadcast: (configuration,payload) => {io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');void broadcastGuildVisibility();},
+    broadcast: (configuration,payload) => {if(Object.hasOwn(payload?.changes||{},'GUILDSYNC_SMARTCHATMSG_ENABLED'))io.to('GuildSyncClientAuthenticated').emit('guildsync:smartchatmsg-capability-changed');io.to('GuildSyncDiscordBot').emit('guildsync:configuration-updated',configuration);if(Object.keys(payload?.changes||{}).some(key=>key.startsWith('GUILDSYNC_VOICE_MUTE_')))io.to('GuildSyncClientAuthenticated').to('GuildSyncVoiceClient').emit('guildsync:voice-mute-access-changed');void broadcastGuildVisibility();},
     receiptPreviews: payload => getDepositMailPreviewExamples(applicationDB, {limit: payload?.limit})
   });
   registerSheetsExportQueueSocket(socket, applicationDB, {authorizeAdmin: authorizeAdminUser});

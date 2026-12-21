@@ -28,6 +28,7 @@ type App struct {
 	voice               *voiceRuntime
 	diagnostics         *desktopDiagnostics
 	diagnosticsOnce     sync.Once
+	smartChatMsg        *smartChatMsgRuntime
 
 	fileWatcherMu        sync.Mutex
 	fileWatcherCancel    context.CancelFunc
@@ -70,6 +71,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 }
 
 func (a *App) ServiceShutdown() error {
+	a.CancelSmartChatMsgAccess()
 	if a.diagnostics != nil {
 		a.diagnostics.close()
 	}

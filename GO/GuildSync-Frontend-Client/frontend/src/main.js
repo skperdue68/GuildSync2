@@ -1,3 +1,4 @@
+import {createSmartChatMsgAccess} from './smartchatmsg-access.js';
 import {pendingReceiptCount, createReceiptTrayPublisher} from './receipt-tray.js';
 import {manualBrowserURL} from './manual-browser.js';
 import {loadOnlineManualURL} from './help-source.js';
@@ -10232,6 +10233,7 @@ async function changeGuildSyncUser(discord_user_id) {
  if(userSwitchBusy)return;
  userSwitchBusy=true;
  userSwitchTransition=true;
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
  void publishReceiptTrayCount(0);
  try {
   await voiceHotkey.connection(false,{waitForRelease:true});
@@ -10498,6 +10500,8 @@ async function syncUserSettingsFromBackend() {
   }
 }
 
+const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
+
 function openUserSettingsDialog() {
   userSettingsDialogOpen = true;
   userSettingsSaving = false;
@@ -10510,6 +10514,7 @@ function openUserSettingsDialog() {
   desktopDiagnosticsLogsOpen = false;
   renderGuildSyncTabLayout();
   void loadUserSettingsDialogValues();
+  if(typeof smartChatMsgAccess !== 'undefined')void smartChatMsgAccess.refresh();
   void loadDesktopDiagnostics();
 }
 
@@ -10850,6 +10855,7 @@ function renderUserSettingsDialog() {
               <button id="saveUserSettingsButton" class="refresh-discord-button" type="button" ${userSettingsSaving ? 'disabled' : ''}>${userSettingsSaving ? 'SAVING...' : 'SAVE'}</button>
             </div>
           </div>
+          ${typeof smartChatMsgAccess !== 'undefined' ? smartChatMsgAccess.render() : ''}
           ${renderDesktopDiagnosticsSection()}
         </div>
       </div>
@@ -10862,6 +10868,7 @@ function wireUserSettingsDialog() {
     return;
   }
 
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.wire(document);
   document.querySelector('#closeUserSettingsDialogButton')?.addEventListener('click', closeUserSettingsDialog);
   document.querySelector('#browseUserSettingsFolderButton')?.addEventListener('click', () => void browseUserSettingsFolder());
   document.querySelector('#useDefaultUserSettingsButton')?.addEventListener('click', () => {
@@ -10959,6 +10966,7 @@ async function startDiscordLogin() {
 }
 
 async function logoutGuildSync() {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   systemDiagnosticsPanel.reset();
   voiceHotkey.stop();discordReminderControls.resetAccess();
   guildVisibility = { ...GUILD_VISIBILITY_DEFAULTS };
@@ -11048,6 +11056,7 @@ function connectSocket() {
     if(socket===connectedSocket)return handler(...args);
   });
 
+  onCurrentSocket('guildsync:smartchatmsg-capability-changed',()=>{if(typeof smartChatMsgAccess !== 'undefined'){smartChatMsgAccess.reset();if(userSettingsDialogOpen)void smartChatMsgAccess.refresh();}});
   onCurrentSocket('connect', () => {
     desktopVersionAccepted = false;
     systemDiagnosticsPanel.onSocketConnected();
@@ -11090,6 +11099,7 @@ function connectSocket() {
   });
 
   onCurrentSocket('disconnect', () => {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
     desktopVersionAccepted = false;
     window.clearTimeout(desktopVersionHandshakeTimer);
     void voiceHotkey.connection(false);
@@ -11180,6 +11190,7 @@ function startSupportedDesktopConnection() {
 
 
 function disconnectSocket(updateDot = true) {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   memberHistoryFallback.cancel();
   closeHistoryDialogsForNavigation();
   desktopVersionAccepted = false;

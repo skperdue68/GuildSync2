@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSmartChatMsgAccess} from './smartchatmsg-access.js';
+const capability=()=>({enabled:true,available:true,userId:'123',guildId:'456',validUntil:new Date(Date.now()+15000).toISOString(),message:'Confirmed',localEnabled:false});
+test('disabled and web status never offer file access',async()=>{const c=createSmartChatMsgAccess({load:async()=>({enabled:false}),session:()=> 'a'});await c.refresh();assert.doesNotMatch(c.render(),/type="checkbox"/);c.reset();});
+test('desktop opt-in is explicit and confirmed; account switch discards replies',async()=>{let resolve,key='a';const c=createSmartChatMsgAccess({desktop:true,session:()=>key,load:()=>new Promise(r=>resolve=r)});const pending=c.refresh();await new Promise(r=>setImmediate(r));key='b';c.reset();resolve(capability());await pending;assert.doesNotMatch(c.render(),/type="checkbox"/);});
+test('confirmed desktop offers opt-in while web never does',async()=>{for(const desktop of [true,false]){const c=createSmartChatMsgAccess({desktop,session:()=> 'a',load:async()=>capability()});await c.refresh();assert.equal(c.render().includes('type="checkbox"'),desktop);assert.match(c.render(),/No SmartChatMsg files are read or watched/);c.reset();}});
+test('expiry and cancellation clear an opted-in capability',async()=>{let expire;const c=createSmartChatMsgAccess({desktop:true,session:()=> 'a',load:async()=>({...capability(),localEnabled:true}),schedule:fn=>{expire=fn;return 1;},unschedule:()=>{}});await c.refresh();assert.match(c.render(),/checked/);expire();assert.doesNotMatch(c.render(),/type="checkbox"/);});
+
+test('desktop and web keep the same controller and use the correct signed-in field',async()=>{
+ const fs=await import('node:fs/promises');
+ const desktop=await fs.readFile(new URL('./smartchatmsg-access.js',import.meta.url),'utf8');
+ const web=await fs.readFile(new URL('../../../../NodeJS/GuildSync-Backend-Server/web/src/smartchatmsg-access.js',import.meta.url),'utf8');assert.equal(desktop,web);
+ for(const url of ['./main.js','../../../../NodeJS/GuildSync-Backend-Server/web/src/main.js']){
+  const main=await fs.readFile(new URL(url,import.meta.url),'utf8');assert.match(main,/session:\(\)=>socket\?\.connected&&guildSyncSession\.logged_in&&guildSyncSession\.allowed/);assert.match(main,/smartChatMsgAccess\.reset\(\)/);
+ }
+});
