@@ -1,42 +1,115 @@
-import {ChannelType, PermissionFlagsBits} from 'discord.js';
+import {ChannelFlags, ChannelType, PermissionFlagsBits} from 'discord.js';
 
 // Discord rejects a message over 2,000 characters. The margin leaves room for
 // the code fences and the header the caller may add around a chunk.
 export const DISCORD_MESSAGE_LIMIT = 1900;
 
 const POSTABLE_TYPES = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement]);
+const THREAD_TYPES = new Set([
+  ChannelType.GuildNewsThread,
+  ChannelType.GuildPublicThread,
+  ChannelType.GuildPrivateThread
+]);
+const OBFUSCATED_FLAG = ChannelFlags.ChannelObfuscated;
 
-// Splits on a line break where one is available, so a transcript is never cut
-// in the middle of a message when it can be avoided.
+// Discord hides channels the bot cannot view by setting this flag and replacing
+// the name with a placeholder. Trust the flag, not the name.
+function isObfuscated(channel) {
+  const flags = channel?.flags;
+  if (!flags) return false;
+  if (typeof flags.has === 'function') return flags.has(OBFUSCATED_FLAG);
+  const bits = Number(flags.bitfield ?? flags);
+  return Number.isFinite(bits) && (bits & OBFUSCATED_FLAG) === OBFUSCATED_FLAG;
+}
+
+function permissionsFor(channel, who) {
+  try { return channel?.permissionsFor?.(who) || null; }
+  catch { return null; }
+}
+
+function canBotPost(channel, botMember) {
+  if (!channel || isObfuscated(channel)) return false;
+  const permissions = permissionsFor(channel, botMember);
+  if (!permissions?.has?.(PermissionFlagsBits.ViewChannel)) return false;
+  if (THREAD_TYPES.has(channel.type)) {
+    return !channel.archived && !channel.locked && permissions.has(PermissionFlagsBits.SendMessagesInThreads);
+  }
+  return POSTABLE_TYPES.has(channel.type) && permissions.has(PermissionFlagsBits.SendMessages);
+}
+
+function memberCanView(channel, member) {
+  if (!member) return true;
+  return Boolean(permissionsFor(channel, member)?.has?.(PermissionFlagsBits.ViewChannel));
+}
+
+// Packs complete chat messages into each Discord message. A message that does
+// not fit moves whole to the next Discord message. Only a single chat message
+// longer than the limit is split, and its pieces stay on their own so the next
+// chat message starts a fresh Discord message.
 export function splitDiscordText(text, limit = DISCORD_MESSAGE_LIMIT) {
   const source = String(text ?? '').replace(/\r\n/g, '\n').trim();
   if (!source) return [];
 
   const size = Math.max(1, Number(limit) || DISCORD_MESSAGE_LIMIT);
   const chunks = [];
-  let rest = source;
+  let current = '';
 
-  while (rest.length > size) {
-    let cut = rest.lastIndexOf('\n', size);
-    if (cut <= 0) cut = size;
-    chunks.push(rest.slice(0, cut).trimEnd());
-    rest = rest.slice(cut).replace(/^\n/, '');
+  const flush = () => {
+    const value = current.trimEnd();
+    if (value.trim()) chunks.push(value);
+    current = '';
+  };
+
+  for (const line of source.split('\n')) {
+    if (line.length > size) {
+      flush();
+      for (let start = 0; start < line.length; start += size) {
+        const part = line.slice(start, start + size);
+        if (part.trim()) chunks.push(part);
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length <= size) current = candidate;
+    else {
+      flush();
+      current = line;
+    }
   }
 
-  if (rest.trim()) chunks.push(rest.trim());
-  return chunks.filter(Boolean);
+  flush();
+  return chunks;
 }
 
 // Only channels the bot can post in and the requesting member can read: a
 // transcript must never be offered for a channel the member cannot see.
+// Active threads are grouped under their parent channel.
 export function listPostableChannels(guild, member) {
   if (!guild?.channels?.cache) return [];
 
-  return [...guild.channels.cache.values()]
+  const botMember = guild.members?.me;
+  const channels = [...guild.channels.cache.values()];
+  const threadsByParent = new Map();
+
+  for (const channel of channels) {
+    if (!THREAD_TYPES.has(channel.type) || !channel.parentId) continue;
+    if (!canBotPost(channel, botMember) || !memberCanView(channel, member)) continue;
+    const parentId = String(channel.parentId);
+    const threads = threadsByParent.get(parentId) || [];
+    threads.push({id: String(channel.id), name: String(channel.name || '')});
+    threadsByParent.set(parentId, threads);
+  }
+
+  return channels
     .filter(channel => POSTABLE_TYPES.has(channel.type))
-    .filter(channel => channel.permissionsFor(guild.members?.me)?.has(PermissionFlagsBits.SendMessages))
-    .filter(channel => !member || channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel))
-    .map(channel => ({id: String(channel.id), name: String(channel.name || '')}))
+    .filter(channel => canBotPost(channel, botMember))
+    .filter(channel => memberCanView(channel, member))
+    .map(channel => ({
+      id: String(channel.id),
+      name: String(channel.name || ''),
+      threads: (threadsByParent.get(String(channel.id)) || []).sort((a, b) => a.name.localeCompare(b.name))
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -94,9 +167,10 @@ export function registerGuildChatTranscriptSocket(socket, {getGuild, log = () =>
       const channel = guild.channels?.cache?.get(channelId)
         || await guild.channels?.fetch(channelId).catch(() => null);
 
-      if (!channel) throw new Error('That Discord channel was not found.');
+      if (!channel) throw new Error('That Discord channel or thread was not found.');
+      if (isObfuscated(channel)) throw new Error('That Discord channel is not available to the bot.');
 
-      if (!channel.permissionsFor(guild.members?.me)?.has(PermissionFlagsBits.SendMessages)) {
+      if (!canBotPost(channel, guild.members?.me)) {
         throw new Error(`The bot cannot post in #${channel.name}.`);
       }
 
@@ -105,7 +179,7 @@ export function registerGuildChatTranscriptSocket(socket, {getGuild, log = () =>
         ? guild.members?.cache?.get(userId) || await guild.members?.fetch(userId).catch(() => null)
         : null;
 
-      if (!member || !channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel)) {
+      if (!member || !permissionsFor(channel, member)?.has?.(PermissionFlagsBits.ViewChannel)) {
         throw new Error(`You cannot see #${channel.name}, so the transcript was not posted.`);
       }
 
