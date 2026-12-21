@@ -10467,6 +10467,7 @@ function openUserSettingsDialog() {
 }
 
 function closeUserSettingsDialog() {
+  if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   userSettingsDialogOpen = false;
   userSettingsSaving = false;
   userSettingsError = '';
