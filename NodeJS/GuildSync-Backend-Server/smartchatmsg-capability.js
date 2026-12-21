@@ -2,13 +2,13 @@ import {canPublishSmartChatMsg} from './smartchatmsg-publish-access.js';
 const roles = new Set(['viewer','user','admin']);
 const numericID = value => /^[1-9][0-9]{0,31}$/.test(String(value || ''));
 const enabled = env => String(env.GUILDSYNC_SMARTCHATMSG_ENABLED || '').toLowerCase() === 'true';
-const identity = c => JSON.stringify([c.sub,c.role,c.user_switch?.epoch,c.user_switch?.revision,c.user_switch?.active]);
+const identity = c => JSON.stringify([c.sub,c.jti,c.role,c.actual_role,c.user_switch?.epoch,c.user_switch?.revision,c.user_switch?.active]);
 
 export function createSmartChatMsgCapability({db,env=process.env,fetchImpl=fetch,now=Date.now}={}) {
  let generation=0,cache=null,pending=null;
  const controllers=new Set();
  const invalidate=()=>{generation++;cache=null;pending=null;for(const controller of controllers)controller.abort();controllers.clear();};
- const base=(claims,message)=>({enabled:enabled(env),available:false,userId:String(claims.sub||''),guildId:'',validUntil:null,message,canPublish:false});
+ const base=(claims,message)=>({enabled:enabled(env),available:false,userId:String(claims.sub||''),accountContext:JSON.stringify([claims.role,claims.actual_role,claims.user_switch?.epoch,claims.user_switch?.revision,Boolean(claims.user_switch?.active)]),guildId:'',validUntil:null,message,canPublish:false});
  async function get(claims={}) {
   if(!roles.has(claims.role)||!numericID(claims.sub))return base(claims,'Approved GuildSync access is required.');
   if(!enabled(env))return base(claims,'SmartChatMsg integration is disabled by an administrator.');

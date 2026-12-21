@@ -78,3 +78,5 @@ test('native HTTP capability requires current approved authentication and preven
   await handler({token:authorized?'session':''},res);assert.equal(cache,'no-store');assert.equal(status,authorized?200:401);assert.equal(result.ok,authorized);if(!authorized)assert.equal(s.requests.length,0);
  }
 });
+
+test('capability rejects an underlying role change even when the displayed role stays the same',async()=>{const s=setup(),handlers={};let checks=0;registerSmartChatMsgCapabilitySocket({guildSyncAuthenticated:true,guildSyncAuthType:'GuildSync user',guildSyncToken:'session',on:(event,handler)=>handlers[event]=handler},s.service,{verify:async()=>({...claims,actual_role:++checks===1?'admin':'user'})});let reply;await handlers['guildsync:request-smartchatmsg-capability']({},r=>reply=r);assert.equal(reply.ok,false);});

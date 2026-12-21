@@ -60,7 +60,7 @@ func scmEditAccount(t *testing.T, source string, edit func(map[string]any)) stri
 	}
 	a := scmMap(scmClone(scmAt(doc.Root, []string{"Default", "@one", "$AccountWide"})))
 	edit(a)
-	out, e := doc.patchAccount("@one", a, []string{"commands", "messages", "commandGuildSettings", "chatChannels", "guildSyncPublications"})
+	out, e := doc.patchAccount("@one", a, []string{"commands", "messages", "commandGuildSettings", "chatChannels", "guildSyncPublications", "privateLatest"})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -1,253 +1,31 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
-	"sync"
 	"time"
 )
 
-type smartChatMsgSyncPreference struct {
-	Enabled bool   `json:"enabled"`
-	Account string `json:"account"`
+// Both entry points use the same prepare, reread, backup, final safety checks,
+// atomic commit and verification. There is no automatic publisher or file watcher.
+func (a *App) installSmartChatMsgAutomatically(ctx context.Context, account string) SmartChatMsgApplyResult {
+	return a.installSmartChatMsgAutomaticallyFor(ctx, account, a.GetSmartChatMsgAccess(), "", "")
 }
-type SmartChatMsgSyncStatus struct {
-	Enabled         bool      `json:"enabled"`
-	State           string    `json:"state"`
-	Message         string    `json:"message"`
-	Account         string    `json:"account"`
-	GuildID         string    `json:"guildId"`
-	Revision        string    `json:"revision"`
-	PendingRevision string    `json:"pendingRevision"`
-	LastSuccess     time.Time `json:"lastSuccess"`
-}
-type smartChatMsgSyncWorker struct {
-	ctx                     context.Context
-	cancel                  context.CancelFunc
-	trigger                 chan struct{}
-	token, account, guildID string
-	userID                  string
-	mu                      sync.Mutex
-	status                  SmartChatMsgSyncStatus
-	nextCheck, retryAt      time.Time
-	pending                 bool
-	loadSession             func() (GuildSyncSession, error)
-	access                  func() SmartChatMsgAccess
-	eso                     func() ESORunningStatus
-	catalog                 func(context.Context, SmartChatMsgAccess, string) (SmartChatMsgCatalog, error)
-	apply                   func(context.Context, SmartChatMsgAccess, SmartChatMsgCatalog, string, string) (bool, error)
-}
-
-func (w *smartChatMsgSyncWorker) snapshot() SmartChatMsgSyncStatus {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.status
-}
-func (w *smartChatMsgSyncWorker) set(state, message string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.status.Enabled = true
-	w.status.State = state
-	w.status.Message = message
-	w.status.Account = w.account
-	w.status.GuildID = w.guildID
-}
-func (w *smartChatMsgSyncWorker) failed(message string) {
-	w.retryAt = time.Now().Add(time.Minute)
-	w.set("error", message)
-}
-func (w *smartChatMsgSyncWorker) cycle(force bool) {
-	if w.ctx.Err() != nil {
-		return
+func (a *App) installSmartChatMsgAutomaticallyFor(ctx context.Context, account string, scope SmartChatMsgAccess, path, revision string) SmartChatMsgApplyResult {
+	plan := a.prepareSmartChatMsgUpdate(ctx, account, "automatic")
+	if !plan.OK {
+		return SmartChatMsgApplyResult{State: plan.State, Message: plan.Message}
 	}
-	session, e := w.loadSession()
-	if e != nil || !session.LoggedIn || !session.Allowed || session.Token != w.token || !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(time.Now()) {
-		w.set("stopped", "Account session changed; automatic updates stopped.")
-		if w.cancel != nil {
-			w.cancel()
-		}
-		return
-	}
-	now := time.Now()
-	if !force && !w.pending && now.Before(w.nextCheck) {
-		return
-	}
-	if !force && now.Before(w.retryAt) {
-		return
-	}
-	eso := w.eso()
-	blocked := esoStatusBlocksSavedVarsWrites(eso)
-	if !force && now.Before(w.nextCheck) && (!w.pending || blocked) {
-		if w.pending {
-			if eso.Error != "" {
-				w.set("detection_unknown", "ESO status is unknown. Published updates remain queued.")
-			} else {
-				w.set("waiting_for_eso", "Published updates are queued. Quit ESO to apply them.")
-			}
-		}
-		return
-	}
-	access := w.access()
-	if w.ctx.Err() != nil {
-		return
-	}
-	if !access.Enabled || !access.Available || !access.LocalEnabled || access.GuildID != w.guildID || access.UserID != w.userID {
-		w.failed("SmartChatMsg access is unavailable; no SavedVariables changes were made.")
-		return
-	}
-	w.set("checking", "Checking the published database catalog…")
-	catalog, e := w.catalog(w.ctx, access, w.token)
-	if w.ctx.Err() != nil {
-		return
-	}
-	if e != nil {
-		w.failed("Published updates could not be retrieved. GuildSync will retry.")
-		return
-	}
-	w.nextCheck = now.Add(time.Minute)
-	w.retryAt = time.Time{}
-	if catalog.GuildID != w.guildID || !scmRevision(catalog.Revision) {
-		w.failed("Published catalog identity/revision is invalid.")
-		return
-	}
-	if catalog.Revision == "0" && len(catalog.Commands) == 0 {
-		w.pending = false
-		w.set("up_to_date", "No published catalog exists yet; local data was not changed.")
-		return
-	}
-	w.mu.Lock()
-	w.status.PendingRevision = catalog.Revision
-	w.mu.Unlock()
-	w.pending = true
-	eso = w.eso()
-	if esoStatusBlocksSavedVarsWrites(eso) {
-		if eso.Error != "" {
-			w.set("detection_unknown", "ESO status is unknown. Published updates remain queued.")
-		} else {
-			w.set("waiting_for_eso", "Published updates are queued. Quit ESO to apply them.")
-		}
-		return
-	}
-	changed, e := w.apply(w.ctx, access, catalog, w.account, w.token)
-	if w.ctx.Err() != nil {
-		return
-	}
-	if e != nil {
-		w.failed(e.Error())
-		return
-	}
-	w.pending = false
-	w.mu.Lock()
-	w.status.Revision = catalog.Revision
-	w.status.PendingRevision = ""
-	w.status.LastSuccess = time.Now().UTC()
-	w.mu.Unlock()
-	if changed {
-		w.set("applied", "Published updates applied. Local enabled/disabled choices were preserved.")
-	} else {
-		w.set("up_to_date", "Published definitions are up to date; no file rewrite was needed.")
-	}
-}
-func (w *smartChatMsgSyncWorker) run() {
-	w.cycle(true)
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-w.ctx.Done():
-			return
-		case <-ticker.C:
-			w.cycle(false)
-		case <-w.trigger:
-			w.cycle(true)
-		}
-	}
-}
-func smartChatMsgSyncPreferencesPath(r *smartChatMsgRuntime) (string, error) {
-	path, e := r.preferencesPath()
-	if e != nil {
-		return "", e
-	}
-	return filepath.Join(filepath.Dir(path), "smartchatmsg-sync.json"), nil
-}
-func readSmartChatMsgSyncPreferences(r *smartChatMsgRuntime) (map[string]smartChatMsgSyncPreference, error) {
-	path, e := smartChatMsgSyncPreferencesPath(r)
-	if e != nil {
-		return nil, e
-	}
-	file, e := os.Open(path)
-	if os.IsNotExist(e) {
-		return map[string]smartChatMsgSyncPreference{}, nil
-	}
-	if e != nil {
-		return nil, e
-	}
-	defer file.Close()
-	bytes, e := io.ReadAll(io.LimitReader(file, 65537))
-	if e != nil || len(bytes) > 65536 {
-		return nil, fmt.Errorf("automatic-update preferences exceed their limit")
-	}
-	var values map[string]smartChatMsgSyncPreference
-	if e = json.Unmarshal(bytes, &values); e != nil {
-		return nil, e
-	}
-	if values == nil {
-		values = map[string]smartChatMsgSyncPreference{}
-	}
-	return values, nil
-}
-func writeSmartChatMsgSyncPreference(r *smartChatMsgRuntime, access SmartChatMsgAccess, value smartChatMsgSyncPreference) error {
-	values, e := readSmartChatMsgSyncPreferences(r)
-	if e != nil {
-		return e
-	}
-	values[access.UserID+":"+access.GuildID] = value
-	bytes, e := json.MarshalIndent(values, "", "  ")
-	if e != nil || len(bytes) > 65536 {
-		return fmt.Errorf("automatic-update preferences exceed their limit")
-	}
-	path, e := smartChatMsgSyncPreferencesPath(r)
-	if e != nil {
-		return e
-	}
-	if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
-		return e
-	}
-	file, e := os.CreateTemp(filepath.Dir(path), ".smartchatmsg-sync-*")
-	if e != nil {
-		return e
-	}
-	temp := file.Name()
-	defer os.Remove(temp)
-	if _, e = file.Write(bytes); e != nil {
-		file.Close()
-		return e
-	}
-	if e = file.Sync(); e != nil {
-		file.Close()
-		return e
-	}
-	if e = file.Close(); e != nil {
-		return e
-	}
-	return os.Rename(temp, path)
-}
-func (a *App) smartChatMsgESOStatus() ESORunningStatus {
+	defer a.CancelSmartChatMsgMergePlan(plan.PlanID)
 	r := a.smartChatMsgRuntime()
-	if r.esoStatus != nil {
-		return r.esoStatus()
+	r.manualMu.Lock()
+	p := r.manualPlan
+	valid := p != nil && p.id == plan.PlanID && scmAccessMatchesPlan(scope, p) && (path == "" || filepath.Clean(path) == filepath.Clean(p.path)) && (revision == "" || revision == p.catalog.Revision)
+	r.manualMu.Unlock()
+	if !valid {
+		return scmManualResult(scmManualFail("conflict", "The publication, account, guild or folder changed. Review the latest update manually."))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return esoProcessStatus(runtime.GOOS, func(name string, args ...string) ([]byte, error) { return scmProcessCommand(ctx, name, args...) })
+	return a.applySmartChatMsgUpdate(ctx, plan.PlanID, "automatic")
 }
 func (a *App) StopSmartChatMsgSync() bool { a.stopSmartChatMsgSync(); return true }
 func (a *App) stopSmartChatMsgSync() uint64 {
@@ -263,7 +41,7 @@ func (a *App) stopSmartChatMsgSync() uint64 {
 		worker.cancel()
 	}
 	r.syncMu.Unlock()
-	a.CancelSmartChatMsgAccess()
+	a.cancelSmartChatMsgOperation("automatic")
 	return generation
 }
 func (a *App) GetSmartChatMsgSyncStatus() SmartChatMsgSyncStatus {
@@ -272,7 +50,7 @@ func (a *App) GetSmartChatMsgSyncStatus() SmartChatMsgSyncStatus {
 	r.syncMu.Lock()
 	defer r.syncMu.Unlock()
 	if e != nil || !session.LoggedIn || !session.Allowed || session.Token == "" || session.Token != r.syncOwner {
-		return SmartChatMsgSyncStatus{State: "stopped", Message: "Connect using your own approved account to check automatic updates."}
+		return SmartChatMsgSyncStatus{State: "stopped", Message: "Connect with your own approved account to check automatic updates."}
 	}
 	if r.syncWorker != nil {
 		return r.syncWorker.snapshot()
@@ -280,164 +58,183 @@ func (a *App) GetSmartChatMsgSyncStatus() SmartChatMsgSyncStatus {
 	return r.syncStatus
 }
 func (a *App) StartSmartChatMsgSync() SmartChatMsgSyncStatus {
-	return a.startSmartChatMsgSync(0, false)
+	return a.startSmartChatMsgSync(a.stopSmartChatMsgSync())
 }
-func (a *App) startSmartChatMsgSync(expected uint64, guarded bool) SmartChatMsgSyncStatus {
+func (a *App) startSmartChatMsgSync(generation uint64) SmartChatMsgSyncStatus {
 	r := a.smartChatMsgRuntime()
-	r.syncMu.Lock()
-	if guarded && r.syncGeneration != expected {
-		r.syncMu.Unlock()
-		return a.GetSmartChatMsgSyncStatus()
-	}
-	r.syncGeneration++
-	generation := r.syncGeneration
-	prior := r.syncWorker
-	r.syncWorker = nil
-	r.syncOwner = ""
-	r.syncStatus = SmartChatMsgSyncStatus{State: "stopped", Message: "Automatic updates are stopped."}
-	if prior != nil {
-		prior.cancel()
-	}
-	r.syncMu.Unlock()
-	a.CancelSmartChatMsgAccess()
 	access := a.GetSmartChatMsgAccess()
 	session, e := r.loadSession()
-	if e != nil || !access.Enabled || !access.Available || !access.LocalEnabled || session.Token == "" || session.Token != access.sessionToken {
+	if e != nil || !access.Enabled || !access.Available || !access.LocalEnabled || access.AccountContext == "" || session.Token != access.sessionToken {
 		return a.GetSmartChatMsgSyncStatus()
 	}
 	values, e := readSmartChatMsgSyncPreferences(r)
 	if e != nil {
-		return SmartChatMsgSyncStatus{State: "error", Message: "Automatic-update preferences could not be read."}
+		return SmartChatMsgSyncStatus{State: "needs_review", Message: "Needs review — automatic-update state could not be read."}
 	}
-	preference := values[access.UserID+":"+access.GuildID]
+	record := values[access.UserID+":"+access.GuildID]
+	record.IntervalSeconds = scmSyncInterval(record.IntervalSeconds)
 	r.syncMu.Lock()
 	defer r.syncMu.Unlock()
-	if r.syncGeneration != generation {
+	if generation != r.syncGeneration {
 		return SmartChatMsgSyncStatus{State: "stopped", Message: "Automatic-update startup was cancelled."}
 	}
-	r.mu.Lock()
-	valid := r.generation == access.generation && r.access.Available && r.access.LocalEnabled && r.access.ValidUntil.After(time.Now())
-	r.mu.Unlock()
-	if !valid {
-		return SmartChatMsgSyncStatus{State: "stopped", Message: "Automatic-update capability changed during startup."}
+	current, e := r.loadSession()
+	if e != nil || current.Token != session.Token {
+		return SmartChatMsgSyncStatus{State: "stopped", Message: "Account changed during startup."}
 	}
 	r.syncOwner = session.Token
 	r.syncScope = access
-	r.syncStatus = SmartChatMsgSyncStatus{State: "disabled", Message: "Automatic published updates are off.", Account: preference.Account, GuildID: access.GuildID}
-	if !preference.Enabled || preference.Account == "" {
+	r.syncStatus = SmartChatMsgSyncStatus{State: "disabled", Message: "Automatic updates are off.", Account: record.Account, GuildID: access.GuildID, IntervalSeconds: record.IntervalSeconds}
+	if !record.Enabled {
+		return r.syncStatus
+	}
+	// Earlier subscriptions have no pinned path: require explicit re-enabling,
+	// rather than silently applying to a newly selected SavedVariables folder.
+	if record.Account == "" || record.FilePath == "" || filepath.Clean(record.FilePath) != filepath.Clean(filepath.Join(getSavedVarsDir(), "SmartChatMsg.lua")) {
+		r.syncStatus.State = "needs_review"
+		r.syncStatus.Enabled = true
+		r.syncStatus.Message = "Needs review — select the account and enable the subscription again to confirm this folder."
 		return r.syncStatus
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	worker := &smartChatMsgSyncWorker{ctx: ctx, cancel: cancel, trigger: make(chan struct{}, 1), token: session.Token, account: preference.Account, guildID: access.GuildID, userID: access.UserID, loadSession: r.loadSession, access: a.GetSmartChatMsgAccess, eso: a.smartChatMsgESOStatus, catalog: a.fetchSmartChatMsgCatalog, apply: a.applySmartChatMsgCatalog, status: SmartChatMsgSyncStatus{Enabled: true, State: "starting", Message: "Starting automatic published updates…", Account: preference.Account, GuildID: access.GuildID}}
+	worker := &smartChatMsgSyncWorker{ctx: ctx, cancel: cancel, trigger: make(chan struct{}, 1), record: record, guildID: access.GuildID, now: time.Now, eso: a.smartChatMsgESOStatus}
+	worker.valid = func() bool {
+		current, e := r.loadSession()
+		if e != nil || !current.LoggedIn || !current.Allowed || current.Token != session.Token || !current.ExpiresAt.IsZero() && !current.ExpiresAt.After(time.Now()) {
+			return false
+		}
+		if filepath.Clean(filepath.Join(getSavedVarsDir(), "SmartChatMsg.lua")) != filepath.Clean(record.FilePath) {
+			return false
+		}
+		path, e := r.preferencesPath()
+		if e != nil {
+			return false
+		}
+		prefs, e := readSmartChatMsgPreferences(path)
+		return e == nil && prefs[access.UserID+":"+access.GuildID]
+	}
+	worker.revision = func(ctx context.Context) (scmRevisionInfo, error) { return a.fetchSmartChatMsgRevision(ctx, access) }
+	worker.persist = func(value smartChatMsgSyncPreference) error {
+		r.syncMu.Lock()
+		defer r.syncMu.Unlock()
+		if r.syncGeneration != generation || ctx.Err() != nil {
+			return context.Canceled
+		}
+		return writeSmartChatMsgSyncPreference(r, access, value)
+	}
+	worker.install = func(ctx context.Context, account string) SmartChatMsgApplyResult {
+		return a.installSmartChatMsgAutomaticallyFor(ctx, account, access, record.FilePath, worker.record.PendingRevision)
+	}
+	worker.set("checking", "Checking for published updates…")
 	r.syncWorker = worker
 	go worker.run()
 	return worker.snapshot()
 }
 func (a *App) SetSmartChatMsgAutomaticUpdates(enabled bool, account string) SmartChatMsgSyncStatus {
-	if !enabled {
-		r := a.smartChatMsgRuntime()
-		session, e := r.loadSession()
-		r.syncMu.Lock()
-		scope, owner := r.syncScope, r.syncOwner
-		r.syncMu.Unlock()
-		generation := a.stopSmartChatMsgSync()
-		if e == nil && owner != "" && session.Token == owner && smartChatMsgID.MatchString(scope.UserID) && smartChatMsgID.MatchString(scope.GuildID) {
-			r.syncMu.Lock()
-			if r.syncGeneration != generation {
-				r.syncMu.Unlock()
-				return a.GetSmartChatMsgSyncStatus()
-			}
-			r.mu.Lock()
-			e = writeSmartChatMsgSyncPreference(r, scope, smartChatMsgSyncPreference{Account: account})
-			r.mu.Unlock()
-			if e != nil {
-				r.syncMu.Unlock()
-				return SmartChatMsgSyncStatus{State: "error", Message: "Updates stopped, but the disabled preference could not be saved."}
-			}
-			r.syncOwner = owner
-			r.syncScope = scope
-			r.syncStatus = SmartChatMsgSyncStatus{State: "disabled", Message: "Automatic published updates are off.", Account: account, GuildID: scope.GuildID}
-			status := r.syncStatus
-			r.syncMu.Unlock()
-			return status
-		}
-	}
-
-	requestGeneration := a.stopSmartChatMsgSync()
+	return a.ConfigureSmartChatMsgAutomaticUpdates(enabled, account, 60)
+}
+func (a *App) ConfigureSmartChatMsgAutomaticUpdates(enabled bool, account string, intervalSeconds int) SmartChatMsgSyncStatus {
 	r := a.smartChatMsgRuntime()
-	if enabled {
-		preview := a.PreviewSmartChatMsg(account)
-		if !preview.OK {
-			return SmartChatMsgSyncStatus{State: "error", Message: "Preview local data and select a valid ESO account before enabling automatic updates."}
+	r.syncMu.Lock()
+	scope, owner := r.syncScope, r.syncOwner
+	r.syncMu.Unlock()
+	generation := a.stopSmartChatMsgSync()
+	fail := func(message string) SmartChatMsgSyncStatus {
+		return SmartChatMsgSyncStatus{State: "needs_review", Message: message}
+	}
+	session, e := r.loadSession()
+	if !enabled && e == nil && owner != "" && session.Token == owner && smartChatMsgID.MatchString(scope.UserID) && smartChatMsgID.MatchString(scope.GuildID) {
+		r.syncMu.Lock()
+		defer r.syncMu.Unlock()
+		if generation != r.syncGeneration {
+			return fail("Subscription change was cancelled.")
 		}
-		account = preview.Account
+		values, e := readSmartChatMsgSyncPreferences(r)
+		if e != nil {
+			return fail("Updates stopped, but the subscription state could not be read.")
+		}
+		value := values[scope.UserID+":"+scope.GuildID]
+		value.Enabled = false
+		if e = writeSmartChatMsgSyncPreference(r, scope, value); e != nil {
+			return fail("Updates stopped, but the disabled subscription could not be saved.")
+		}
+		r.syncOwner = owner
+		r.syncScope = scope
+		r.syncStatus = SmartChatMsgSyncStatus{State: "disabled", Message: "Automatic updates are off.", Account: value.Account, GuildID: scope.GuildID, IntervalSeconds: scmSyncInterval(value.IntervalSeconds)}
+		return r.syncStatus
+	}
+	if !enabled {
+		return fail("Updates stopped. Reconnect with the subscription owner to save the disabled preference.")
+	}
+	r.manualMu.Lock()
+	busy := r.manualBusy || r.manualPlan != nil
+	r.manualMu.Unlock()
+	if busy {
+		return fail("Finish or cancel the manual review before enabling automatic updates.")
+	}
+	preview := a.PreviewSmartChatMsg(account)
+	if !preview.OK {
+		return fail("Preview local data and explicitly select the ESO account before enabling updates.")
 	}
 	access := a.GetSmartChatMsgAccess()
-	if !access.Enabled || !access.Available || enabled && !access.LocalEnabled {
-		return SmartChatMsgSyncStatus{State: "error", Message: "Integration/file access could not be confirmed. Automatic updates are stopped for this session."}
+	if !access.Enabled || !access.Available || !access.LocalEnabled || access.AccountContext == "" {
+		return fail("Integration and file access could not be confirmed.")
 	}
+	file, _, path, e := a.openSmartChatMsgPreviewFile(access)
+	if e != nil {
+		return fail("The selected file could not be opened.")
+	}
+	data, e := scmReadSnapshot(file)
+	file.Close()
+	if e != nil {
+		return fail("The selected file could not be read.")
+	}
+	root, e := parseSmartChatMsgLua(string(data))
+	if e != nil {
+		return fail("Local data needs review.")
+	}
+	accountData := scmMap(scmAt(root, []string{"Default", preview.Account, "$AccountWide"}))
+	if accountData == nil {
+		return fail("The ESO account could not be confirmed.")
+	}
+	installed := scmString(scmMap(scmMap(accountData["guildSyncPublications"])[access.GuildID])["revision"])
+	if installed != "" && !scmRevision(installed) {
+		return fail("Installed revision needs review.")
+	}
+	value := smartChatMsgSyncPreference{Enabled: true, Account: preview.Account, FilePath: path, IntervalSeconds: scmSyncInterval(intervalSeconds), InstalledRevision: installed}
 	r.syncMu.Lock()
-	if r.syncGeneration != requestGeneration {
+	if generation != r.syncGeneration {
 		r.syncMu.Unlock()
-		return a.GetSmartChatMsgSyncStatus()
+		return fail("Subscription change was cancelled.")
 	}
-	r.mu.Lock()
-	if r.generation != access.generation || !r.access.ValidUntil.After(time.Now()) {
-		r.mu.Unlock()
+	current, e := r.loadSession()
+	if e != nil || current.Token != access.sessionToken {
 		r.syncMu.Unlock()
-		return SmartChatMsgSyncStatus{State: "error", Message: "Account capability changed; retry."}
+		return fail("Account changed before saving the subscription.")
 	}
-	e := writeSmartChatMsgSyncPreference(r, access, smartChatMsgSyncPreference{Enabled: enabled, Account: account})
-	r.mu.Unlock()
+	e = writeSmartChatMsgSyncPreference(r, access, value)
 	r.syncMu.Unlock()
 	if e != nil {
-		return SmartChatMsgSyncStatus{State: "error", Message: "Automatic-update preference could not be saved."}
+		return fail("The subscription could not be saved.")
 	}
-	return a.startSmartChatMsgSync(requestGeneration, true)
+	return a.startSmartChatMsgSync(generation)
 }
 func (a *App) CheckSmartChatMsgUpdates() SmartChatMsgSyncStatus {
 	r := a.smartChatMsgRuntime()
 	r.syncMu.Lock()
-	worker := r.syncWorker
-	if worker != nil {
+	if r.syncWorker != nil {
 		select {
-		case worker.trigger <- struct{}{}:
+		case r.syncWorker.trigger <- struct{}{}:
 		default:
 		}
 	}
 	r.syncMu.Unlock()
 	return a.GetSmartChatMsgSyncStatus()
 }
-func (a *App) fetchSmartChatMsgCatalog(ctx context.Context, access SmartChatMsgAccess, token string) (SmartChatMsgCatalog, error) {
-	var empty SmartChatMsgCatalog
-	r := a.smartChatMsgRuntime()
-	session, e := r.loadSession()
-	if e != nil || session.Token != token {
-		return empty, fmt.Errorf("account session changed")
+func (a *App) ResumeSmartChatMsgUpdates() SmartChatMsgSyncStatus {
+	status := a.GetSmartChatMsgSyncStatus()
+	if !status.Enabled || status.Account == "" {
+		return status
 	}
-	request, e := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(session.AuthServerURL, "/")+"/api/guildsync/smartchatmsg/catalog", nil)
-	if e != nil {
-		return empty, e
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, e := client.Do(request)
-	if e != nil {
-		return empty, e
-	}
-	defer response.Body.Close()
-	data, e := io.ReadAll(io.LimitReader(response.Body, 2*1024*1024+1))
-	if e != nil || len(data) > 2*1024*1024 || response.StatusCode != 200 {
-		return empty, fmt.Errorf("published catalog unavailable")
-	}
-	var reply struct {
-		OK      bool                `json:"ok"`
-		Catalog SmartChatMsgCatalog `json:"catalog"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if e = decoder.Decode(&reply); e != nil || !reply.OK || reply.Catalog.GuildID != access.GuildID || !scmRevision(reply.Catalog.Revision) {
-		return empty, fmt.Errorf("invalid catalog identity/revision")
-	}
-	return reply.Catalog, nil
+	return a.ConfigureSmartChatMsgAutomaticUpdates(true, status.Account, status.IntervalSeconds)
 }

@@ -1,3 +1,5 @@
+> Superseded implementation plan: the automatic-distribution successor reuses the reviewed manual Apply path; see `2026-12-21-smartchatmsg-automatic-distribution.md`.
+
 # Step 6: published distribution with local-choice preservation
 
 Stack feature/smartchatmsg-published-distribution on step5 PR269. Database publications remain authoritative; this step never publishes local edits. Use the existing protected service API/protocol marker and bound numeric ESO guild, with fresh user/session checks before/after reads. No unrelated branches or production settings change.

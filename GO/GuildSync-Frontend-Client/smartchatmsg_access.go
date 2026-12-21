@@ -16,31 +16,39 @@ import (
 // Capability is fetched natively using the stored GuildSync session. A webview
 // boolean cannot grant access. No SmartChatMsg.lua reads/watches exist in step 3.
 type SmartChatMsgAccess struct {
-	generation   uint64
-	sessionToken string
-	Enabled      bool      `json:"enabled"`
-	Available    bool      `json:"available"`
-	LocalEnabled bool      `json:"localEnabled"`
-	CanPublish   bool      `json:"canPublish"`
-	UserID       string    `json:"userId"`
-	GuildID      string    `json:"guildId"`
-	ValidUntil   time.Time `json:"validUntil"`
-	Message      string    `json:"message"`
+	generation     uint64
+	sessionToken   string
+	AccountContext string    `json:"accountContext"`
+	Enabled        bool      `json:"enabled"`
+	Available      bool      `json:"available"`
+	LocalEnabled   bool      `json:"localEnabled"`
+	CanPublish     bool      `json:"canPublish"`
+	UserID         string    `json:"userId"`
+	GuildID        string    `json:"guildId"`
+	ValidUntil     time.Time `json:"validUntil"`
+	Message        string    `json:"message"`
 }
 type smartChatMsgRuntime struct {
-	mu              sync.Mutex
-	generation      uint64
-	cancel          context.CancelFunc
-	access          SmartChatMsgAccess
-	loadSession     func() (GuildSyncSession, error)
-	preferencesPath func() (string, error)
-	syncMu          sync.Mutex
-	syncWorker      *smartChatMsgSyncWorker
-	syncStatus      SmartChatMsgSyncStatus
-	syncOwner       string
-	syncScope       SmartChatMsgAccess
-	syncGeneration  uint64
-	esoStatus       func() ESORunningStatus
+	mu               sync.Mutex
+	generation       uint64
+	cancel           context.CancelFunc
+	access           SmartChatMsgAccess
+	loadSession      func() (GuildSyncSession, error)
+	preferencesPath  func() (string, error)
+	esoStatus        func() ESORunningStatus
+	manualMu         sync.Mutex
+	manualGeneration uint64
+	manualCancel     context.CancelFunc
+	manualBusy       bool
+	manualPlan       *scmManualPlan
+	manualOwner      string
+	syncMu           sync.Mutex
+	syncGeneration   uint64
+	syncWorker       *smartChatMsgSyncWorker
+	syncStatus       SmartChatMsgSyncStatus
+	syncScope        SmartChatMsgAccess
+	syncOwner        string
+	syncStoreMu      sync.Mutex
 }
 
 var smartChatMsgID = regexp.MustCompile(`^[1-9][0-9]{0,31}$`)
@@ -175,6 +183,7 @@ func writeSmartChatMsgPreferences(path string, preferences map[string]bool) erro
 func (a *App) SetSmartChatMsgFileAccessEnabled(enabled bool) SmartChatMsgAccess {
 	if !enabled {
 		a.StopSmartChatMsgSync()
+		a.CancelSmartChatMsgManualApply()
 	}
 	access := a.GetSmartChatMsgAccess()
 	if !access.Enabled || !access.Available {
@@ -211,4 +220,29 @@ func (a *App) smartChatMsgFileAccessAllowed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.access.Enabled && r.access.Available && r.access.LocalEnabled && r.access.ValidUntil.After(time.Now())
+}
+
+// Settings visibility and short UI leases must not cancel an automatic apply.
+// Logout, disconnect and disabling access explicitly stop the native worker.
+func (a *App) CancelSmartChatMsgSettingsAccess() bool {
+	r := a.smartChatMsgRuntime()
+	r.manualMu.Lock()
+	automatic := r.manualOwner == "automatic"
+	r.manualMu.Unlock()
+	if automatic {
+		return true
+	}
+	return a.CancelSmartChatMsgAccess()
+}
+func (a *App) GetSmartChatMsgSettingsAccess() SmartChatMsgAccess {
+	r := a.smartChatMsgRuntime()
+	r.manualMu.Lock()
+	automatic := r.manualOwner == "automatic"
+	r.manualMu.Unlock()
+	if automatic {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.access
+	}
+	return a.GetSmartChatMsgAccess()
 }

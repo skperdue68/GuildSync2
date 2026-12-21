@@ -72,6 +72,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 func (a *App) ServiceShutdown() error {
 	a.StopSmartChatMsgSync()
+	a.CancelSmartChatMsgManualApply()
 	if a.diagnostics != nil {
 		a.diagnostics.close()
 	}
