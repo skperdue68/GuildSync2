@@ -30,12 +30,13 @@ type SmartChatMsgCommand struct {
 	Messages      []SmartChatMsgMessage `json:"messages"`
 }
 type SmartChatMsgChoice struct {
-	Enabled                 *bool          `json:"enabled"`
-	Paused                  *bool          `json:"paused"`
-	CommandEnabled          *bool          `json:"commandEnabled,omitempty"`
-	CommandPaused           *bool          `json:"commandPaused,omitempty"`
-	ScheduledSendingEnabled *bool          `json:"scheduledSendingEnabled,omitempty"`
-	Schedule                map[string]any `json:"schedule,omitempty"`
+	DisabledMessageIDs      map[string]bool `json:"disabledMessageIds,omitempty"`
+	Enabled                 *bool           `json:"enabled"`
+	Paused                  *bool           `json:"paused"`
+	CommandEnabled          *bool           `json:"commandEnabled,omitempty"`
+	CommandPaused           *bool           `json:"commandPaused,omitempty"`
+	ScheduledSendingEnabled *bool           `json:"scheduledSendingEnabled,omitempty"`
+	Schedule                map[string]any  `json:"schedule,omitempty"`
 }
 type SmartChatMsgChoices struct {
 	Commands map[string]SmartChatMsgChoice `json:"commands"`
@@ -215,6 +216,16 @@ func parseSmartChatMsgPreview(source, account, guildID string) (SmartChatMsgPrev
 			return p, fmt.Errorf("command guild ID conflicts with saved roster")
 		}
 		out := SmartChatMsgCommand{ID: id, Name: scmString(c["name"]), DisplayName: scmString(c["displayName"]), OutputChannel: scmString(s["outputChannel"]), RunAt: scmString(s["runAt"]), Settings: scmPick(s, scmSettings), Messages: []SmartChatMsgMessage{}}
+		channelCount := 0
+		for guild, value := range scmMap(scmMap(a["chatChannels"])[id]) {
+			if norm(guild) == norm(p.GuildName) {
+				channelCount++
+				out.OutputChannel = scmString(value)
+			}
+		}
+		if channelCount > 1 {
+			return p, fmt.Errorf("ambiguous command output channel")
+		}
 		if out.Name == "" {
 			return p, fmt.Errorf("command has no name")
 		}
@@ -228,6 +239,14 @@ func parseSmartChatMsgPreview(source, account, guildID string) (SmartChatMsgPrev
 		}
 		choice.CommandEnabled = base.Enabled
 		choice.CommandPaused = base.Paused
+		if disabled := scmMap(s["disabledMessageIds"]); disabled != nil {
+			choice.DisabledMessageIDs = map[string]bool{}
+			for messageID, value := range disabled {
+				if flag, ok := value.(bool); ok {
+					choice.DisabledMessageIDs[messageID] = flag
+				}
+			}
+		}
 		choice.ScheduledSendingEnabled, e = scmFlag(s, "scheduledSendingEnabled")
 		if e != nil {
 			return p, e

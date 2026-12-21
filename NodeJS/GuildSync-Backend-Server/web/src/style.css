@@ -8150,3 +8150,5 @@ body {
 .smartchatmsg-preview-actions{display:flex;gap:10px;margin:10px 0}.smartchatmsg-preview{margin-top:12px;overflow-wrap:anywhere}.smartchatmsg-preview select{max-width:100%}.smartchatmsg-preview-list,.smartchatmsg-preview pre{max-height:360px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap}.smartchatmsg-preview details{padding:10px 0;border-top:1px solid #334155}.smartchatmsg-preview-message{padding:8px;margin:6px 0;background:#0f172a;border-radius:6px}.smartchatmsg-settings>button{margin-top:12px}
 
 .smartchatmsg-publication{margin-top:16px;border:1px solid #3b82f6;border-radius:8px;padding:14px;overflow-wrap:anywhere}.smartchatmsg-publication-review{max-height:420px;overflow:auto;overscroll-behavior:contain}.smartchatmsg-publication pre{white-space:pre-wrap;max-height:240px;overflow:auto;background:#0f172a;padding:10px}.smartchatmsg-publication summary{padding:10px;cursor:pointer}
+
+.smartchatmsg-sync{margin-top:16px;padding:14px;border:1px solid #334155;border-radius:8px}.smartchatmsg-sync p{overflow-wrap:anywhere}.smartchatmsg-sync button{margin-top:8px}

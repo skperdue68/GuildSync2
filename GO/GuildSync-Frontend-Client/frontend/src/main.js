@@ -10237,6 +10237,7 @@ async function changeGuildSyncUser(discord_user_id) {
   if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
  void publishReceiptTrayCount(0);
  try {
+  if(typeof AppBridge !== 'undefined')await AppBridge.StopSmartChatMsgSync?.();
   await voiceHotkey.connection(false,{waitForRelease:true});
   stopDepositMailAvailabilityPolling();
   window.clearTimeout(depositMailPendingWriteAutoTimer);
@@ -10501,7 +10502,7 @@ async function syncUserSettingsFromBackend() {
   }
 }
 
-const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),publication:{prepare:payload=>emitSocketWithAck('guildsync:prepare-smartchatmsg-publication',payload).then(smartChatMsgPublicationReply),publish:reviewId=>emitSocketWithAck('guildsync:publish-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply),cancel:reviewId=>emitSocketWithAck('guildsync:cancel-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply)},preview:account=>AppBridge.PreviewSmartChatMsg(account),save:enabled=>AppBridge.SetSmartChatMsgFileAccessEnabled(enabled),cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
+const smartChatMsgAccess=createSmartChatMsgAccess({desktop:true,load:()=>AppBridge.GetSmartChatMsgAccess(),sync:{status:()=>AppBridge.GetSmartChatMsgSyncStatus(),configure:(enabled,account)=>AppBridge.SetSmartChatMsgAutomaticUpdates(enabled,account),check:()=>AppBridge.CheckSmartChatMsgUpdates()},publication:{prepare:payload=>emitSocketWithAck('guildsync:prepare-smartchatmsg-publication',payload).then(smartChatMsgPublicationReply),publish:reviewId=>emitSocketWithAck('guildsync:publish-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply),cancel:reviewId=>emitSocketWithAck('guildsync:cancel-smartchatmsg-publication',{reviewId}).then(smartChatMsgPublicationReply)},preview:account=>AppBridge.PreviewSmartChatMsg(account),save:async enabled=>{const generation=sessionGeneration;const access=await AppBridge.SetSmartChatMsgFileAccessEnabled(enabled);if(enabled&&generation===sessionGeneration&&socket?.connected&&desktopVersionAccepted&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active)await AppBridge.StartSmartChatMsgSync?.();return access;},cancel:()=>AppBridge.CancelSmartChatMsgAccess(),session:()=>socket?.connected&&guildSyncSession.logged_in&&guildSyncSession.allowed&&!userSwitchTransition&&!guildSyncSession.user?.user_switch?.active?String(guildSyncSession.user?.discord_user_id||''):'',onChange:()=>{if(userSettingsDialogOpen)renderGuildSyncTabLayout();}});
 
 function openUserSettingsDialog() {
   userSettingsDialogOpen = true;
@@ -10968,6 +10969,7 @@ async function startDiscordLogin() {
 }
 
 async function logoutGuildSync() {
+  if(typeof AppBridge !== 'undefined')await AppBridge.StopSmartChatMsgSync?.();
   if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   systemDiagnosticsPanel.reset();
   voiceHotkey.stop();discordReminderControls.resetAccess();
@@ -11058,7 +11060,7 @@ function connectSocket() {
     if(socket===connectedSocket)return handler(...args);
   });
 
-  onCurrentSocket('guildsync:smartchatmsg-capability-changed',()=>{if(typeof smartChatMsgAccess !== 'undefined'){smartChatMsgAccess.reset();if(userSettingsDialogOpen)void smartChatMsgAccess.refresh();}});
+  onCurrentSocket('guildsync:smartchatmsg-capability-changed',async()=>{const generation=sessionGeneration;if(typeof smartChatMsgAccess !== 'undefined'){smartChatMsgAccess.reset();try{if(typeof AppBridge !== 'undefined'){await AppBridge.StopSmartChatMsgSync?.();if(generation!==sessionGeneration||!socket?.connected||!desktopVersionAccepted||userSwitchTransition||guildSyncSession.user?.user_switch?.active)return;await AppBridge.StartSmartChatMsgSync?.();}if(generation===sessionGeneration&&userSettingsDialogOpen)void smartChatMsgAccess.refresh();}catch{}}});
   onCurrentSocket('connect', () => {
     desktopVersionAccepted = false;
     systemDiagnosticsPanel.onSocketConnected();
@@ -11101,6 +11103,7 @@ function connectSocket() {
   });
 
   onCurrentSocket('disconnect', () => {
+  if(typeof AppBridge !== 'undefined')void AppBridge.StopSmartChatMsgSync?.().catch(()=>{});
   if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
     desktopVersionAccepted = false;
     window.clearTimeout(desktopVersionHandshakeTimer);
@@ -11163,6 +11166,7 @@ function connectSocket() {
 
 function startSupportedDesktopConnection() {
   if(desktopSupport.blocked || !socket?.connected)return;
+  if(typeof AppBridge !== 'undefined')void AppBridge.StartSmartChatMsgSync?.().catch(()=>{});
   if(activeGuildSyncTab === 'admin')renderGuildSyncTabLayout();
   void refreshDiscordReminderAccess();
   void voiceHotkey.connection(true);
@@ -11192,6 +11196,7 @@ function startSupportedDesktopConnection() {
 
 
 function disconnectSocket(updateDot = true) {
+  if(typeof AppBridge !== 'undefined')void AppBridge.StopSmartChatMsgSync?.().catch(()=>{});
   if(typeof smartChatMsgAccess !== 'undefined')smartChatMsgAccess.reset();
   memberHistoryFallback.cancel();
   closeHistoryDialogsForNavigation();

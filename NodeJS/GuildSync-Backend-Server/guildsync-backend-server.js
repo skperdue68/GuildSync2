@@ -1,3 +1,4 @@
+import {createSmartChatMsgCatalog,registerSmartChatMsgCatalogRoute} from './smartchatmsg-catalog.js';
 import {createSmartChatMsgPublication,registerSmartChatMsgPublicationSocket} from './smartchatmsg-publication.js';
 import {createSmartChatMsgCapability,registerSmartChatMsgCapabilityRoutes,registerSmartChatMsgCapabilitySocket} from './smartchatmsg-capability.js';
 import {createBackendSystemHealth} from './system-health-runtime.js';
@@ -209,6 +210,7 @@ let fundraisingSync;
 let sheetChangeSync;
 let configurationService;
 const smartChatMsgCapability=createSmartChatMsgCapability({db:{execute:(...args)=>applicationDB.execute(...args)}});
+const smartChatMsgCatalog=createSmartChatMsgCatalog({capability:smartChatMsgCapability,verify:verifyGuildSyncSession});
 const smartChatMsgPublication=createSmartChatMsgPublication({capability:smartChatMsgCapability,audit:entry=>Log('SmartChatMsg publication confirmed.',entry)});
 let systemDiagnosticsAdmin;
 let desktopDiagnosticsIngest;
@@ -531,6 +533,7 @@ app.get('/api/auth/discord/web-callback', async (req, res) => {
 });
 
 registerSmartChatMsgCapabilityRoutes(app,smartChatMsgCapability,{verify:verifyGuildSyncSession,getToken:getBearerToken});
+registerSmartChatMsgCatalogRoute(app,smartChatMsgCatalog,{getToken:getBearerToken});
 
 app.get('/api/client-download', (req, res) => {
   const platform = normalizeClientPlatform(req.query.platform || req.query.os || req.query.operating_system);

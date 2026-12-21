@@ -18,13 +18,43 @@ var scmLuaIntegerKey = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 type smartChatMsgLua struct {
 	text              string
 	pos, depth, nodes int
+	path              []string
+	keyTypes          map[string]map[string]bool
+	spans             map[string]scmLuaSpan
+	metaBytes         int
 }
 
+type scmLuaSpan struct{ start, end int }
+type scmLuaDocument struct {
+	Root     map[string]any
+	Source   string
+	KeyTypes map[string]map[string]bool
+	Spans    map[string]scmLuaSpan
+}
+
+func scmPath(path []string) string { v, _ := json.Marshal(path); return string(v) }
 func parseSmartChatMsgLua(text string) (map[string]any, error) {
+	doc, err := parseSmartChatMsgDocumentMode(text, false)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Root, nil
+}
+func parseSmartChatMsgDocument(text string) (*scmLuaDocument, error) {
+	return parseSmartChatMsgDocumentMode(text, true)
+}
+func parseSmartChatMsgDocumentMode(text string, track bool) (*scmLuaDocument, error) {
 	if len(text) > smartChatMsgMaxBytes {
 		return nil, fmt.Errorf("SmartChatMsg file exceeds the 8 MiB preview limit")
 	}
-	p := smartChatMsgLua{text: strings.TrimPrefix(text, "\ufeff")}
+	p := smartChatMsgLua{text: text}
+	if track {
+		p.keyTypes = map[string]map[string]bool{}
+		p.spans = map[string]scmLuaSpan{}
+	}
+	if strings.HasPrefix(text, "\ufeff") {
+		p.pos = 3
+	}
 	p.space()
 	if !strings.HasPrefix(p.text[p.pos:], "SmartChatMsgSavedVars") {
 		return nil, fmt.Errorf("expected SmartChatMsgSavedVars")
@@ -46,7 +76,7 @@ func parseSmartChatMsgLua(text string) (map[string]any, error) {
 	if !ok {
 		return nil, p.bad()
 	}
-	return m, nil
+	return &scmLuaDocument{Root: m, Source: text, KeyTypes: p.keyTypes, Spans: p.spans}, nil
 }
 func (p *smartChatMsgLua) bad() error {
 	return fmt.Errorf("unsupported or malformed SmartChatMsg SavedVariables near byte %d", p.pos)
@@ -76,6 +106,14 @@ func (p *smartChatMsgLua) take(c byte) bool {
 }
 func (p *smartChatMsgLua) value() (any, error) {
 	p.space()
+	if p.spans != nil {
+		path, rangeStart := scmPath(p.path), p.pos
+		p.metaBytes += len(path)
+		if len(path) > 4096 || p.metaBytes > 32*1024*1024 {
+			return nil, fmt.Errorf("SmartChatMsg metadata complexity exceeds the merge limit")
+		}
+		defer func() { p.spans[path] = scmLuaSpan{rangeStart, p.pos} }()
+	}
 	p.nodes++
 	if p.nodes > 200000 || p.pos >= len(p.text) {
 		return nil, p.bad()
@@ -177,6 +215,10 @@ func (p *smartChatMsgLua) table() (any, error) {
 	}
 	p.pos++
 	m := map[string]any{}
+	numeric := map[string]bool{}
+	if p.keyTypes != nil {
+		p.keyTypes[scmPath(p.path)] = numeric
+	}
 	for {
 		p.space()
 		if p.take('}') {
@@ -196,6 +238,7 @@ func (p *smartChatMsgLua) table() (any, error) {
 					return nil, p.bad()
 				}
 				key = string(t)
+				numeric[key] = true
 			default:
 				return nil, p.bad()
 			}
@@ -212,13 +255,21 @@ func (p *smartChatMsgLua) table() (any, error) {
 			}
 			key = p.text[start:p.pos]
 		}
+		if len(key) > 1024 {
+			return nil, fmt.Errorf("SmartChatMsg table key exceeds its size limit")
+		}
+		if _, known := numeric[key]; !known {
+			numeric[key] = false
+		}
 		if _, exists := m[key]; exists {
 			return nil, fmt.Errorf("duplicate SmartChatMsg table key")
 		}
 		if !p.take('=') {
 			return nil, p.bad()
 		}
+		p.path = append(p.path, key)
 		v, e := p.value()
+		p.path = p.path[:len(p.path)-1]
 		if e != nil {
 			return nil, e
 		}
